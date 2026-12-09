@@ -1,8 +1,10 @@
-# What a Planner mission can record (racecar_neo_ros2_driver/mission_data.py).
+# Recording groups (racecar_neo_ros2_driver/mission_data.py): `racecar log
+# start --groups`, Data Capture, and a Planner mission.
 #
-# Recording is off until the Record toggle of a mission is on. Each group is a
-# box in the Planner's Waypoints panel; a mission saves the ids it records.
-# The car profile's params/mission_data.yaml adds groups, or replaces one by id.
+# A Planner mission records only while its Record toggle is on. Each group
+# with `planner` not false is a box in the Planner's Waypoints panel; a mission
+# saves the ids it records. The car profile's params/mission_data.yaml adds
+# groups, or replaces one by id.
 
 mission_data:
   # Recording stops under this much free space.
@@ -40,3 +42,22 @@ mission_data:
     camera:
       name: Camera
       topics: [/camera/color/image_raw/compressed]
+    # How the car moves over a surface: commands against measured motion.
+    terrain:
+      name: Terrain
+      planner: false
+      topics:
+        - /mux_out
+        - /encoder/speed
+        - /odom/integrated
+        - /odom
+        - /autonomy/pose
+        - /autonomy/status
+        - /imu/fused
+        - /imu/lsm9ds1/raw
+        - /battery/current
+        - /battery/voltage
+        - /scan
+        - /tf
+        - /tf_static
+        - /map

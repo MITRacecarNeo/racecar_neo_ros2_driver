@@ -913,12 +913,26 @@ boot".
 ```bash
 racecar log start lap3                     # bag: <timestamp>_lap3
 racecar log start lap3 --topics /scan /odom
-racecar log status                         # size, rate, time until full
+racecar log start lap3 --groups terrain --surface 'wood floor' --stop-after 5m
+racecar log status                         # size, rate, files, topics subscribed
 racecar log stop                           # SIGINT, so rosbag2 finalizes
 racecar log list
+racecar log groups                         # topic groups for --groups
+racecar log note <bag> 'second lap'        # notes; --surface sets the surface
+racecar log space                          # free space and the largest bags
+racecar log delete <bag>                   # one bag, after a prompt
 racecar log analyze                        # newest bag: duration, per-topic rates, mission
 racecar log config --storage=mcap        # saved defaults; --dir sets a fixed bag folder
 ```
+
+One recording runs at a time, whether it comes from `racecar log`, the
+Planner, or a calibration run. A second start is refused with the name of
+the one recording. A recording stops by itself under 2 GB free, or at
+`--stop-size` or `--stop-after`. `--split-size` and `--split-time` start a new
+file in the same bag. `--compression lz4` compresses MCAP chunks.
+
+Beside the bag's own files, `recording.json` keeps who recorded it, its
+groups and topics, the notes and surface, and why it ended.
 
 Bags go to `bags/` under the [data root](#car-data). `--dir` and
 `RACECAR_LOG_DIR` override it. `racecar log` names an NVMe that is present

@@ -1363,19 +1363,28 @@ Commands:
     log <action>        Record and analyze ROS 2 bags. Actions:
                           start [name]        record; bag is <timestamp>_<name>
                                                 --topics A B    default: all
+                                                --groups A B    groups from racecar log groups
                                                 --exclude REGEX
-                                                --dir PATH      default: /data,
-                                                                else ~/logs/bags
+                                                --dir PATH      default: bags/ under the data root
                                                 --name NAME     full bag name
                                                 --storage mcap|sqlite3
+                                                --compression none|lz4
+                                                --split-size 500mb, --split-time 5m
+                                                --stop-size 2gb, --stop-after 10m
+                                                --notes TEXT, --surface TEXT
                                                 --force         record anyway when
                                                                 the rate outruns the disk
                           stop                stop recording
-                          status [--json]     size, rate, elapsed, time until full
-                          list                recorded bags, newest first
+                          status [--json]     size, rate, elapsed, files, topics
+                          list [--json]       recorded bags, newest first
+                          groups [--json]     topic groups
+                          note NAME [TEXT]    set notes; --surface TEXT
+                          delete NAME         delete one bag; --yes skips the prompt
+                          space [--json]      free space and the largest bags
                           analyze [bag]       duration, size, per-topic counts and
                                               rates; defaults to the newest bag
                           config              show or set persisted defaults
+                        One recording at a time. Recording stops under 2 GB free.
                         Recording every topic can outrun an SD card.
     help                Show this message.
 
@@ -1506,11 +1515,20 @@ _racecar_complete() {
             ;;
         log)
             if [[ $COMP_CWORD -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "start stop status list analyze config help" -- "$cur") )
+                COMPREPLY=( $(compgen -W "start stop status list groups note delete space analyze config help" -- "$cur") )
             else
                 case "${COMP_WORDS[2]}" in
                     start)
-                        COMPREPLY=( $(compgen -W "--topics --exclude --dir --name --storage --force --help" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "--topics --groups --exclude --dir --name --storage --compression --split-size --split-time --stop-size --stop-after --notes --surface --force --help" -- "$cur") )
+                        ;;
+                    groups|space)
+                        COMPREPLY=( $(compgen -W "--json --help" -- "$cur") )
+                        ;;
+                    note)
+                        COMPREPLY=( $(compgen -W "--surface --dir --help" -- "$cur") )
+                        ;;
+                    delete)
+                        COMPREPLY=( $(compgen -W "--yes --dir --help" -- "$cur") )
                         ;;
                     stop)
                         COMPREPLY=( $(compgen -W "--timeout --help" -- "$cur") )
@@ -1519,10 +1537,10 @@ _racecar_complete() {
                         COMPREPLY=( $(compgen -W "--json --help" -- "$cur") )
                         ;;
                     config)
-                        COMPREPLY=( $(compgen -W "--topics --dir --storage --reset --help" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "--topics --dir --storage --compression --reset --help" -- "$cur") )
                         ;;
                     list)
-                        COMPREPLY=( $(compgen -W "--dir --help" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "--dir --json --help" -- "$cur") )
                         ;;
                 esac
             fi

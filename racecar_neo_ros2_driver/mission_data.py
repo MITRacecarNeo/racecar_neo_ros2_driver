@@ -52,8 +52,12 @@ def load_config(folder: Path | None = None) -> dict[str, Any]:
 
 
 def groups_view(config: dict[str, Any]) -> list[dict[str, str]]:
-    """Return the groups for the page: id and name, in file order."""
-    return [{'id': k, 'name': str(g.get('name') or k)} for k, g in config['groups'].items()]
+    """Return the Planner's groups: id and name, in file order; `planner: false` left out."""
+    return [
+        {'id': k, 'name': str(g.get('name') or k)}
+        for k, g in config['groups'].items()
+        if g.get('planner', True) is not False
+    ]
 
 
 def topics(config: dict[str, Any], ids: Iterable[str]) -> list[str]:

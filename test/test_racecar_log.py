@@ -36,13 +36,15 @@ class TestRecordArgv:
 
     def test_exclude_uses_the_real_flag(self):
         argv = rl.build_record_argv('/data/bag', exclude=['/camera/.*'])
-        assert argv[-2:] == ['--exclude-regex', '/camera/.*']
+        i = argv.index('--exclude-regex')
+        assert argv[i + 1] == '/camera/.*'
         assert '--exclude' not in argv
+        assert argv[-1] == '--all-topics'
 
     def test_explicit_topics_replace_all(self):
         argv = rl.build_record_argv('/data/bag', topics=['/scan', '/odom'])
         assert '--all-topics' not in argv
-        assert argv[-2:] == ['/scan', '/odom']
+        assert argv[-3:] == ['--topics', '/scan', '/odom']
 
     def test_output_and_storage(self):
         argv = rl.build_record_argv('/data/bag', storage='sqlite3')
@@ -216,7 +218,10 @@ class TestCli:
     def test_parser_exposes_every_action(self):
         parser = rl.build_parser()
         actions = parser._subparsers._group_actions[0].choices.keys()
-        assert set(actions) == {'start', 'stop', 'status', 'list', 'analyze', 'config'}
+        assert set(actions) == {
+            'start', 'stop', 'status', 'list', 'analyze', 'config',
+            'groups', 'note', 'delete', 'space',
+        }  # fmt: skip
 
     def test_start_defaults_to_all_topics(self):
         args = rl.build_parser().parse_args(['start', 'lap1'])

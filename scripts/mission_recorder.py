@@ -47,7 +47,8 @@ class Recorder:
         self.folder = self._log = None
         if not topics or racecar_log.active_state() is not None:
             return False
-        if not self._cli('start', '--name', name, '--topics', *topics, timeout=START_TIMEOUT_SEC):
+        argv = ('start', '--name', name, '--owner', 'planner', '--topics', *topics)
+        if not self._cli(*argv, timeout=START_TIMEOUT_SEC):
             return False
         state = racecar_log.active_state()
         if state is None or Path(state['bag']).name != name:

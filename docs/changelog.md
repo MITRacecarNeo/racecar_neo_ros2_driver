@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+### Added
+
+- One recording at a time: `racecar log`, Planner missions and the steering,
+  lidar and dynamics calibrations take a record lease before they record. A
+  second start is refused with the name of the one recording
+  (`racecar_neo_ros2_driver/record_lease.py`).
+- `racecar log start` runs the recording through `scripts/log_supervisor.py`,
+  which stops it under 2 GB free and at `--stop-size` or `--stop-after`.
+- `racecar log start` options: `--groups` (topic groups, `terrain` added),
+  `--compression lz4`, `--split-size`, `--split-time`, `--notes`, `--surface`.
+- `racecar log groups`, `note`, `delete`, `space`, and `list --json`.
+- `recording.json` in each bag: who recorded it, groups, topics, notes,
+  surface, and why it ended.
+
+### Changed
+
+- `racecar log status` shows who records, the file count, and how many of
+  the asked topics the recorder subscribed to; while a calibration records it
+  says so.
+
 ## [0.9.3] - 2026-11-27
 
 Every car on v0.9.2 should upgrade: v0.9.3 closes a gap that let a website
