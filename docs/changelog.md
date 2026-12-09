@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- The Browser stopped starting after Ubuntu's automatic updates replaced
+  Mozilla's Firefox with the snap package, which cannot run in the
+  Browser's screen. `racecar setup browser` keeps Firefox out of automatic
+  updates (`/etc/apt/apt.conf.d/51racecar-firefox`) and installs Mozilla's
+  Firefox again. `sudo apt upgrade` still updates it.
+
 ## [0.9.3] - 2026-11-27
 
 Every car on v0.9.2 should upgrade: v0.9.3 closes a gap that let a website
