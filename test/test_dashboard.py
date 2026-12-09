@@ -1670,9 +1670,43 @@ GONE_8080 = (
 @pytest.mark.parametrize(
     'name',
     ['dashboard.html', 'dashboard_launch.html', 'web/battery.js', 'web/stall.js',
-     'web/override.js', 'web/lost.js', 'web/footer.js', 'web/api.js'],
+     'web/recording.js', 'web/override.js', 'web/lost.js', 'web/footer.js', 'web/api.js'],
 )  # fmt: skip
 def test_removed_wordings_stay_out(dashboard, name):
     text = (Path(dashboard.__file__).parent / name).read_text()
     for gone in GONE_8080:
         assert gone not in text, (name, gone)
+
+
+class TestRecordingBanner:
+    def test_nothing_records(self, dashboard, tmp_path, monkeypatch):
+        monkeypatch.setenv('RACECAR_DRIVE_LEASE_DIR', str(tmp_path))
+        assert dashboard.recording_banner() is None
+
+    def test_a_racecar_log_recording(self, dashboard, monkeypatch):
+        state = {'owner': 'planner', 'name': '20261209_0900_mission_a', 'started': 100.0}
+        monkeypatch.setattr(dashboard.racecar_log, 'active_state', lambda: state)
+        assert dashboard.recording_banner(now=130.0) == {
+            'owner': 'planner',
+            'owner_name': 'Planner',
+            'name': '20261209_0900_mission_a',
+            'elapsed_sec': 30.0,
+        }
+
+    def test_a_calibration_run(self, dashboard, tmp_path, monkeypatch):
+        from racecar_neo_ros2_driver import record_lease
+
+        monkeypatch.setenv('RACECAR_DRIVE_LEASE_DIR', str(tmp_path))
+        monkeypatch.setattr(dashboard.racecar_log, 'active_state', lambda: None)
+        assert record_lease.lease('calibration', '20261209_0900_steer_c0').take()
+        assert dashboard.recording_banner() == {
+            'owner': 'calibration',
+            'owner_name': 'Calibration',
+            'name': '20261209_0900_steer_c0',
+            'elapsed_sec': None,
+        }
+
+    def test_the_page_script_asks_the_home_page(self, dashboard):
+        raw = (Path(dashboard.__file__).parent / 'web' / 'recording.js').read_text()
+        assert "RcnRoute.app('home', 'api/recording')" in raw
+        assert "'Open Data Capture'" in raw and '`Recording${time}`' in raw

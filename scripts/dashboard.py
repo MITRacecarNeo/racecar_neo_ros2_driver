@@ -34,6 +34,7 @@ from battery_alert import Announcer, final_message  # noqa: E402, I100  sibling 
 import car_setup  # noqa: E402
 import features  # noqa: E402
 import netconfig  # noqa: E402
+import racecar_log  # noqa: E402
 from safe_shutdown import shutdown_sequence  # noqa: E402
 from sysinfo import (  # noqa: E402
     classify_ext5v,
@@ -988,6 +989,30 @@ def stall_view(report: dict[str, Any] | None, age: float | None) -> dict[str, An
     return {'label': label, 'status': status, 'detail': report.get('message', '')}
 
 
+def recording_banner(now: float | None = None) -> dict[str, Any] | None:
+    """
+    Return the recording banner state for every page, or None while nothing records.
+
+    A `racecar log` recording (CLI, Data Capture, Planner) has its elapsed time;
+    a calibration run holds only the record lease, so its time is None.
+    """
+    state = racecar_log.active_state()
+    now = time.time() if now is None else now
+    if state is not None:
+        kind = state.get('owner', 'cli')
+        return {
+            'owner': kind,
+            'owner_name': racecar_log.owner_name(kind),
+            'name': state.get('name', ''),
+            'elapsed_sec': max(0.0, now - float(state.get('started', now))),
+        }
+    held = racecar_log.lease_holder()
+    if held is None:
+        return None
+    kind, _, name = held.owner.partition(':')
+    return {'owner': kind, 'owner_name': held.name, 'name': name, 'elapsed_sec': None}
+
+
 def stall_banner(report: dict[str, Any] | None, age: float | None) -> dict[str, Any]:
     """
     Return the stall banner state for every page: tripped, cooldown, lockout or none.
@@ -1643,6 +1668,10 @@ class DashboardHandler(webui.AppHandler):
             origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
             cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}
             self.send_json({'driver': driver_view()}, 200, cors)
+        elif url.path == '/api/recording':
+            origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
+            cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}
+            self.send_json({'recording': recording_banner()}, 200, cors)
         elif url.path == '/api/stall':
             origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
             cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}

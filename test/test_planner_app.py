@@ -245,7 +245,10 @@ class TestPage:
     def test_recording_is_off_until_its_toggle_is_on(self):
         assert 'noRecord = () => ({ on: false' in self.html
         assert '<input type="checkbox" id="recon"> Record' in self.html
-        assert 'Recording</span>' in self.html and "pill('warn', 'Not recording')" in self.html
+        assert "pill('warn', 'Not recording')" in self.html
+        # The running recording shows in the shared banner, not a badge here.
+        assert 'Recording</span>' not in self.html
+        assert 'ui/recording.js?v=' in self.html
 
     def test_colors_replace_the_next_text(self):
         assert "'Next'" not in self.html and 'map-goal' not in self.html

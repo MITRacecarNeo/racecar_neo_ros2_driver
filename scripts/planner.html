@@ -12,6 +12,7 @@
 <script src="ui/camera_panel.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
 <script src="ui/driving.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
@@ -780,8 +781,8 @@ function showStatus() {
     arrived: pill('ok', 'Arrived'), failed: pill('err', 'Could not reach the goal'), stalled: pill('err', 'Car stalled'),
   }[m.state] || '' : '';
   setHtml('nav', nav);
-  setHtml('rec', active && m.recording ? '<span class="rcn-status err">&#9679; Recording</span>'
-    : active && m.not_recording && underway() && plan.record.on ? pill('warn', 'Not recording') : '');
+  // A running recording shows in the shared banner (ui/recording.js).
+  setHtml('rec', active && m.not_recording && underway() && plan.record.on ? pill('warn', 'Not recording') : '');
   const where = [];
   // The pill already names the waypoint the car is stuck at.
   const named = m.state === 'paused' && m.reason !== 'user';

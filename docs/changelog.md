@@ -17,12 +17,16 @@ All notable changes to this project will be documented in this file. The format 
 - `racecar log groups`, `note`, `delete`, `space`, and `list --json`.
 - `recording.json` in each bag: who recorded it, groups, topics, notes,
   surface, and why it ended.
+- A red Recording banner with the elapsed time on every page while a bag
+  records, from any source (8080 `/api/recording`, `web/recording.js`).
 
 ### Changed
 
 - `racecar log status` shows who records, the file count, and how many of
   the asked topics the recorder subscribed to; while a calibration records it
   says so.
+- The Planner's Recording badge is replaced by the shared banner; "Not
+  recording" stays.
 
 ## [0.9.3] - 2026-11-27
 

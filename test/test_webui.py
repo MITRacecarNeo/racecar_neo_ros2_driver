@@ -72,6 +72,7 @@ SHARED = (
     'override.js',
     'battery.js',
     'stall.js',
+    'recording.js',
     'driving.js',
     'ui.js',
     'api.js',
@@ -149,6 +150,21 @@ def test_every_page_shows_the_stall_banner():
     scripts = Path(__file__).resolve().parent.parent / 'scripts'
     for page in (*PAGES, 'terminal_login.html'):
         assert 'ui/stall.js?v=' in (scripts / page).read_text(), page
+
+
+def test_every_page_shows_the_recording_banner():
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page in (*PAGES, 'terminal_login.html'):
+        text = (scripts / page).read_text()
+        # Under the stall banner: loaded after it, and placed after it.
+        assert text.index('ui/stall.js?v=') < text.index('ui/recording.js?v='), page
+
+
+def test_record_icon_is_a_ring_around_a_dot(webui):
+    root = ElementTree.parse(webui.WEB_DIR / 'icons.svg').getroot()
+    record = next(el for el in root if el.get('id') == 'record')
+    circles = [el for el in record if el.tag.endswith('circle')]
+    assert [c.get('fill') for c in circles] == [None, 'currentColor']
 
 
 def test_driving_pages_show_who_drives():
@@ -232,7 +248,7 @@ class TestFill:
         assert 'racecar OS' in text and 'Copyright' not in text
 
     @pytest.mark.parametrize(
-        'name', ['battery.js', 'override.js', 'lost.js', 'stall.js', 'driving.js']
+        'name', ['battery.js', 'override.js', 'lost.js', 'stall.js', 'recording.js', 'driving.js']
     )
     def test_shared_scripts_reach_the_home_page(self, webui, name):
         raw = (webui.WEB_DIR / name).read_text()
