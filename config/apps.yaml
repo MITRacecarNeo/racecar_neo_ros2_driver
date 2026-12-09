@@ -15,8 +15,8 @@
 #               forwards to the port; setup_web.sh writes the nginx site)
 #   prefixed    the app itself serves under /<path>/ on its port too
 #               (JupyterLab's base_url); the others serve at / on their port
-#   group       the 8080 row: core, tools, or autonomy. Core apps run at boot
-#               and stay open while setup is unfinished; Tools and Autonomy
+#   group       the 8080 row: core, tools, dashboards, or autonomy. Core apps run
+#               at boot and stay open while setup is unfinished; the others
 #               wait for setup. Clear apps stops every app whose unit is not
 #               started at boot (units.CORE).
 #   unit        systemd unit without .service; leave it out for a tile that
@@ -90,46 +90,6 @@ apps:
     startable: true
     desc: Web browser on the car
 
-  - id: webteleop
-    name: Web Teleop
-    icon: gamepad
-    port: 8081
-    path: webteleop
-    group: tools
-    unit: racecar-webteleop
-    exclusive: true
-    startable: true
-    desc: Drive from the browser with camera and lidar
-    dir: teleop_dashboard
-    script: teleop.py
-
-  - id: linefollow
-    name: Line Follow
-    icon: line
-    port: 8082
-    path: linefollow
-    group: tools
-    unit: racecar-linefollow
-    exclusive: true
-    startable: true
-    desc: Follow a colored line with the camera
-    needs: camera
-    dir: linefollow_dashboard
-    script: linefollow.py
-
-  - id: wallfollow
-    name: Wall Follow
-    icon: wall
-    port: 8083
-    path: wallfollow
-    group: tools
-    unit: racecar-wallfollow
-    exclusive: true
-    startable: true
-    desc: Follow walls with the lidar
-    dir: wallfollow_dashboard
-    script: wallfollow.py
-
   - id: camlabel
     name: Camera Label
     icon: tag
@@ -154,6 +114,46 @@ apps:
     exclusive: false
     startable: true
     desc: Record and review car data
+
+  - id: webteleop
+    name: Web Teleop
+    icon: gamepad
+    port: 8081
+    path: webteleop
+    group: dashboards
+    unit: racecar-webteleop
+    exclusive: true
+    startable: true
+    desc: Drive from the browser with camera and lidar
+    dir: teleop_dashboard
+    script: teleop.py
+
+  - id: linefollow
+    name: Line Follow
+    icon: line
+    port: 8082
+    path: linefollow
+    group: dashboards
+    unit: racecar-linefollow
+    exclusive: true
+    startable: true
+    desc: Follow a colored line with the camera
+    needs: camera
+    dir: linefollow_dashboard
+    script: linefollow.py
+
+  - id: wallfollow
+    name: Wall Follow
+    icon: wall
+    port: 8083
+    path: wallfollow
+    group: dashboards
+    unit: racecar-wallfollow
+    exclusive: true
+    startable: true
+    desc: Follow walls with the lidar
+    dir: wallfollow_dashboard
+    script: wallfollow.py
 
   - id: mapview
     name: Mapper

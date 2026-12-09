@@ -202,7 +202,7 @@ The steps, in order:
 | `record` | The car record (parts and labels), with the stock build as defaults |
 | `finish` | Backs up the profile to the data root and prints `racecar status` |
 
-Each step checks the car first, so a step already done shows as done and the tool can stop and start again at any point. The state and the car record are kept in the profile's `car.yaml`. Until every step is done, the 8080 home page keeps the Tools and Autonomy apps closed; the Core apps stay open. After the `identity` step, open the car at `http://racecar-neo-<number>.local:8080`.
+Each step checks the car first, so a step already done shows as done and the tool can stop and start again at any point. The state and the car record are kept in the profile's `car.yaml`. Until every step is done, the 8080 home page keeps the Tools, Dashboards and Autonomy apps closed; the Core apps stay open. After the `identity` step, open the car at `http://racecar-neo-<number>.local:8080`.
 
 The access point alone: `racecar setup networking --id=N`. See [Networking (optional)](#networking-optional).
 

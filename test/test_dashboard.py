@@ -333,15 +333,13 @@ class FakeRun:
 class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
-        assert ports == [8088, 8888, 8089, 8086, 8087, 8081, 8082, 8083, 8085, 8091, 8084, 8090]
+        assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8081, 8082, 8083, 8084, 8090]
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
-                  for g in ('core', 'tools', 'autonomy')}  # fmt: skip
+                  for g in ('core', 'tools', 'dashboards', 'autonomy')}  # fmt: skip
         assert groups == {
             'core': ['profile', 'jupyter', 'files'],
-            'tools': [
-                'terminal', 'browser', 'webteleop', 'linefollow', 'wallfollow', 'camlabel',
-                'capture',
-            ],  # fmt: skip
+            'tools': ['terminal', 'browser', 'camlabel', 'capture'],
+            'dashboards': ['webteleop', 'linefollow', 'wallfollow'],
             'autonomy': ['mapview', 'planner'],
         }
         assert next(a for a in dashboard.APPS if a['id'] == 'mapview')['name'] == 'Mapper'
@@ -351,11 +349,11 @@ class TestHome:
         assert startable == [
             'terminal',
             'browser',
+            'camlabel',
+            'capture',
             'webteleop',
             'linefollow',
             'wallfollow',
-            'camlabel',
-            'capture',
             'planner',
         ]
 
@@ -950,7 +948,7 @@ class TestFeatures:
     def test_tiles(self, dashboard):
         assert [f['id'] for f in dashboard.FEATURES] == ['camera', 'detections', 'autonomy']
         needs = [a['id'] for a in dashboard.APPS if a.get('needs') == 'camera']
-        assert needs == ['linefollow', 'camlabel']
+        assert needs == ['camlabel', 'linefollow']
 
     def test_states(self, dashboard):
         wanted = {'camera': True, 'detections': False}
@@ -1302,7 +1300,8 @@ class TestBatteryPage:
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
         assert html.index('id="override"') < html.index('id="poweroff"')
         assert html.index('id="poweroff"') < html.index('id="apps-tools"')
-        assert html.index('id="apps-tools"') < html.index('id="apps-autonomy"')
+        assert html.index('id="apps-tools"') < html.index('id="apps-dashboards"')
+        assert html.index('id="apps-dashboards"') < html.index('id="apps-autonomy"')
         assert '<span class="name">Shut Down</span>' in html and 'Turn Off' not in html
         assert "confirm('Shut down the car?')" in html
         assert 'api/shutdown' in html
@@ -1574,7 +1573,7 @@ class TestSetupGate:
     def test_page_grays_out_locked_tiles(self, dashboard):
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
         assert 'id="setup-note"' in html and "a.group !== 'core'" in html
-        assert 'Finish setup to unlock Tools and Autonomy.' in html
+        assert 'Finish setup to unlock Tools, Dashboards and Autonomy.' in html
         assert "'Finish setup to unlock'" in html and 'racecar setup car' not in html
 
 

@@ -35,6 +35,9 @@ All notable changes to this project will be documented in this file. The format 
   says so.
 - The Planner's Recording badge is replaced by the shared banner; "Not
   recording" stays.
+- 8080 app rows: Tools holds Terminal, Browser, Camera Label and Data
+  Capture; Web Teleop, Line Follow and Wall Follow move to a new Dashboards
+  row.
 - `ui/route.js` is versioned by a hash of the app addresses, so a browser
   fetches it again when an app is added; the 8080 launch page could not
   open a new app until its cache expired.

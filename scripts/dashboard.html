@@ -144,6 +144,8 @@
     <button class="rcn-btn quiet small" id="clear-apps"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#stop"/></svg>Clear apps</button>
   </div>
   <div class="apps" id="apps-tools"></div>
+  <div class="bar-row group-row"><div class="rcn-eyebrow">Dashboards</div></div>
+  <div class="apps" id="apps-dashboards"></div>
   <div class="bar-row group-row"><div class="rcn-eyebrow">Autonomy</div></div>
   <div class="apps" id="apps-autonomy"></div>
   <div class="rcn-small rcn-muted" id="msg"></div>
@@ -268,7 +270,7 @@ function renderSetup(view) {
   const note = $('setup-note');
   note.hidden = setup.complete;
   const n = setup.open.length;
-  note.textContent = setup.complete ? '' : `Finish setup to unlock Tools and Autonomy. ${n} step${n === 1 ? '' : 's'} left.`;
+  note.textContent = setup.complete ? '' : `Finish setup to unlock Tools, Dashboards and Autonomy. ${n} step${n === 1 ? '' : 's'} left.`;
   const profile = apps.find((a) => a.id === 'profile');
   if (!setup.complete && profile) {
     const link = document.createElement('a');
@@ -305,7 +307,7 @@ function withPlanned(group, tiles) {
   return out.join('');
 }
 function renderApps() {
-  for (const group of ['core', 'tools', 'autonomy']) setHtml(`apps-${group}`, withPlanned(group, apps.filter((a) => a.group === group).map((a) => [a.id, (() => {
+  for (const group of ['core', 'tools', 'dashboards', 'autonomy']) setHtml(`apps-${group}`, withPlanned(group, apps.filter((a) => a.group === group).map((a) => [a.id, (() => {
     const [cls, badge, word] = APP_STATE[a.state] || ['', '', 'Stopped'];
     const tip = lockedApp(a) ? 'Finish setup to unlock' : a.desc;
     return `<button class="app ${cls}${lockedApp(a) ? ' locked' : ''}" data-id="${a.id}" data-tip="${esc(tip)}"

@@ -120,8 +120,8 @@ later to continue.
 Run it over the lab WiFi (`wlan0`) or at the car's own screen. Do not run
 it over the car's access point or an Ethernet cable.
 
-Until every step is done, the Tools and Autonomy apps on the 8080 home page
-stay locked.
+Until every step is done, the Tools, Dashboards and Autonomy apps on the 8080
+home page stay locked.
 
 ### Car identity {#identity}
 
