@@ -1378,6 +1378,7 @@ Commands:
                           status [--json]     size, rate, elapsed, files, topics
                           list [--json]       recorded bags, newest first
                           groups [--json]     topic groups
+                          preset save NAME T  save topics as a preset; preset delete NAME
                           note NAME [TEXT]    set notes; --surface TEXT
                           delete NAME         delete one bag; --yes skips the prompt
                           space [--json]      free space and the largest bags
@@ -1515,7 +1516,7 @@ _racecar_complete() {
             ;;
         log)
             if [[ $COMP_CWORD -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "start stop status list groups note delete space analyze config help" -- "$cur") )
+                COMPREPLY=( $(compgen -W "start stop status list groups preset note delete space analyze config help" -- "$cur") )
             else
                 case "${COMP_WORDS[2]}" in
                     start)

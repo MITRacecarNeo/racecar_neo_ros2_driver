@@ -430,7 +430,11 @@ page and the CLI share one recording. `/api/state` returns the status record
 (`racecar_log.status_record` plus `topic_counts`), the groups with their
 `mbps` estimates (`config/mission_data.yaml`), the saved defaults and free
 space; a calibration run shows as the record lease holder alone.
-`/api/topics` runs `ros2 topic list -t`, cached 10 s. The unit has
+`/api/topics` runs `ros2 topic list -t`, cached 10 s. `/api/preset` and
+`/api/preset/delete` run `racecar log preset`; user presets are groups with
+`user: true` in the car profile's `params/mission_data.yaml`
+(`mission_data.save_preset`, `delete_preset`); each group's `kind` places it
+under Presets, Sensors or Actuators. The unit has
 `KillMode=process`: the recording runs in the supervisor's session and
 outlives the server.
 

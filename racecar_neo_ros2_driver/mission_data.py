@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 import json
 from pathlib import Path
+import re
 import time
 from typing import Any
 
@@ -49,6 +50,70 @@ def load_config(folder: Path | None = None) -> dict[str, Any]:
         values.update({k: v for k, v in own.items() if k != 'groups'})
     values['groups'] = groups
     return values
+
+
+PRESET_PREFIX = 'user_'
+PRESET_NAME_MAX = 40
+
+
+def preset_id(name: str) -> str:
+    """Return the group id of a user preset named `name`; '' when the name has no letters."""
+    slug = re.sub(r'[^a-z0-9]+', '_', name.strip().lower()).strip('_')
+    return f'{PRESET_PREFIX}{slug}' if slug else ''
+
+
+def _own() -> tuple[Path, dict[str, Any]]:
+    path = car_profile.param_path(CONFIG)
+    data = car_profile.read_yaml(path)
+    data.setdefault(CONFIG, {})
+    data[CONFIG] = dict(data[CONFIG] or {})
+    data[CONFIG]['groups'] = dict(data[CONFIG].get('groups') or {})
+    return path, data
+
+
+def save_preset(name: str, topics: Iterable[str]) -> str:
+    """
+    Save a user preset in the car profile; return its id.
+
+    The same name replaces it. Raises ValueError for a name without letters
+    or digits, no topics, or a name of a shipped group.
+    """
+    name = ' '.join(name.split())[:PRESET_NAME_MAX]
+    key = preset_id(name)
+    wanted = [t for t in dict.fromkeys(str(t) for t in topics) if t.startswith('/')]
+    if not key or not wanted:
+        raise ValueError('a preset needs a name and topics')
+    path, data = _own()
+    shipped = load_config_shipped()
+    if any(str(g.get('name', '')).lower() == name.lower() for g in shipped.values()):
+        raise ValueError(f'{name} is a built-in group')
+    data[CONFIG]['groups'][key] = {
+        'name': name, 'kind': 'preset', 'user': True, 'planner': False, 'topics': wanted,
+    }  # fmt: skip
+    path.parent.mkdir(parents=True, exist_ok=True)
+    from .fileio import write_atomic
+
+    write_atomic(path, yaml.safe_dump(data, sort_keys=False))
+    return key
+
+
+def delete_preset(key: str) -> bool:
+    """Delete a user preset; False when there is no user preset by that id."""
+    path, data = _own()
+    group = data[CONFIG]['groups'].get(key)
+    if not isinstance(group, dict) or not group.get('user'):
+        return False
+    del data[CONFIG]['groups'][key]
+    from .fileio import write_atomic
+
+    write_atomic(path, yaml.safe_dump(data, sort_keys=False))
+    return True
+
+
+def load_config_shipped(folder: Path | None = None) -> dict[str, Any]:
+    """Return the shipped groups alone, by id."""
+    path = (folder or config_dir()) / f'{CONFIG}.yaml'
+    return dict(((car_profile.read_yaml(path) or {}).get(CONFIG) or {}).get('groups') or {})
 
 
 def groups_view(config: dict[str, Any]) -> list[dict[str, str]]:

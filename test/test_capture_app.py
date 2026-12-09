@@ -214,3 +214,61 @@ def test_unit_lets_a_recording_outlive_the_app():
 
     unit = (Path(ca.__file__).parent / 'racecar-capture.service').read_text()
     assert 'KillMode=process' in unit and 'capture_app.py' in unit
+
+
+class TestPresets:
+    def test_every_group_has_a_section(self):
+        kinds = {g['id']: g['kind'] for g in ca.groups_view()}
+        assert set(kinds.values()) == {'preset', 'sensor', 'actuator'}
+        assert kinds['state'] == 'preset' and kinds['lidar'] == 'sensor'
+        assert kinds['commands'] == 'actuator' and kinds['imu'] == 'sensor'
+
+    def test_save_and_delete(self):
+        from racecar_neo_ros2_driver import mission_data
+
+        key = mission_data.save_preset('My  laps', ['/scan', '/odom', '/scan', 'bad'])
+        assert key == 'user_my_laps'
+        group = mission_data.load_config()['groups'][key]
+        assert group == {'name': 'My laps', 'kind': 'preset', 'user': True, 'planner': False,
+                         'topics': ['/scan', '/odom']}  # fmt: skip
+        assert 'user_my_laps' not in [g['id'] for g in mission_data.groups_view(
+            mission_data.load_config())]  # fmt: skip
+        assert mission_data.delete_preset(key)
+        assert key not in mission_data.load_config()['groups']
+        assert not mission_data.delete_preset('state')
+
+    @pytest.mark.parametrize('name, topics', [('', ['/x']), ('---', ['/x']), ('a', []),
+                                              ('Car state', ['/x'])])  # fmt: skip
+    def test_refused(self, name, topics):
+        from racecar_neo_ros2_driver import mission_data
+
+        with pytest.raises(ValueError):
+            mission_data.save_preset(name, topics)
+
+    def test_cli(self, capsys):
+        assert rl.main(['preset', 'save', 'Quick', '/scan']) == 0
+        assert 'racecar log start --groups user_quick' in capsys.readouterr().out
+        spec, problem = rl.start_spec(SimpleNamespace(
+            groups=['user_quick'], topics=None, exclude=None, storage=None, compression=None,
+            split_size=None, split_time=None, stop_size=None, stop_after=None, notes=None,
+            surface=None, owner='cli'))  # fmt: skip
+        assert problem is None and spec['topics'] == ['/scan']
+        assert rl.main(['preset', 'delete', 'Quick']) == 0
+        assert rl.main(['preset', 'delete', 'Quick']) == 1
+
+
+class TestPresetHttp:
+    def test_save_and_delete_run_racecar_log(self, server):
+        _res, data = request(server, 'POST', '/api/preset', {'name': 'Laps', 'topics': ['/scan']})
+        assert data == {'ok': True, 'message': ''}
+        assert server.calls[-1] == ('preset', 'save', 'Laps', '/scan')
+        _res, data = request(server, 'POST', '/api/preset/delete', {'id': 'user_laps'})
+        assert data == {'ok': True} and server.calls[-1] == ('preset', 'delete', 'user_laps')
+
+    def test_only_user_presets_are_deleted(self, server):
+        _res, data = request(server, 'POST', '/api/preset/delete', {'id': 'state'})
+        assert data == {'ok': False} and server.calls == []
+
+    def test_save_needs_a_name_and_topics(self, server):
+        _res, data = request(server, 'POST', '/api/preset', {'name': '', 'topics': ['/scan']})
+        assert data['ok'] is False and server.calls == []

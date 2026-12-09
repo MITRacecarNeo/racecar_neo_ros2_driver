@@ -53,6 +53,7 @@ MESSAGES = {
     'space': 'Not enough free space',
     'start': 'Could not start',
     'stop': 'Could not stop',
+    'preset': 'Could not save the preset',
 }
 
 
@@ -79,6 +80,8 @@ def groups_view() -> list[dict[str, Any]]:
         {
             'id': key,
             'name': str(g.get('name') or key),
+            'kind': str(g.get('kind') or 'preset'),
+            'user': bool(g.get('user')),
             'topics': [str(t) for t in g.get('topics') or []],
             'mbps': float(g.get('mbps') or 0.0),
         }
@@ -255,6 +258,26 @@ class Handler(webui.AppHandler):
                 code, _ = run_log('stop', timeout=STOP_TIMEOUT_SEC)
                 ok = code == 0
             self.send_json({'ok': ok, 'message': '' if ok else MESSAGES['stop']})
+        elif path == '/api/preset':
+            name = clean(body.get('name'), mission_data.PRESET_NAME_MAX)
+            topics = [str(t) for t in body.get('topics') or [] if str(t).startswith('/')]
+            code, out = run_log('preset', 'save', name, *topics, timeout=10.0) if (
+                name and topics) else (1, '')  # fmt: skip
+            message = (
+                ''
+                if code == 0
+                else (
+                    'Name taken by a built-in group' if 'built-in' in out else MESSAGES['preset']
+                )
+            )
+            self.send_json({'ok': code == 0, 'message': message})
+        elif path == '/api/preset/delete':
+            key = str(body.get('id') or '')
+            ok = key.startswith(mission_data.PRESET_PREFIX)
+            if ok:
+                code, _ = run_log('preset', 'delete', key, timeout=10.0)
+                ok = code == 0
+            self.send_json({'ok': ok})
         elif path == '/api/note':
             state = racecar_log.active_state()
             fields = []

@@ -919,6 +919,7 @@ racecar log status                         # size, rate, files, topics subscribe
 racecar log stop                           # SIGINT, so rosbag2 finalizes
 racecar log list
 racecar log groups                         # topic groups for --groups
+racecar log preset save laps /scan /odom   # a preset of your own; preset delete laps
 racecar log note <bag> 'second lap'        # notes; --surface sets the surface
 racecar log space                          # free space and the largest bags
 racecar log delete <bag>                   # one bag, after a prompt
@@ -955,10 +956,14 @@ the bag looks healthy until it is read. Name the topics you need, or
 The Data Capture tile in Tools opens `http://<robot>/capture/`, the page form
 of `racecar log`.
 
-- Pick topic groups, or more single topics under More topics, then Start.
-  Name, Notes and Surface are saved with the recording. Options holds the
-  storage, compression, file splits, a stop time or size, and an exclude
-  pattern.
+- Pick what to record under Presets, Sensors and Actuators, or single
+  topics under More topics, then Start. More topics also saves the current
+  choice as a preset of your own; the cross beside it deletes it. The same
+  presets work with `racecar log start --groups` (`racecar log groups`
+  lists them, `racecar log preset save|delete` manages them).
+- Name and Recording Notes (notes and the surface driven on) are saved with
+  the recording. Options holds the storage, compression, file splits, a stop
+  time or size, and an exclude pattern.
 - While a bag records, from any source, the page shows its time, size, rate,
   free space, time left before the storage limit, files, and the messages and
   rate of each topic. Stop ends it.

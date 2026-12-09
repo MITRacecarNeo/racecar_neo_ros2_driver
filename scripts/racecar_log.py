@@ -1094,14 +1094,44 @@ def cmd_groups(args: argparse.Namespace) -> int:
 
     config = mission_data.load_config()
     rows = [
-        {'id': key, 'name': str(g.get('name') or key), 'topics': list(g.get('topics') or [])}
+        {
+            'id': key,
+            'name': str(g.get('name') or key),
+            'kind': str(g.get('kind') or 'preset'),
+            'user': bool(g.get('user')),
+            'topics': list(g.get('topics') or []),
+        }
         for key, g in config['groups'].items()
     ]
     if args.json:
         print(json.dumps(rows, indent=2))
         return 0
     for row in rows:
-        print(f"  {row['id']:<12} {row['name']:<14} {', '.join(row['topics'])}")
+        print(f"  {row['id']:<16} {row['kind']:<9} {row['name']:<14} {', '.join(row['topics'])}")
+    return 0
+
+
+def cmd_preset(args: argparse.Namespace) -> int:
+    """Save or delete a preset of your own (a topic group in the car profile)."""
+    from racecar_neo_ros2_driver import mission_data
+
+    if args.preset_action == 'save':
+        try:
+            key = mission_data.save_preset(args.name, args.topics)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        print(f'saved {key}: racecar log start --groups {key}')
+        return 0
+    key = (
+        args.name
+        if args.name.startswith(mission_data.PRESET_PREFIX)
+        else (mission_data.preset_id(args.name))
+    )
+    if not mission_data.delete_preset(key):
+        print(f'no preset of yours named {args.name}', file=sys.stderr)
+        return 1
+    print(f'deleted {key}')
     return 0
 
 
@@ -1347,6 +1377,16 @@ def build_parser() -> argparse.ArgumentParser:
     groups = sub.add_parser('groups', help='list the topic groups')
     groups.add_argument('--json', action='store_true')
     groups.set_defaults(func=cmd_groups)
+
+    preset = sub.add_parser('preset', help='save or delete a topic preset of your own')
+    preset_sub = preset.add_subparsers(dest='preset_action', required=True)
+    save = preset_sub.add_parser('save', help='save topics as a preset')
+    save.add_argument('name')
+    save.add_argument('topics', nargs='+')
+    save.set_defaults(func=cmd_preset)
+    remove = preset_sub.add_parser('delete', help='delete a preset of yours')
+    remove.add_argument('name')
+    remove.set_defaults(func=cmd_preset)
 
     note = sub.add_parser('note', help='set the notes or surface of a bag')
     note.add_argument('name')

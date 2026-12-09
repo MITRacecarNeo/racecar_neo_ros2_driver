@@ -4,8 +4,12 @@
 # A Planner mission records only while its Record toggle is on. Each group
 # with `planner` not false is a box in the Planner's Waypoints panel; a mission
 # saves the ids it records. The car profile's params/mission_data.yaml adds
-# groups, or replaces one by id. `mbps`: about how fast the group writes,
-# MB/s, for the Data Capture estimate.
+# groups, or replaces one by id; presets saved from Data Capture or
+# `racecar log preset` go there with `user: true`.
+#
+# Keys per group: `name`; `kind`, the Data Capture section (preset, sensor,
+# actuator); `mbps`, about how fast the group writes, MB/s, for the Data
+# Capture estimate; `planner`; `topics`.
 
 mission_data:
   # Recording stops under this much free space.
@@ -13,6 +17,7 @@ mission_data:
   groups:
     state:
       name: Car state
+      kind: preset
       mbps: 0.24
       topics:
         - /odom
@@ -28,14 +33,17 @@ mission_data:
         - /mux/override_active
     commands:
       name: Commands
+      kind: actuator
       mbps: 0.01
       topics: [/drive, /motor, /mux_out, /nav/cmd_vel, /joy, /speed_limit]
     lidar:
       name: Lidar
+      kind: sensor
       mbps: 0.07
       topics: [/scan]
     navigation:
       name: Navigation
+      kind: preset
       mbps: 0.03
       topics:
         - /plan
@@ -46,11 +54,13 @@ mission_data:
         - /map
     camera:
       name: Camera
+      kind: sensor
       mbps: 6.5
       topics: [/camera/color/image_raw/compressed]
     # How the car moves over a surface: commands against measured motion.
     terrain:
       name: Terrain
+      kind: preset
       mbps: 0.35
       planner: false
       topics:
@@ -68,3 +78,33 @@ mission_data:
         - /tf
         - /tf_static
         - /map
+    depth:
+      name: Depth camera
+      kind: sensor
+      mbps: 6.0
+      planner: false
+      topics: [/camera/depth/image_rect_raw/compressedDepth]
+    imu:
+      name: IMU
+      kind: sensor
+      mbps: 0.2
+      planner: false
+      topics: [/imu/fused, /imu/lsm9ds1, /imu/realsense, /mag]
+    odometry:
+      name: Odometry
+      kind: sensor
+      mbps: 0.15
+      planner: false
+      topics: [/odom, /odom/integrated, /encoder/speed]
+    battery:
+      name: Battery
+      kind: sensor
+      mbps: 0.01
+      planner: false
+      topics: [/battery/voltage, /battery/current, /battery/estimate]
+    lights:
+      name: Lights
+      kind: actuator
+      mbps: 0.02
+      planner: false
+      topics: [/led/pixels, /dotmatrix/frame]
