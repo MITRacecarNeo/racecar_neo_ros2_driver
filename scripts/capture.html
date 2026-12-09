@@ -40,7 +40,6 @@ details[open] > summary .rcn-icon { transform: rotate(180deg); }
 .unit { position: relative; flex: 1; }
 .unit .rcn-input { padding-right: 44px; }
 .unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--rcn-text-muted); pointer-events: none; }
-.notesbox { display: grid; gap: var(--rcn-space-2); }
 .go { display: flex; align-items: center; gap: var(--rcn-space-3); flex-wrap: wrap; margin-top: var(--rcn-space-4); }
 #estimate { color: var(--rcn-text-muted); font-style: italic; }
 #estimate.fast { color: var(--rcn-orange); }
@@ -86,10 +85,7 @@ table.counts tr.none td { opacity: 0.45; }
       <div class="line err" id="preseterror" role="alert"></div>
     </details>
     <h3>Recording Notes</h3>
-    <div class="notesbox">
-      <textarea class="rcn-input" id="notes" maxlength="500" placeholder="Notes" aria-label="Notes"></textarea>
-      <input class="rcn-input" id="surface" maxlength="100" placeholder="Surface" aria-label="Surface" autocomplete="off">
-    </div>
+    <textarea class="rcn-input" id="notes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
     <details id="options">
       <summary>Options <svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#chevron-down"/></svg></summary>
       <div class="opts">
@@ -123,10 +119,7 @@ table.counts tr.none td { opacity: 0.45; }
     <div class="tiles" id="tiles"></div>
     <div id="livenotes">
       <h3>Recording Notes</h3>
-      <div class="notesbox">
-        <textarea class="rcn-input" id="lnotes" maxlength="500" placeholder="Notes" aria-label="Notes"></textarea>
-        <input class="rcn-input" id="lsurface" maxlength="100" placeholder="Surface" aria-label="Surface" autocomplete="off">
-      </div>
+      <textarea class="rcn-input" id="lnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
     </div>
     <table class="counts"><thead><tr><th>Topic</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="counts"></tbody></table>
     <div class="line err" id="liveerror" role="alert"></div>
@@ -257,9 +250,7 @@ function renderLive() {
   setHtml('counts', (r.topic_counts || []).map((c) => `<tr class="${c.messages ? '' : 'none'}"${c.messages ? '' : ' data-tip="No messages"'}>`
     + `<td>${esc(c.topic)}</td><td class="n">${c.messages}</td>`
     + `<td class="n">${c.hz === null || c.hz === undefined ? '' : c.hz.toFixed(1)}</td></tr>`).join(''));
-  for (const [id, key] of [['lnotes', 'notes'], ['lsurface', 'surface']]) {
-    if (document.activeElement !== $(id)) $(id).value = r[key] || '';
-  }
+  if (document.activeElement !== $('lnotes')) $('lnotes').value = r.notes || '';
 }
 
 function render() {
@@ -353,7 +344,7 @@ $('start').onclick = async () => {
   const covered = new Set(groups().filter((g) => groupsPicked.has(g.id)).flatMap((g) => g.topics));
   const body = {
     name: $('name').value, groups: ids, topics: [...picked].filter((t) => !covered.has(t)),
-    notes: $('notes').value, surface: $('surface').value,
+    notes: $('notes').value,
     storage: $('storage').value, compression: $('compression').value, exclude: $('exclude').value,
     split_size: num('splitsize') ? `${num('splitsize')}mb` : '',
     split_time: num('splittime') ? `${num('splittime')}m` : '',
@@ -390,9 +381,7 @@ $('stop').onclick = async () => {
   await poll();
 };
 
-for (const [id, key] of [['lnotes', 'notes'], ['lsurface', 'surface']]) {
-  $(id).addEventListener('change', () => post('api/note', { [key]: $(id).value }).catch(() => {}));
-}
+$('lnotes').addEventListener('change', () => post('api/note', { notes: $('lnotes').value }).catch(() => {}));
 
 poll();
 setInterval(poll, 1000);
