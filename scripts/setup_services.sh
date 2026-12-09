@@ -18,6 +18,7 @@
 # Installed, not enabled (started on demand):
 #   racecar-autonomy.service  SLAM mapping or localization, BindsTo=teleop
 #   racecar-terminal.service  terminal app (port 8086), from the 8080 tile
+#   racecar-capture.service   Data Capture (port 8091), from the 8080 tile
 #
 # After install: `sudo systemctl start racecar-teleop` or reboot.
 set -eo pipefail
@@ -42,6 +43,7 @@ INSTALL_ONLY=(
     racecar-autonomy.service
     racecar-terminal.service
     racecar-planner.service
+    racecar-capture.service
 )
 
 changed=0

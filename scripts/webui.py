@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from functools import cache
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
@@ -106,9 +107,20 @@ VALID_PREFIX = re.compile(r'/[a-z0-9-]+/')
 HEAD_TAG = re.compile(r'<head[^>]*>', re.I)
 
 
+def routes_version() -> str:
+    """
+    Return route.js's version: the asset version and a hash of the app addresses.
+
+    A browser keeps route.js as long as its version stands, so an app added to
+    config/apps.yaml must change it; otherwise the page cannot find the new app.
+    """
+    digest = hashlib.sha256(routes_json().encode()).hexdigest()[:8]
+    return f'{ASSET_VERSION}-{digest}'
+
+
 def base_tags(prefix: str) -> str:
     """Return the tags every page's head starts with: its base path and the app addresses."""
-    return f'<base href="{prefix}"><script src="ui/route.js?v={ASSET_VERSION}"></script>'
+    return f'<base href="{prefix}"><script src="ui/route.js?v={routes_version()}"></script>'
 
 
 def with_base(text: str, prefix: str) -> str:

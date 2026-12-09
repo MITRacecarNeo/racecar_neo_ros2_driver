@@ -113,7 +113,12 @@ class TestCli:
         rows = _cli(
             'list', '--where', 'startable=true', '--where', 'exclusive=false', '--fields', 'unit'
         )
-        assert rows == ['racecar-terminal', 'racecar-browser', 'racecar-camlabel']
+        assert rows == [
+            'racecar-terminal',
+            'racecar-browser',
+            'racecar-camlabel',
+            'racecar-capture',
+        ]
 
     def test_runs_without_the_package_on_the_path(self, tmp_path):
         # The shell scripts call it by path, before the workspace is built.
@@ -151,7 +156,10 @@ class TestNginx:
     def test_headers_and_root(self):
         site = apps.nginx_site()
         headers = (
-            'X-Forwarded-Prefix', 'X-Real-IP $remote_addr', 'Upgrade $http_upgrade', 'Host $host'
+            'X-Forwarded-Prefix',
+            'X-Real-IP $remote_addr',
+            'Upgrade $http_upgrade',
+            'Host $host',
         )
         assert all(h in site for h in headers)
         assert 'listen 80 default_server;' in site

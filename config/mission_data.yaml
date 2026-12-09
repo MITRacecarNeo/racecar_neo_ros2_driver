@@ -4,7 +4,8 @@
 # A Planner mission records only while its Record toggle is on. Each group
 # with `planner` not false is a box in the Planner's Waypoints panel; a mission
 # saves the ids it records. The car profile's params/mission_data.yaml adds
-# groups, or replaces one by id.
+# groups, or replaces one by id. `mbps`: about how fast the group writes,
+# MB/s, for the Data Capture estimate.
 
 mission_data:
   # Recording stops under this much free space.
@@ -12,6 +13,7 @@ mission_data:
   groups:
     state:
       name: Car state
+      mbps: 0.24
       topics:
         - /odom
         - /autonomy/pose
@@ -26,12 +28,15 @@ mission_data:
         - /mux/override_active
     commands:
       name: Commands
+      mbps: 0.01
       topics: [/drive, /motor, /mux_out, /nav/cmd_vel, /joy, /speed_limit]
     lidar:
       name: Lidar
+      mbps: 0.07
       topics: [/scan]
     navigation:
       name: Navigation
+      mbps: 0.03
       topics:
         - /plan
         - /local_costmap/costmap
@@ -41,10 +46,12 @@ mission_data:
         - /map
     camera:
       name: Camera
+      mbps: 6.5
       topics: [/camera/color/image_raw/compressed]
     # How the car moves over a surface: commands against measured motion.
     terrain:
       name: Terrain
+      mbps: 0.35
       planner: false
       topics:
         - /mux_out

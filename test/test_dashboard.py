@@ -333,12 +333,15 @@ class FakeRun:
 class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
-        assert ports == [8088, 8888, 8089, 8086, 8087, 8081, 8082, 8083, 8085, 8084, 8090]
+        assert ports == [8088, 8888, 8089, 8086, 8087, 8081, 8082, 8083, 8085, 8091, 8084, 8090]
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
                   for g in ('core', 'tools', 'autonomy')}  # fmt: skip
         assert groups == {
             'core': ['profile', 'jupyter', 'files'],
-            'tools': ['terminal', 'browser', 'webteleop', 'linefollow', 'wallfollow', 'camlabel'],
+            'tools': [
+                'terminal', 'browser', 'webteleop', 'linefollow', 'wallfollow', 'camlabel',
+                'capture',
+            ],  # fmt: skip
             'autonomy': ['mapview', 'planner'],
         }
         assert next(a for a in dashboard.APPS if a['id'] == 'mapview')['name'] == 'Mapper'
@@ -346,7 +349,14 @@ class TestHome:
         assert exclusive == ['webteleop', 'linefollow', 'wallfollow', 'planner']
         startable = [a['id'] for a in dashboard.APPS if a['startable']]
         assert startable == [
-            'terminal', 'browser', 'webteleop', 'linefollow', 'wallfollow', 'camlabel', 'planner'
+            'terminal',
+            'browser',
+            'webteleop',
+            'linefollow',
+            'wallfollow',
+            'camlabel',
+            'capture',
+            'planner',
         ]
 
     def test_every_app_icon_exists(self, dashboard):
@@ -507,9 +517,7 @@ class TestHome:
         stderr = 'Failed to start: Interactive authentication required.'
         run = FakeRun({}, fail='start', stderr=stderr)
         ok, message = dashboard.activate('linefollow', run)
-        assert not ok and message == (
-            'Could not start Line Follow.'
-        )
+        assert not ok and message == ('Could not start Line Follow.')
 
     def test_activate_refuses_unknown_and_core_units(self, dashboard):
         run = FakeRun({})
@@ -772,6 +780,7 @@ class TestCrossSitePosts:
     def names(self, dashboard, monkeypatch):
         names = frozenset({'localhost', 'car', 'car.local'})
         monkeypatch.setattr(dashboard.webui, 'car_names', lambda: names)
+
     POSTS = (
         ('/api/override', {'action': 'start'}),
         ('/api/open', {'app': 'webteleop'}),
@@ -1640,7 +1649,12 @@ def test_connections_page_text(dashboard):
     assert html.count('class="switch"') == 1
     # Confirms ask only the question; graying shows a running change.
     gone_text = (
-        '...', 'It may disconnect', 'Rejoin with', 'Not saved', "'Off'", 'No other networks'
+        '...',
+        'It may disconnect',
+        'Rejoin with',
+        'Not saved',
+        "'Off'",
+        'No other networks',
     )
     for gone in gone_text:
         assert gone not in html, gone

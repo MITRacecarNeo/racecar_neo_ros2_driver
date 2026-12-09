@@ -24,6 +24,7 @@ This package is the v2 successor to [`racecar-neo-ros2-backend`](https://github.
 - [Hardware health](#hardware-health)
 - [Car data](#car-data)
 - [Bag recording](#bag-recording)
+  - [Data Capture](#data-capture)
 - [Car Profile app](#car-profile-app)
 - [Files app](#files-app)
 - [Connections page](#connections-page)
@@ -948,6 +949,21 @@ Recording every topic pulls in `/camera/color` and `/camera/depth`, roughly
 unless you pass `--force`, because rosbag2 drops messages rather than blocking:
 the bag looks healthy until it is read. Name the topics you need, or
 `--exclude '/camera/.*'`.
+
+### Data Capture
+
+The Data Capture tile in Tools opens `http://<robot>/capture/`, the page form
+of `racecar log`.
+
+- Pick topic groups, or more single topics under More topics, then Start.
+  Name, Notes and Surface are saved with the recording. Options holds the
+  storage, compression, file splits, a stop time or size, and an exclude
+  pattern.
+- While a bag records, from any source, the page shows its time, size, rate,
+  free space, time left before the storage limit, files, and the messages and
+  rate of each topic. Stop ends it.
+- Every page shows a red Recording banner while a bag records.
+- Closing the app or Clear apps does not stop a recording.
 
 ## Connections page
 

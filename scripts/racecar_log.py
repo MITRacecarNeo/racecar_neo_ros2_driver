@@ -150,9 +150,12 @@ def build_record_argv(
     split_bytes: int | None = None,
     split_sec: int | None = None,
     storage_config: str | Path | None = None,
+    cache_bytes: int | None = None,
 ) -> list[str]:
     """Assemble the `ros2 bag record` command line."""
     argv = ['ros2', 'bag', 'record', '--output', str(bag_dir), '--storage', storage]
+    if cache_bytes:
+        argv += ['--max-cache-size', str(int(cache_bytes))]
     if split_bytes:
         argv += ['--max-bag-size', str(int(split_bytes))]
     if split_sec:
@@ -195,6 +198,18 @@ def parse_amount(text: str, kind: str) -> float:
     if value <= 0:
         raise ValueError(f'not a {kind}: {text!r}')
     return value
+
+
+# rosbag2 holds messages in memory until its cache fills (100 MiB by default),
+# so a small recording would reach the disk minutes late and its live size and
+# counts lag. About a second of the expected rate, within these bounds.
+CACHE_MIN_BYTES = 1 << 20
+CACHE_MAX_BYTES = 100 << 20
+
+
+def cache_bytes(topics: Sequence[str] | None) -> int:
+    """Return the recorder's cache size: about one second of data."""
+    return int(min(CACHE_MAX_BYTES, max(CACHE_MIN_BYTES, estimate_mbps(topics) * 1e6)))
 
 
 def estimate_mbps(topics: Sequence[str] | None) -> float:
@@ -722,6 +737,7 @@ def cmd_start(args: argparse.Namespace) -> int:
             split_bytes=limits.get('split_bytes'),
             split_sec=limits.get('split_sec'),
             storage_config=storage_config,
+            cache_bytes=cache_bytes(topics),
         ),
     )
     with open(spec['stdout'], 'wb') as out:
@@ -800,6 +816,151 @@ def cmd_stop(args: argparse.Namespace) -> int:
     return 0
 
 
+MCAP_MAGIC = b'\x89MCAP0\r\n'
+MCAP_CHANNEL = 0x04
+MCAP_CHUNK = 0x06
+MCAP_MESSAGE_INDEX = 0x07
+MCAP_INDEX_ENTRY = 16  # timestamp and offset, 8 bytes each
+
+
+class TopicCounter:
+    """
+    Messages per topic in a bag's files while they are written.
+
+    MCAP: walks the record headers from where the last call stopped, reading
+    only Channel records (topic names) and the Message Index after each chunk
+    (its entry count), so chunk data is never decompressed. A chunk counts once
+    it is flushed to the file. SQLite: a count per topic.
+    """
+
+    def __init__(self) -> None:
+        self._mcap: dict[Path, tuple[int, dict[int, str], dict[int, int]]] = {}
+
+    def counts(self, bag: Path) -> dict[str, int]:
+        total: dict[str, int] = {}
+        for path in storage_files(bag):
+            found = self._scan_mcap(path) if path.suffix == '.mcap' else sqlite_counts(path)
+            for topic, n in found.items():
+                total[topic] = total.get(topic, 0) + n
+        return total
+
+    def _scan_mcap(self, path: Path) -> dict[str, int]:
+        import struct
+
+        offset, channels, counts = self._mcap.get(path, (len(MCAP_MAGIC), {}, {}))
+        chunk = None  # offset and length of the chunk before the next message indexes
+        try:
+            with open(path, 'rb') as f:
+                if f.read(len(MCAP_MAGIC)) != MCAP_MAGIC:
+                    return {}
+                size = os.fstat(f.fileno()).st_size
+                while offset + 9 <= size:
+                    f.seek(offset)
+                    op, length = struct.unpack('<BQ', f.read(9))
+                    if offset + 9 + length > size:
+                        break
+                    if op == MCAP_CHANNEL:
+                        channels.update(channel_names(f.read(length)))
+                    elif op == MCAP_CHUNK:
+                        chunk = (offset + 9, length)
+                    elif op == MCAP_MESSAGE_INDEX:
+                        cid, n = struct.unpack('<HI', f.read(6))
+                        counts[cid] = counts.get(cid, 0) + n // MCAP_INDEX_ENTRY
+                        if cid not in channels and chunk is not None:
+                            # While a file is written, channels are inside the chunks.
+                            f.seek(chunk[0])
+                            channels.update(chunk_channels(f.read(chunk[1])))
+                            chunk = None
+                    offset += 9 + length
+        except (OSError, struct.error):
+            pass
+        self._mcap[path] = (offset, channels, counts)
+        return {channels.get(cid, str(cid)): n for cid, n in counts.items()}
+
+
+def channel_names(body: bytes) -> dict[int, str]:
+    """Return {id: topic} of one MCAP Channel record body."""
+    import struct
+
+    cid, _schema, n = struct.unpack_from('<HHI', body)
+    end = 8 + n
+    return {cid: body[8:end].decode(errors='replace')}
+
+
+def chunk_channels(body: bytes) -> dict[int, str]:
+    """Return the Channel records inside one MCAP Chunk body (none, or lz4 compressed)."""
+    import struct
+
+    try:
+        n = struct.unpack_from('<I', body, 28)[0]
+        start = 32
+        stop = start + n
+        compression = body[start:stop].decode()
+        length = struct.unpack_from('<Q', body, start + n)[0]
+        begin = start + n + 8
+        finish = begin + length
+        records = body[begin:finish]
+        if compression == 'lz4':
+            import lz4.frame
+
+            records = lz4.frame.decompress(records)
+        elif compression:
+            return {}
+    except (struct.error, ImportError, RuntimeError, UnicodeDecodeError):
+        return {}
+    out: dict[int, str] = {}
+    at = 0
+    while at + 9 <= len(records):
+        op, size = struct.unpack_from('<BQ', records, at)
+        if op == MCAP_CHANNEL:
+            end = at + 9 + size
+            first = at + 9
+            out.update(channel_names(records[first:end]))
+        at += 9 + size
+    return out
+
+
+def sqlite_counts(path: Path) -> dict[str, int]:
+    import sqlite3
+
+    try:
+        with sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=0.5) as db:
+            rows = db.execute(
+                'SELECT topics.name, COUNT(*) FROM messages '
+                'JOIN topics ON messages.topic_id = topics.id GROUP BY topics.name'
+            ).fetchall()
+    except sqlite3.Error:
+        return {}
+    return {name: int(n) for name, n in rows}
+
+
+class TopicRates:
+    """Per-topic message counts and their rate over the last few seconds."""
+
+    def __init__(self, window_sec: float = 5.0) -> None:
+        self.counter = TopicCounter()
+        self._window = window_sec
+        self._seen: list[tuple[float, dict[str, int]]] = []
+
+    def rows(
+        self, bag: Path, asked: Sequence[str], now: float | None = None
+    ) -> list[dict[str, Any]]:
+        now = time.monotonic() if now is None else now
+        counts = self.counter.counts(bag)
+        self._seen = [s for s in self._seen if now - s[0] <= self._window] + [(now, counts)]
+        start_t, start = self._seen[0]
+        dt = now - start_t
+        names = list(asked) + sorted(t for t in counts if t not in asked)
+        return [
+            {
+                'topic': t,
+                'messages': counts.get(t, 0),
+                'hz': (counts.get(t, 0) - start.get(t, 0)) / dt if dt > 0 else None,
+            }
+            for t in names
+        ]
+
+
 def progress(state: Mapping[str, Any]) -> dict[str, Any]:
     """Return how far a recording is: elapsed_sec, size_bytes, rate_bytes_per_sec, free_bytes."""
     bag = Path(state['bag'])
@@ -815,6 +976,33 @@ def progress(state: Mapping[str, Any]) -> dict[str, Any]:
         'rate_bytes_per_sec': size / elapsed if elapsed > 0 else 0.0,
         'free_bytes': free,
     }
+
+
+STATUS_FRESH_SEC = 3.0
+
+
+def topic_counts(state: Mapping[str, Any], elapsed: float) -> list[dict[str, Any]]:
+    """
+    Return the per-topic counts of the running recording.
+
+    The supervisor's status file has them with a rate over the last seconds;
+    without a fresh one the bag is read here, with the mean rate.
+    """
+    try:
+        fresh = time.time() - status_file().stat().st_mtime <= STATUS_FRESH_SEC
+    except OSError:
+        fresh = False
+    saved = read_json(status_file()) if fresh else None
+    if saved and saved.get('bag') == state['bag'] and 'topic_counts' in saved:
+        return list(saved['topic_counts'])
+    counts = TopicCounter().counts(Path(state['bag']))
+    asked = list(state.get('topics') or [])
+    names = asked + sorted(t for t in counts if t not in asked)
+    return [
+        {'topic': t, 'messages': counts.get(t, 0),
+         'hz': counts.get(t, 0) / elapsed if elapsed > 0 else None}
+        for t in names
+    ]  # fmt: skip
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -842,6 +1030,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 0
 
     now = status_record(state, min_free_bytes())
+    now['topic_counts'] = topic_counts(state, now['elapsed_sec'])
     if args.json:
         print(json.dumps(now, indent=2))
         return 0
@@ -861,9 +1050,11 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"  files    {now['files']}")
     if now['asked']:
         print(f"  topics   {now['subscribed']} of {now['asked']} subscribed")
-        print(f"           {', '.join(now['topics'])}")
     else:
         print('  topics   all')
+    for row in now['topic_counts']:
+        hz = f"{row['hz']:>7.1f}" if row['hz'] is not None else ''
+        print(f"    {row['topic']:<40} {row['messages']:>8} {hz}")
     if now['groups']:
         print(f"  groups   {', '.join(now['groups'])}")
     for key, label in (('stop_sec', 'stop after'), ('stop_bytes', 'stop at')):

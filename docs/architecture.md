@@ -421,6 +421,33 @@ it was closed. Its profile is `~/.cache/racecar-browser/firefox`, with a
 `user.js` that skips the first-run screens. `/novnc/` serves only noVNC's
 `core/` and `vendor/` files.
 
+### Data Capture
+
+`scripts/capture_app.py` (`racecar-capture.service`, port 8091, tools
+group), page `scripts/capture.html`. Every action runs `racecar log`
+(`/api/start` with `--owner capture`, `/api/stop`, `/api/note`), so the
+page and the CLI share one recording. `/api/state` returns the status record
+(`racecar_log.status_record` plus `topic_counts`), the groups with their
+`mbps` estimates (`config/mission_data.yaml`), the saved defaults and free
+space; a calibration run shows as the record lease holder alone.
+`/api/topics` runs `ros2 topic list -t`, cached 10 s. The unit has
+`KillMode=process`: the recording runs in the supervisor's session and
+outlives the server.
+
+Recording engine: `racecar log start` starts `scripts/log_supervisor.py` in
+its own session. The supervisor takes the
+record lease (`racecar_neo_ros2_driver/record_lease.py`, the drive lease's
+mechanism with `record_lease.json`), starts `ros2 bag record` with a cache of
+about a second of data (`racecar_log.cache_bytes`), writes the state, and
+each second writes `log.status` with per-topic counts
+(`racecar_log.TopicRates`: MCAP record headers read as the file grows,
+Channel records from inside chunks while it is written) and checks the stops
+(free space floor, `--stop-size`, `--stop-after`, recorder exit). At the end
+it writes `recording.json` in the bag and `log.last` in the car profile, and
+releases the lease. The steering, lidar and dynamics calibrations take the
+same lease around their own recorder (`calibrate_dynamics.Driver.drive`). The
+8080 `/api/recording` feeds the banner (`web/recording.js`) on every page.
+
 ### Files app
 
 `scripts/files_app.py` (`racecar-files.service`, port 8089, core group),

@@ -19,6 +19,10 @@ All notable changes to this project will be documented in this file. The format 
   surface, and why it ended.
 - A red Recording banner with the elapsed time on every page while a bag
   records, from any source (8080 `/api/recording`, `web/recording.js`).
+- Data Capture (Tools, port 8091): start and stop recordings, pick topic
+  groups or single topics, and watch time, size, free space, files, and each
+  topic's messages and rate. A recording outlives the app.
+- `racecar log status` lists each topic's messages and rate while recording.
 
 ### Changed
 
@@ -27,6 +31,11 @@ All notable changes to this project will be documented in this file. The format 
   says so.
 - The Planner's Recording badge is replaced by the shared banner; "Not
   recording" stays.
+- `ui/route.js` is versioned by a hash of the app addresses, so a browser
+  fetches it again when an app is added; the 8080 launch page could not
+  open a new app until its cache expired.
+- A recording's size and counts follow it on disk within about a second:
+  the recorder's memory cache is about a second of data instead of 100 MiB.
 
 ### Fixed
 

@@ -45,6 +45,7 @@ class Supervisor:
         self.proc: subprocess.Popen[bytes] | None = None
         self.started = time.time()
         self._wrote_meta = False
+        self.rates = racecar_log.TopicRates()
 
     def on_signal(self, _signum: int, _frame: Any) -> None:
         self.signaled = True
@@ -104,6 +105,7 @@ class Supervisor:
         if not self._wrote_meta:
             self._wrote_meta = racecar_log.update_recording(self.bag, **self._meta(state))
         record = racecar_log.status_record(state, float(self.spec.get('min_free', 0.0)))
+        record['topic_counts'] = self.rates.rows(self.bag, self.spec.get('topics') or [])
         try:
             racecar_log.write_json(racecar_log.status_file(), record)
         except OSError:

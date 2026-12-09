@@ -136,6 +136,7 @@ PAGES = (
     'dashboards/wallfollow_dashboard/wallfollow.html',
     'dashboards/camlabel_dashboard/camlabel.html',
     'terminal.html',
+    'capture.html',
 )
 
 
@@ -704,6 +705,14 @@ class TestNamePaths:
         head = '<html><head lang="en"><base href="/mapper/"><script src="ui/route.js?v='
         assert out.startswith(head)
         assert out.index('<base') < out.index('<title>')
+
+    def test_route_table_changes_its_version(self, webui, monkeypatch):
+        # A browser keeps route.js by its version; a new app must change it.
+        before = webui.routes_version()
+        assert before.startswith(f'{webui.ASSET_VERSION}-')
+        assert f'route.js?v={before}"' in webui.base_tags('/')
+        monkeypatch.setattr(webui, 'routes_json', lambda: '{"new": ["new", 9999, false]}')
+        assert webui.routes_version() != before
 
     def test_base_without_head(self, webui):
         assert webui.with_base('<p>x</p>', '/').startswith('<base href="/">')

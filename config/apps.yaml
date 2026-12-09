@@ -144,6 +144,17 @@ apps:
     dir: camlabel_dashboard
     script: camlabel.py
 
+  - id: capture
+    name: Data Capture
+    icon: record
+    port: 8091
+    path: capture
+    group: tools
+    unit: racecar-capture
+    exclusive: false
+    startable: true
+    desc: Record and review car data
+
   - id: mapview
     name: Mapper
     icon: map
