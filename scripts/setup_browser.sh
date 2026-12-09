@@ -43,13 +43,20 @@ if [ ! -f "$MOZILLA_KEY" ]; then
 fi
 list_tmp="$(mktemp)"
 pin_tmp="$(mktemp)"
-trap 'rm -f "$list_tmp" "$pin_tmp"' EXIT
+hold_tmp="$(mktemp)"
+trap 'rm -f "$list_tmp" "$pin_tmp" "$hold_tmp"' EXIT
 echo "deb [signed-by=$MOZILLA_KEY] https://packages.mozilla.org/apt mozilla main" > "$list_tmp"
 printf 'Package: *\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' > "$pin_tmp"
 install_if_changed "$list_tmp" /etc/apt/sources.list.d/mozilla.list 0644
 list_changed=$INSTALLED
 install_if_changed "$pin_tmp" /etc/apt/preferences.d/mozilla 0644
-if [[ $list_changed -eq 1 || $INSTALLED -eq 1 ]]; then
+pin_changed=$INSTALLED
+# unattended-upgrades looks only at Ubuntu's origins, where the snap package's
+# version (1:1snap1, with an epoch) outranks Mozilla's, and it ignores the pin:
+# it would swap Firefox for the snap. `apt upgrade` still updates it from Mozilla.
+printf 'Unattended-Upgrade::Package-Blacklist {\n    "firefox$";\n};\n' > "$hold_tmp"
+install_if_changed "$hold_tmp" /etc/apt/apt.conf.d/51racecar-firefox 0644
+if [[ $list_changed -eq 1 || $pin_changed -eq 1 ]]; then
     sudo apt-get update
 fi
 if [ -x /usr/lib/firefox/firefox ]; then

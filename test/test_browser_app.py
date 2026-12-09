@@ -147,6 +147,9 @@ class TestSetup:
         assert 'PACKAGES=(xvfb x11vnc novnc websockify)' in text
         assert 'MOZILLA_FPR=35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' in text
         assert 'Pin-Priority: 1000' in text and 'packages.mozilla.org' in text
+        # unattended-upgrades ignores the pin and would swap in the snap package.
+        assert '/etc/apt/apt.conf.d/51racecar-firefox' in text
+        assert 'Unattended-Upgrade::Package-Blacklist' in text and '"firefox$"' in text
         assert '/etc/firefox/policies/policies.json' in text
         assert 'racecar-browser.service' in text
 
