@@ -520,3 +520,51 @@ def parse_cuts(text: str) -> list[float]:
     if not cuts or any(c <= 0 for c in cuts):
         raise ValueError('split points are seconds after the start, above 0')
     return cuts
+
+
+# -- saved maps for the details view --
+
+MAP_RGB = {'unknown': (0x23, 0x22, 0x28), 'free': (0x42, 0x3F, 0x52), 'wall': (0xFF, 0xFF, 0xFF)}
+
+
+def saved_maps() -> list[str]:
+    """Return the names of the saved maps, sorted."""
+    from racecar_neo_ros2_driver import maps
+
+    root = maps.map_root()
+    if not root.is_dir():
+        return []
+    return sorted(p.name for p in root.iterdir() if map_files(p.name))
+
+
+def map_png(name: str) -> tuple[bytes, dict[str, Any]] | None:
+    """Return a saved map as a PNG (Mapper colors) and its geometry, or None."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+    import yaml
+
+    files = map_files(name)
+    if not files:
+        return None
+    try:
+        meta = yaml.safe_load(files[f'{name}.yaml'].read_text()) or {}
+        pixels = np.asarray(Image.open(files[f'{name}.pgm']).convert('L'), dtype=float)
+    except (OSError, yaml.YAMLError, ValueError):
+        return None
+    p = pixels / 255.0 if meta.get('negate', 0) else (255.0 - pixels) / 255.0
+    rgb = np.empty(pixels.shape + (3,), dtype=np.uint8)
+    rgb[:] = MAP_RGB['unknown']
+    rgb[p < float(meta.get('free_thresh', 0.196))] = MAP_RGB['free']
+    rgb[p > float(meta.get('occupied_thresh', 0.65))] = MAP_RGB['wall']
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, format='PNG')
+    origin = meta.get('origin') or [0.0, 0.0, 0.0]
+    info = {
+        'resolution': float(meta.get('resolution', 0.05)),
+        'origin': [float(origin[0]), float(origin[1])],
+        'width': int(pixels.shape[1]),
+        'height': int(pixels.shape[0]),
+    }
+    return buf.getvalue(), info

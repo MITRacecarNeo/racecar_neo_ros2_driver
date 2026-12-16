@@ -56,7 +56,45 @@ table.counts td, table.counts th { padding: 4px 6px; border-bottom: 1px solid va
 table.counts td.n, table.counts th.n { text-align: right; font-variant-numeric: tabular-nums; }
 table.counts tr.none td { opacity: 0.45; }
 .live-head { display: flex; align-items: center; gap: var(--rcn-space-3); flex-wrap: wrap; }
+/* Record and Recordings: switched on narrow screens, side by side on wide ones. */
+.views { display: flex; gap: var(--rcn-space-2); }
+.colrec, .colbags { min-width: 0; }
+body.v-bags .colrec, body.v-rec .colbags { display: none; }
+@media (min-width: 1200px) {
+  main { max-width: 1600px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--rcn-space-3); align-items: start; }
+  main > .rcn-override { grid-column: 1 / -1; }
+  .views { display: none; }
+  body.v-bags .colrec, body.v-rec .colbags { display: block; }
+}
+.bar { display: flex; align-items: center; gap: var(--rcn-space-2); flex-wrap: wrap; }
+.bar .rcn-input { flex: 1; min-width: 160px; }
+.baglist { margin-top: var(--rcn-space-3); }
+.bagrow { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--rcn-space-3); padding: var(--rcn-space-2); border-bottom: 1px solid var(--rcn-border); cursor: pointer; border-radius: var(--rcn-radius-md); }
+.bagrow:hover { background: var(--rcn-bg); }
+.bagrow .nm { font-weight: 600; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+.bagrow .nm .rcn-icon { width: 16px; height: 16px; color: var(--rcn-text-muted); flex: none; }
+.bagrow .meta { color: var(--rcn-text-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.bagrow .sz { text-align: right; font-variant-numeric: tabular-nums; }
+.storage { background: var(--rcn-bg); border: 1px solid var(--rcn-gold); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); margin-bottom: var(--rcn-space-3); }
+.storage .big { display: grid; grid-template-columns: 1fr auto auto; gap: var(--rcn-space-2); align-items: center; margin-top: var(--rcn-space-2); font-size: 14px; }
+.dhead { display: flex; align-items: center; gap: var(--rcn-space-2); flex-wrap: wrap; }
+.dhead b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.dhead .back .rcn-icon { transform: rotate(90deg); }
+.tabs { display: flex; gap: var(--rcn-space-2); flex-wrap: wrap; margin: var(--rcn-space-3) 0; }
+.pane[hidden] { display: none; }
+canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-bg); border-radius: var(--rcn-radius-md); touch-action: none; }
+#tlcanvas { height: auto; }
+.cutbar { display: flex; gap: var(--rcn-space-2); align-items: end; flex-wrap: wrap; margin-top: var(--rcn-space-2); }
+.cutbar .unit { max-width: 140px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--rcn-bg); border-radius: var(--rcn-radius-pill); padding: 2px 4px 2px 10px; font-variant-numeric: tabular-nums; }
+.chip button { border: 0; background: none; color: var(--rcn-text-muted); cursor: pointer; display: inline-flex; }
+.chip .rcn-icon { width: 14px; height: 14px; }
+.rcn-chart.plot { height: 200px; margin-top: var(--rcn-space-2); }
+.legend { margin-top: var(--rcn-space-1); }
+.plots h3:first-child { margin-top: 0; }
+.busy { opacity: 0.5; pointer-events: none; }
 </style>
+<script src="ui/charts.js?v={{asset}}"></script>
 </head>
 <body>
 <header class="rcn-header">
@@ -66,6 +104,11 @@ table.counts tr.none td { opacity: 0.45; }
   <span id="free"></span>
 </header>
 <main>
+  <div class="views" role="tablist" aria-label="View">
+    <button class="rcn-btn quiet small" id="vrec" aria-pressed="true">Record</button>
+    <button class="rcn-btn quiet small" id="vbags" aria-pressed="false">Recordings</button>
+  </div>
+  <div class="colrec">
   <section class="rcn-section" id="setup">
     <label class="fl" for="name">Name</label>
     <input class="rcn-input" id="name" maxlength="64" autocomplete="off" spellcheck="false">
@@ -124,6 +167,57 @@ table.counts tr.none td { opacity: 0.45; }
     <table class="counts"><thead><tr><th>Topic</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="counts"></tbody></table>
     <div class="line err" id="liveerror" role="alert"></div>
   </section>
+  </div>
+  <div class="colbags">
+  <section class="rcn-section" id="bags">
+    <div class="storage" id="storage" hidden></div>
+    <div class="bar">
+      <button class="rcn-btn quiet small" id="lrec" aria-pressed="true">Recordings</button>
+      <button class="rcn-btn quiet small" id="lcal" aria-pressed="false">Calibration</button>
+      <input class="rcn-input" id="search" placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="baglist" id="baglist"></div>
+  </section>
+  <section class="rcn-section" id="details" hidden>
+    <div class="dhead">
+      <button class="rcn-btn quiet small back" id="back" aria-label="Back" data-tip="Back"></button>
+      <b id="dname"></b>
+      <a class="rcn-btn quiet small" id="download" data-tip="Download" aria-label="Download"></a>
+      <button class="rcn-btn quiet small" id="trim" aria-pressed="false">Trim</button>
+      <button class="rcn-btn quiet small" id="split" aria-pressed="false">Split</button>
+      <button class="rcn-btn quiet small" id="delete" data-tip="Delete" aria-label="Delete"></button>
+    </div>
+    <div class="line rcn-muted" id="dmeta"></div>
+    <h3>Recording Notes</h3>
+    <textarea class="rcn-input" id="dnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
+    <div class="tabs" id="tabs"></div>
+    <div id="panes">
+      <div class="pane" id="p-map">
+        <div class="bar"><label class="fl" for="mappick" style="margin: 0">Map</label>
+          <select class="rcn-input" id="mappick" style="max-width: 260px"></select></div>
+        <canvas class="view" id="mapcanvas" style="margin-top: var(--rcn-space-2)"></canvas>
+      </div>
+      <div class="pane" id="p-timeline" hidden>
+        <canvas class="view" id="tlcanvas"></canvas>
+        <div class="cutbar" id="trimbar" hidden>
+          <div><label class="fl" for="tfrom">From</label><div class="unit"><input class="rcn-input" id="tfrom" type="number" min="0" step="0.1"><span>s</span></div></div>
+          <div><label class="fl" for="tto">To</label><div class="unit"><input class="rcn-input" id="tto" type="number" min="0" step="0.1"><span>s</span></div></div>
+          <button class="rcn-btn primary" id="tsave">Save</button>
+        </div>
+        <div class="cutbar" id="splitbar" hidden>
+          <div id="cuts" class="bar"></div>
+          <button class="rcn-btn primary" id="ssave">Split</button>
+        </div>
+      </div>
+      <div class="pane plots" id="p-plots" hidden></div>
+      <div class="pane" id="p-topics" hidden>
+        <table class="counts"><thead><tr><th>Topic</th><th>Type</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="dtopics"></tbody></table>
+      </div>
+      <div class="pane" id="p-mission" hidden></div>
+    </div>
+    <div class="line err" id="derror" role="alert"></div>
+  </section>
+  </div>
 </main>
 <script>
 'use strict';
@@ -385,6 +479,375 @@ $('lnotes').addEventListener('change', () => post('api/note', { notes: $('lnotes
 
 poll();
 setInterval(poll, 1000);
+</script>
+<script>
+'use strict';
+(function () {
+  const { $, esc, icon, setHtml, store } = RcnUi;
+  const { timeChart, legendHtml, elapsedTicks } = RcnCharts;
+  const TABS = [['map', 'Map'], ['timeline', 'Timeline'], ['plots', 'Plots'], ['topics', 'Topics'], ['mission', 'Mission']];
+  let list = null, calib = false, open = null, sum = null, tab = 'map', mode = '', cuts = [], mapImg = null, maps = [];
+
+  function sizeOf(bytes) {
+    let v = bytes || 0, unit = 'B';
+    for (const u of ['KB', 'MB', 'GB', 'TB']) { if (v < 1024) break; v /= 1024; unit = u; }
+    return unit === 'B' ? `${Math.round(v)} B` : `${v.toFixed(1)} ${unit}`;
+  }
+  function clock(sec) {
+    const s = Math.max(0, Math.round(sec || 0)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    const two = (n) => String(n).padStart(2, '0');
+    return h ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`;
+  }
+  function when(row) {
+    const m = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(row.name);
+    const d = m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : new Date(row.modified * 1000);
+    return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  // -- view switch (narrow screens) --
+  function setView(v) {
+    document.body.classList.toggle('v-rec', v === 'rec');
+    document.body.classList.toggle('v-bags', v === 'bags');
+    $('vrec').setAttribute('aria-pressed', String(v === 'rec'));
+    $('vbags').setAttribute('aria-pressed', String(v === 'bags'));
+    store.set('rcn-capture-view', v);
+    if (v === 'bags') loadBags();
+  }
+  $('vrec').onclick = () => setView('rec');
+  $('vbags').onclick = () => setView('bags');
+
+  // -- list --
+  async function post(path, body) {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return res.json();
+  }
+  async function loadBags() {
+    try { list = await (await fetch('api/bags')).json(); } catch (err) { return; }
+    renderList();
+  }
+  function renderList() {
+    if (!list) return;
+    const q = $('search').value.trim().toLowerCase();
+    const rows = list.bags.filter((b) => b.calibration === calib)
+      .filter((b) => !q || `${b.name} ${b.notes} ${b.surface}`.toLowerCase().includes(q));
+    setHtml('baglist', rows.map((b) => `<div class="bagrow" data-name="${esc(b.name)}">
+      <span class="nm">${b.recording ? icon('record') : ''}${esc(b.name)}${b.mission ? `<span data-tip="Mission">${icon('navigate')}</span>` : ''}${b.map ? `<span data-tip="${esc(b.map)}">${icon('map')}</span>` : ''}</span>
+      <span class="sz">${sizeOf(b.size_bytes)}</span>
+      <span class="meta">${esc(when(b))}${b.duration_sec ? ` \u00b7 ${clock(b.duration_sec)}` : ''}</span><span></span></div>`).join(''));
+    const sp = list.space || {};
+    $('storage').hidden = !sp.low;
+    if (sp.low) {
+      setHtml('storage', `<b>Storage low</b><div class="big">${(sp.largest || []).map((b) =>
+        `<span>${esc(b.name)}</span><span class="rcn-num">${sizeOf(b.size_bytes)}</span>`
+        + `<button class="rcn-btn quiet small" data-del="${esc(b.name)}">Delete</button>`).join('')}</div>`);
+    }
+  }
+  function setList(cal) {
+    calib = cal;
+    $('lrec').setAttribute('aria-pressed', String(!cal));
+    $('lcal').setAttribute('aria-pressed', String(cal));
+    renderList();
+  }
+  $('lrec').onclick = () => setList(false);
+  $('lcal').onclick = () => setList(true);
+  $('search').addEventListener('input', renderList);
+  $('baglist').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-name]');
+    if (row) openBag(row.dataset.name);
+  });
+  $('storage').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-del]');
+    if (b) remove(b.dataset.del);
+  });
+
+  async function remove(name) {
+    if (!confirm(`Delete ${name}?`)) return;
+    const res = await post('api/delete', { name }).catch(() => ({ ok: false, message: 'Could not delete' }));
+    if (!res.ok) { $('derror').textContent = res.message; return; }
+    if (open === name) closeBag();
+    loadBags();
+  }
+
+  // -- details --
+  $('back').innerHTML = icon('chevron-down');
+  $('download').innerHTML = icon('save');
+  $('delete').innerHTML = icon('cross');
+  setHtml('tabs', TABS.map(([id, label]) => `<button class="rcn-btn quiet small" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join(''));
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (b) showTab(b.dataset.tab);
+  });
+  function showTab(id) {
+    tab = id;
+    for (const [t] of TABS) {
+      $(`p-${t}`).hidden = t !== id;
+      $('tabs').querySelector(`[data-tab="${t}"]`).setAttribute('aria-pressed', String(t === id));
+    }
+    drawTab();
+  }
+
+  function setBusy(on) {
+    $('panes').classList.toggle('busy', on);
+    for (const id of ['trim', 'split', 'delete']) $(id).disabled = on;
+    $('download').classList.toggle('busy', on);
+  }
+
+  function closeBag() {
+    open = null; sum = null; mode = ''; cuts = [];
+    $('details').hidden = true;
+    $('bags').hidden = false;
+  }
+  $('back').onclick = closeBag;
+
+  async function openBag(name) {
+    open = name; sum = null; mode = ''; cuts = []; mapImg = null;
+    $('bags').hidden = true;
+    $('details').hidden = false;
+    $('derror').textContent = '';
+    $('dname').textContent = name;
+    $('dmeta').textContent = '';
+    setBusy(true);
+    const row = list && list.bags.find((b) => b.name === name);
+    $('dnotes').value = row ? row.notes : '';
+    $('download').href = `api/download?name=${encodeURIComponent(name)}`;
+    $('download').setAttribute('download', `${name}.zip`);
+    showTab(tab);
+    try { maps = (await (await fetch('api/maps')).json()).maps || []; } catch (err) { maps = []; }
+    for (;;) {
+      if (open !== name) return;
+      let r = null;
+      try { r = await (await fetch(`api/bag?name=${encodeURIComponent(name)}`)).json(); } catch (err) { r = null; }
+      if (r && r.ready) { sum = r.summary; break; }
+      if (r && r.failed) { $('derror').textContent = 'Could not read this recording'; return; }
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+    setBusy(false);
+    const zstd = ['zstd', 'mixed'].includes(sum.chunk_compression);
+    $('download').classList.toggle('busy', zstd);
+    if (zstd) $('download').dataset.tip = 'zstd recordings cannot be downloaded'; else $('download').dataset.tip = 'Download';
+    $('dmeta').textContent = `${clock(sum.duration_sec)} \u00b7 ${sizeOf(sum.size_bytes)} \u00b7 ${sum.messages} messages \u00b7 ${sum.files} file${sum.files === 1 ? '' : 's'}`;
+    $('dnotes').value = sum.notes || '';
+    $('tabs').querySelector('[data-tab="mission"]').hidden = !sum.mission;
+    if (!sum.mission && tab === 'mission') tab = 'map';
+    setHtml('mappick', ['<option value="">None</option>', ...maps.map((m) => `<option value="${esc(m)}"${m === sum.map ? ' selected' : ''}>${esc(m)}</option>`)].join(''));
+    await loadMap(sum.map);
+    showTab(tab);
+  }
+
+  $('dnotes').addEventListener('change', () => {
+    if (open) post('api/bagnote', { name: open, notes: $('dnotes').value }).catch(() => {});
+  });
+  $('delete').onclick = () => { if (open) remove(open); };
+
+  // -- map --
+  async function loadMap(name) {
+    mapImg = null;
+    if (!name) return;
+    try {
+      const res = await fetch(`api/map.png?name=${encodeURIComponent(name)}`);
+      if (!res.ok) return;
+      const info = JSON.parse(res.headers.get('X-Map-Info') || '{}');
+      const bmp = await createImageBitmap(await res.blob());
+      mapImg = { bmp, info };
+    } catch (err) { mapImg = null; }
+  }
+  $('mappick').addEventListener('change', async () => {
+    const name = $('mappick').value;
+    sum.map = name || null;
+    await post('api/bagmap', { name: open, map: name }).catch(() => {});
+    await loadMap(name);
+    drawTab();
+  });
+
+  function fit(canvas, h) {
+    const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth;
+    canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.height = `${h}px`;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return [ctx, w, h];
+  }
+  const token = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  function speedAt(series, t) {
+    if (!series || !series.length) return null;
+    let lo = 0, hi = series.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (series[mid][0] < t) lo = mid + 1; else hi = mid; }
+    return Math.abs(series[lo][1]);
+  }
+
+  function drawMap() {
+    const canvas = $('mapcanvas');
+    const [ctx, w, h] = fit(canvas, 380);
+    ctx.clearRect(0, 0, w, h);
+    const pts = (sum && sum.track.points) || [];
+    const onMap = mapImg && (sum.track.frame === 'map' || !pts.length);
+    let xs = pts.map((p) => p[1]), ys = pts.map((p) => p[2]);
+    if (onMap) {
+      const { resolution: r, origin: o, width: W, height: H } = mapImg.info;
+      xs = xs.concat([o[0], o[0] + W * r]); ys = ys.concat([o[1], o[1] + H * r]);
+    }
+    if (!xs.length) { ctx.fillStyle = token('--rcn-text-muted'); ctx.font = RcnUi.font(14); ctx.fillText('No path', 12, 24); return; }
+    const pad = 16, x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const k = Math.min((w - 2 * pad) / ((x1 - x0) || 1), (h - 2 * pad) / ((y1 - y0) || 1));
+    const ox = (w - (x1 - x0) * k) / 2, oy = (h - (y1 - y0) * k) / 2;
+    const X = (x) => ox + (x - x0) * k, Y = (y) => h - oy - (y - y0) * k;
+    if (onMap) {
+      const { resolution: r, origin: o, width: W, height: H } = mapImg.info;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(mapImg.bmp, X(o[0]), Y(o[1] + H * r), W * r * k, H * r * k);
+    }
+    const speed = sum.series.speed || sum.series.speed_odom;
+    const top = Math.max(0.5, ...((speed || []).map((p) => Math.abs(p[1]))));
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      const v = speedAt(speed, pts[i][0]);
+      const f = v === null ? 1 : Math.min(1, v / top);
+      ctx.strokeStyle = `hsl(${28 - 18 * f}, ${40 + 55 * f}%, ${45 + 15 * f}%)`;
+      ctx.beginPath(); ctx.moveTo(X(pts[i - 1][1]), Y(pts[i - 1][2])); ctx.lineTo(X(pts[i][1]), Y(pts[i][2])); ctx.stroke();
+    }
+    if (pts.length) {
+      const [s, e] = [pts[0], pts[pts.length - 1]];
+      ctx.fillStyle = token('--rcn-success'); ctx.beginPath(); ctx.arc(X(s[1]), Y(s[2]), 6, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = token('--rcn-crimson'); ctx.fillRect(X(e[1]) - 5, Y(e[2]) - 5, 10, 10);
+    }
+    ctx.fillStyle = token('--rcn-gold'); ctx.font = RcnUi.font(12);
+    for (const ev of sum.events || []) {
+      if (!ev.pose || !['reached', 'paused', 'skipped', 'stopped', 'arrived'].includes(ev.event)) continue;
+      ctx.beginPath(); ctx.arc(X(ev.pose[0]), Y(ev.pose[1]), 4, 0, 2 * Math.PI); ctx.fill();
+      if (ev.waypoint) ctx.fillText(String(ev.waypoint), X(ev.pose[0]) + 6, Y(ev.pose[1]) - 6);
+    }
+  }
+
+  // -- timeline, trim and split --
+  const ROW = 18, LABEL = 200;
+  function timelineRows() {
+    if (!sum) return [];
+    return Object.entries(sum.timeline.topics).sort((a, b) => a[0].localeCompare(b[0]));
+  }
+  function drawTimeline() {
+    const rows = timelineRows();
+    const canvas = $('tlcanvas');
+    const [ctx, w, h] = fit(canvas, Math.max(60, rows.length * ROW + 24));
+    ctx.clearRect(0, 0, w, h);
+    if (!sum) return;
+    const lw = Math.min(LABEL, w * 0.4), plotW = w - lw - 8, bins = sum.timeline.bins;
+    ctx.font = RcnUi.font(12, 500);
+    rows.forEach(([topic, counts], i) => {
+      const y = i * ROW, top = Math.max(1, ...counts);
+      ctx.fillStyle = token('--rcn-text-muted');
+      ctx.fillText(topic.length > 28 ? `${topic.slice(0, 27)}\u2026` : topic, 4, y + 13);
+      counts.forEach((c, j) => {
+        if (!c) return;
+        ctx.globalAlpha = 0.25 + 0.75 * (c / top);
+        ctx.fillStyle = token('--rcn-orange');
+        ctx.fillRect(lw + (j * plotW) / bins, y + 3, Math.max(1, plotW / bins), ROW - 6);
+      });
+      ctx.globalAlpha = 1;
+    });
+    const D = sum.duration_sec || 1, X = (t) => lw + (t / D) * plotW;
+    ctx.fillStyle = token('--rcn-text-muted');
+    for (let s = 0, step = RcnCharts.niceTicks(0, D, 5)[1] || D; s <= D + 1e-6; s += step) {
+      ctx.fillText(`${Math.round(s)} s`, Math.min(X(s), w - 30), h - 6);
+    }
+    if (mode === 'trim') {
+      const a = parseFloat($('tfrom').value) || 0, b = parseFloat($('tto').value) || D;
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(lw, 0, X(a) - lw, h - 20); ctx.fillRect(X(b), 0, lw + plotW - X(b), h - 20);
+    }
+    ctx.strokeStyle = token('--rcn-gold'); ctx.lineWidth = 2;
+    for (const c of mode === 'split' ? cuts : []) { ctx.beginPath(); ctx.moveTo(X(c), 0); ctx.lineTo(X(c), h - 20); ctx.stroke(); }
+    canvas.dataset.lw = lw; canvas.dataset.pw = plotW;
+  }
+  $('tlcanvas').addEventListener('click', (e) => {
+    if (mode !== 'split' || !sum) return;
+    const lw = +$('tlcanvas').dataset.lw, pw = +$('tlcanvas').dataset.pw, x = e.offsetX - lw;
+    if (x <= 0 || x >= pw) return;
+    const t = Math.round((x / pw) * sum.duration_sec * 10) / 10;
+    if (t > 0 && !cuts.includes(t)) cuts = [...cuts, t].sort((a, b) => a - b);
+    renderCuts();
+  });
+  function renderCuts() {
+    setHtml('cuts', cuts.map((c, i) => `<span class="chip">${c.toFixed(1)} s<button data-cut="${i}" aria-label="Remove">${icon('cross')}</button></span>`).join(''));
+    $('ssave').disabled = !cuts.length;
+    drawTimeline();
+  }
+  $('cuts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cut]');
+    if (b) { cuts.splice(+b.dataset.cut, 1); renderCuts(); }
+  });
+  function setMode(m) {
+    mode = mode === m ? '' : m;
+    $('trim').setAttribute('aria-pressed', String(mode === 'trim'));
+    $('split').setAttribute('aria-pressed', String(mode === 'split'));
+    $('trimbar').hidden = mode !== 'trim';
+    $('splitbar').hidden = mode !== 'split';
+    if (mode === 'trim' && sum) { $('tfrom').value = '0'; $('tto').value = sum.duration_sec.toFixed(1); }
+    if (mode) showTab('timeline');
+    renderCuts();
+  }
+  $('trim').onclick = () => setMode('trim');
+  $('split').onclick = () => setMode('split');
+  for (const id of ['tfrom', 'tto']) $(id).addEventListener('input', drawTimeline);
+
+  async function cut(path, body, button) {
+    $('derror').textContent = '';
+    $(button).disabled = true;
+    setBusy(true);
+    const res = await post(path, { name: open, ...body }).catch(() => ({ ok: false, message: 'Could not save' }));
+    setBusy(false);
+    $(button).disabled = false;
+    if (!res.ok) { $('derror').textContent = res.message; return; }
+    setMode('');
+    await loadBags();
+  }
+  $('tsave').onclick = () => cut('api/trim', { from: parseFloat($('tfrom').value) || 0, to: parseFloat($('tto').value) || sum.duration_sec }, 'tsave');
+  $('ssave').onclick = () => cut('api/split', { at: cuts }, 'ssave');
+
+  // -- plots, topics, mission --
+  function drawPlots() {
+    const s = sum.series, P = (k) => s[k] || [];
+    const groups = [
+      ['Speed', [{ name: 'Commanded', style: 'a', axis: 'l', unit: 'm/s', digits: 2, pts: P('cmd/mux_out').length ? P('cmd/mux_out') : P('cmd/drive') },
+        { name: 'Measured', style: 'b', axis: 'l', unit: 'm/s', digits: 2, pts: P('speed').length ? P('speed') : P('speed_odom') }]],
+      ['Battery', [{ name: 'Voltage', style: 'a', axis: 'l', unit: 'V', digits: 2, pts: P('volts') },
+        { name: 'Current', style: 'b', axis: 'r', unit: 'A', digits: 1, pts: P('amps') }]],
+      ['Motion', [{ name: 'Roll', style: 'a', axis: 'l', unit: '\u00b0', digits: 1, pts: P('roll') },
+        { name: 'Pitch', style: 'b', axis: 'l', unit: '\u00b0', digits: 1, pts: P('pitch') },
+        { name: 'Acceleration', style: 'c', axis: 'r', unit: 'm/s\u00b2', digits: 2, pts: P('accel') }]],
+    ];
+    setHtml('p-plots', groups.map(([title], i) => `<h3>${title}</h3><div class="rcn-chart plot" id="plot${i}"></div><div class="legend" id="leg${i}"></div>`).join(''));
+    groups.forEach(([, series], i) => {
+      timeChart($(`plot${i}`), 0, sum.duration_sec, series, elapsedTicks(0), { gapSec: 2 });
+      $(`leg${i}`).innerHTML = legendHtml(series);
+    });
+  }
+  function drawTopics() {
+    setHtml('dtopics', sum.topics.map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.type)}</td><td class="n">${t.count}</td><td class="n">${t.mean_rate_hz.toFixed(1)}</td></tr>`).join(''));
+  }
+  function drawMission() {
+    const m = sum.mission;
+    if (!m) { setHtml('p-mission', ''); return; }
+    const legs = m.legs.map((g) => `<tr><td class="n">${g.loop ?? ''}</td><td class="n">${g.waypoint ?? ''}</td><td class="n">${g.sec.toFixed(1)}</td><td class="n">${g.dist_m.toFixed(2)}</td><td class="n">${g.resends}</td><td>${esc(g.result)}</td></tr>`).join('');
+    const pauses = m.pauses.map((p) => `<li>Waypoint ${p.waypoint}: ${esc(p.cause)}, ${p.sec.toFixed(1)} s</li>`).join('');
+    setHtml('p-mission', `<p><b>${esc(m.result[0].toUpperCase() + m.result.slice(1))}</b> \u00b7 ${m.duration_sec.toFixed(1)} s \u00b7 ${m.distance_m.toFixed(2)} m</p>`
+      + `<table class="counts"><thead><tr><th class="n">Loop</th><th class="n">Waypoint</th><th class="n">s</th><th class="n">m</th><th class="n">Resends</th><th>Result</th></tr></thead><tbody>${legs}</tbody></table>`
+      + (pauses ? `<h3>Pauses</h3><ul>${pauses}</ul>` : '')
+      + (m.not_reached.length ? `<p>Not reached: ${m.not_reached.join(', ')}</p>` : ''));
+  }
+  function drawTab() {
+    if (!sum) { if (tab === 'timeline') drawTimeline(); return; }
+    if (tab === 'map') drawMap();
+    else if (tab === 'timeline') drawTimeline();
+    else if (tab === 'plots') drawPlots();
+    else if (tab === 'topics') drawTopics();
+    else if (tab === 'mission') drawMission();
+  }
+  window.addEventListener('resize', () => { if (open) drawTab(); });
+
+  setView(store.get('rcn-capture-view', 'rec'));
+  loadBags();
+  setInterval(() => { if (!open && !document.body.classList.contains('v-rec')) loadBags(); }, 5000);
+})();
 </script>
 </body>
 </html>

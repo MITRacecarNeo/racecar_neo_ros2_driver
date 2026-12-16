@@ -22,6 +22,12 @@ All notable changes to this project will be documented in this file. The format 
 - Data Capture (Tools, port 8091): start and stop recordings, pick topic
   groups or single topics, and watch time, size, free space, files, and each
   topic's messages and rate. A recording outlives the app.
+- Data Capture Recordings: the bag list (calibration bags apart), details
+  with the path on its map, a message timeline, speed, battery and motion
+  plots, topics and the mission; trim, split, download as a data package,
+  delete, and a low-storage list of the largest bags.
+- `racecar log note --map` sets the saved map a recording ran on, for its
+  data package.
 - `racecar log status` lists each topic's messages and rate while recording.
 - `racecar log trim` and `split` write new bags holding time ranges of one,
   with its event log and notes; `export` writes a data package (`.zip` with

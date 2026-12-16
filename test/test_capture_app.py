@@ -272,3 +272,91 @@ class TestPresetHttp:
     def test_save_needs_a_name_and_topics(self, server):
         _res, data = request(server, 'POST', '/api/preset', {'name': '', 'topics': ['/scan']})
         assert data['ok'] is False and server.calls == []
+
+
+@pytest.fixture
+def bag_root(tmp_path, monkeypatch):
+    root = tmp_path / 'bags'
+    root.mkdir()
+    monkeypatch.setattr(ca, 'bag_root', lambda: root)
+    ca.Handler.bags = ca.Bags()
+    return root
+
+
+class TestRecordings:
+    def test_list_and_space(self, server, bag_root):
+        (bag_root / '20261215_100000_run').mkdir()
+        (bag_root / '20261109_121300_steer_c0').mkdir()
+        _res, data = request(server, 'GET', '/api/bags')
+        rows = {r['name']: r['calibration'] for r in data['bags']}
+        assert rows == {'20261215_100000_run': False, '20261109_121300_steer_c0': True}
+        assert {'free_bytes', 'low', 'largest'} <= set(data['space'])
+
+    def test_unknown_names_are_refused(self, server, bag_root):
+        for path in ('/api/bag?name=..', '/api/bag?name=nope', '/api/download?name=a/b'):
+            res, _ = request(server, 'GET', path)
+            assert res.status == 404, path
+        _res, data = request(server, 'POST', '/api/delete', {'name': '..'})
+        assert data['ok'] is False and server.calls == []
+
+    def test_actions_run_racecar_log(self, server, bag_root):
+        (bag_root / 'a').mkdir()
+        root = str(bag_root)
+        for path, body, argv in (
+            ('/api/delete', {}, ('delete', 'a', '--yes')),
+            ('/api/bagnote', {'notes': 'lap  two'}, ('note', 'a', 'lap two')),
+            ('/api/bagmap', {'map': 'room'}, ('note', 'a', '--map', 'room')),
+            ('/api/trim', {'from': 1, 'to': 2.5}, ('trim', 'a', '--from', '1.0', '--to', '2.5')),
+            ('/api/split', {'at': [3, 7]}, ('split', 'a', '--at', '3.0,7.0')),
+        ):
+            _res, data = request(server, 'POST', path, {'name': 'a', **body})
+            assert data['ok'] is True, path
+            assert server.calls[-1] == (*argv, '--dir', root)
+
+    def test_split_needs_points(self, server, bag_root):
+        (bag_root / 'a').mkdir()
+        _res, data = request(server, 'POST', '/api/split', {'name': 'a', 'at': []})
+        assert data == {'ok': False, 'message': 'Could not split'} and server.calls == []
+
+    def test_summary_is_built_in_the_background(self, bag_root):
+        bag = bag_root / 'a'
+        bag.mkdir()
+        built = []
+        jobs = ca.Summaries(build=lambda b: built.append(b) or {'name': b.name})
+        assert jobs.get(bag) == {'ready': False}
+        for _ in range(50):
+            if built:
+                break
+            threading.Event().wait(0.02)
+        assert built == [bag]
+
+    def test_a_failed_summary_says_so(self, bag_root):
+        bag = bag_root / 'a'
+        bag.mkdir()
+
+        def fail(_bag):
+            raise ValueError('bad bag')
+
+        jobs = ca.Summaries(build=fail)
+        jobs.get(bag)
+        for _ in range(50):
+            if jobs.get(bag).get('failed'):
+                break
+            threading.Event().wait(0.02)
+        assert jobs.get(bag) == {'ready': False, 'failed': True}
+
+
+def test_download_streams_the_package(server, bag_root, monkeypatch):
+    pytest.importorskip('rosbag2_py')
+    import io
+    import zipfile
+
+    import test_bag_review
+
+    monkeypatch.setattr(ca.bag_review, 'firmware_now', lambda timeout=2.0: '0.9.2')
+    bag = test_bag_review.write_bag(bag_root / '20261215_100000_run')
+    res, data = request(server, 'GET', f'/api/download?name={bag.name}')
+    assert res.status == 200 and res.getheader('Content-Type') == 'application/zip'
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert z.namelist()[0] == 'manifest.json'
+    assert json.loads(z.read('manifest.json'))['firmware_version'] == '0.9.2'

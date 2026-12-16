@@ -14,6 +14,7 @@ Run by scripts/racecar-capture.service. The page is scripts/capture.html.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,12 +22,13 @@ import sys
 import threading
 import time
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import racecar_log  # noqa: E402, I100  sibling scripts, after the path insert
+import bag_review  # noqa: E402, I100  sibling scripts, after the path insert
+import racecar_log  # noqa: E402
 from racecar_neo_ros2_driver import apps, mission_data, record_lease  # noqa: E402
 import webui  # noqa: E402
 
@@ -222,20 +224,115 @@ def start_message(output: str) -> str:
     return MESSAGES['start']
 
 
+CUT_TIMEOUT_SEC = 900.0
+BAGS_CACHE_SEC = 5.0
+
+
+def find_bag(name: str) -> Path | None:
+    """Return the bag folder `name` under the bag root, None for anything else."""
+    return racecar_log.bag_named(str(name or ''), bag_root())
+
+
+class Bags:
+    """The recordings list and free space, cached a few seconds (sizes walk every folder)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._at = -1e9
+        self._view: dict[str, Any] = {}
+
+    def view(self, fresh: bool = False) -> dict[str, Any]:
+        with self._lock:
+            if fresh or time.monotonic() - self._at > BAGS_CACHE_SEC:
+                root = bag_root()
+                current = racecar_log.current_bag()
+                rows = [racecar_log.bag_row(b, current) for b in racecar_log.list_bags(root)]
+                self._view = {'bags': rows, 'space': racecar_log.space_report(root)}
+                self._at = time.monotonic()
+            return self._view
+
+
+class Summaries:
+    """Summaries built one at a time on a background thread; a page asks again until ready."""
+
+    def __init__(self, build: Any = bag_review.summary) -> None:
+        self._build = build
+        self._lock = threading.Lock()
+        self._busy: str | None = None
+        self._failed: set[str] = set()
+
+    def get(self, bag: Path) -> dict[str, Any]:
+        cached = racecar_log.read_json(bag / bag_review.SUMMARY_FILE)
+        newest = max((p.stat().st_mtime for p in racecar_log.storage_files(bag)), default=0.0)
+        path = bag / bag_review.SUMMARY_FILE
+        if (
+            cached
+            and cached.get('version') == bag_review.SUMMARY_VERSION
+            and (path.stat().st_mtime >= newest)
+        ):
+            return {'ready': True, 'summary': self._build(bag)}
+        with self._lock:
+            if str(bag) in self._failed:
+                return {'ready': False, 'failed': True}
+            if self._busy is None:
+                self._busy = str(bag)
+                threading.Thread(target=self._run, args=(bag,), daemon=True).start()
+        return {'ready': False}
+
+    def _run(self, bag: Path) -> None:
+        import os
+
+        try:
+            os.nice(10)
+        except OSError:
+            pass
+        try:
+            self._build(bag)
+        except Exception:  # noqa: BLE001  the page shows the failure, the server keeps running
+            with self._lock:
+                self._failed.add(str(bag))
+        finally:
+            with self._lock:
+                self._busy = None
+
+
 class Handler(webui.AppHandler):
     cache = 'no-store'
     topics = TopicList()
+    bags = Bags()
+    summaries = Summaries()
 
     def do_GET(self) -> None:  # noqa: N802
         if self.serve_asset():
             return
         url = urlparse(self.path)
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path in ('/', '/index.html'):
             self.page(PAGE)
         elif url.path == '/api/state':
             self.send_json(state_view())
         elif url.path == '/api/topics':
             self.send_json({'topics': self.topics.get()})
+        elif url.path == '/api/bags':
+            self.send_json(self.bags.view())
+        elif url.path == '/api/maps':
+            self.send_json({'maps': bag_review.saved_maps()})
+        elif url.path in ('/api/bag', '/api/download'):
+            bag = find_bag(query.get('name', ''))
+            if bag is None:
+                self.send_json({'message': 'No such recording'}, 404)
+            elif url.path == '/api/bag':
+                self.send_json(self.summaries.get(bag))
+            else:
+                self._download(bag)
+        elif url.path == '/api/map.png':
+            found = bag_review.map_png(query.get('name', ''))
+            if found is None:
+                self.send(404, b'not found', 'text/plain')
+            else:
+                png, info = found
+                self.send(200, png, 'image/png', cache='max-age=60',
+                          headers={'X-Map-Info': json.dumps(info)})  # fmt: skip
         else:
             self.send(404, b'not found', 'text/plain')
 
@@ -278,6 +375,8 @@ class Handler(webui.AppHandler):
                 code, _ = run_log('preset', 'delete', key, timeout=10.0)
                 ok = code == 0
             self.send_json({'ok': ok})
+        elif path in ('/api/delete', '/api/bagnote', '/api/bagmap', '/api/trim', '/api/split'):
+            self._bag_action(path, body)
         elif path == '/api/note':
             state = racecar_log.active_state()
             fields = []
@@ -292,6 +391,64 @@ class Handler(webui.AppHandler):
             self.send_json({'ok': ok})
         else:
             self.send(404, b'not found', 'text/plain')
+
+    def _bag_action(self, path: str, body: dict[str, Any]) -> None:
+        bag = find_bag(body.get('name', ''))
+        if bag is None:
+            self.send_json({'ok': False, 'message': 'No such recording'})
+            return
+        if path == '/api/delete':
+            argv, timeout = ['delete', bag.name, '--yes'], 30.0
+        elif path == '/api/bagnote':
+            argv, timeout = ['note', bag.name, clean(body.get('notes'))], 10.0
+        elif path == '/api/bagmap':
+            argv, timeout = ['note', bag.name, '--map', clean(body.get('map'), 64)], 10.0
+        elif path == '/api/trim':
+            try:
+                lo, hi = float(body.get('from')), float(body.get('to'))
+            except (TypeError, ValueError):
+                self.send_json({'ok': False, 'message': 'Could not trim'})
+                return
+            argv, timeout = ['trim', bag.name, '--from', str(lo), '--to', str(hi)], CUT_TIMEOUT_SEC
+        else:
+            try:
+                cuts = ','.join(str(float(v)) for v in body.get('at') or [])
+            except (TypeError, ValueError):
+                cuts = ''
+            if not cuts:
+                self.send_json({'ok': False, 'message': 'Could not split'})
+                return
+            argv, timeout = ['split', bag.name, '--at', cuts], CUT_TIMEOUT_SEC
+        code, out = run_log(*argv, '--dir', str(bag.parent), timeout=timeout)
+        self.bags.view(fresh=True)
+        words = {'/api/delete': 'Could not delete', '/api/trim': 'Could not trim',
+                 '/api/split': 'Could not split'}  # fmt: skip
+        message = '' if code == 0 else words.get(path, 'Could not save')
+        if code and 'is recording' in out:
+            message = 'Recording now'
+        self.send_json({'ok': code == 0, 'message': message})
+
+    def _download(self, bag: Path) -> None:
+        """Stream the data package; no length is known, so the connection closes after it."""
+        try:
+            data = bag_review.summary(bag)
+        except bag_review.PackageError:
+            self.send(404, b'Could not read this recording', 'text/plain')
+            return
+        if data.get('chunk_compression') in ('zstd', 'mixed'):
+            self.send(409, b'zstd recordings cannot be downloaded', 'text/plain')
+            return
+        self.close_connection = True
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/zip')
+        self.send_header('Content-Disposition', f'attachment; filename="{bag.name}.zip"')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+        try:
+            bag_review.write_package(bag, self.wfile, bag_review.firmware_now())
+        except (OSError, bag_review.PackageError):
+            pass
 
 
 def main() -> int:

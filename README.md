@@ -971,6 +971,13 @@ of `racecar log`.
   free space, time left before the storage limit, files, and the messages and
   rate of each topic. Stop ends it.
 - Every page shows a red Recording banner while a bag records.
+- Recordings lists every bag, newest first, with calibration bags in their
+  own list. Open one for its Map (the path colored by speed, on the map it
+  ran on), Timeline, Plots (speed, battery, motion), Topics and Mission
+  tabs. Trim and Split write new bags and leave the original. Download gives
+  the data package (`<bag>.zip` with `manifest.json`). When storage runs low,
+  the list names the largest bags, each with Delete. Nothing is deleted on
+  its own.
 - Closing the app or Clear apps does not stop a recording.
 
 ## Connections page

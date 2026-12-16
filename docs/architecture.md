@@ -436,7 +436,12 @@ space; a calibration run shows as the record lease holder alone.
 (`mission_data.save_preset`, `delete_preset`); each group's `kind` places it
 under Presets, Sensors or Actuators. The unit has
 `KillMode=process`: the recording runs in the supervisor's session and
-outlives the server.
+outlives the server. Recordings: `/api/bags` (list and free space, cached
+5 s), `/api/bag` (the summary, built by one low-priority background thread
+while the page asks again each second), `/api/map.png` (a saved map with its
+geometry in `X-Map-Info`), `/api/download` (the package streamed with the
+connection closed after it), and POST delete, bagnote, bagmap, trim and split,
+each running `racecar log`.
 
 Recording engine: `racecar log start` starts `scripts/log_supervisor.py` in
 its own session. The supervisor takes the

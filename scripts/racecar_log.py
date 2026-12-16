@@ -1146,9 +1146,10 @@ def bag_named(name: str, root: Path) -> Path | None:
 def cmd_note(args: argparse.Namespace) -> int:
     """Set a bag's notes or surface; the running bag before its folder exists too."""
     root = resolve_log_root(args.dir or load_config().get('DIR'))
-    fields = {k: v for k, v in (('notes', args.text), ('surface', args.surface)) if v is not None}
+    pairs = (('notes', args.text), ('surface', args.surface), ('map', args.map))
+    fields = {k: v for k, v in pairs if v is not None}
     if not fields:
-        print('nothing to set: give the notes, --surface, or both', file=sys.stderr)
+        print('nothing to set: give the notes, --surface or --map', file=sys.stderr)
         return 1
     state = active_state()
     if state is not None and state.get('name') == args.name:
@@ -1485,6 +1486,7 @@ def build_parser() -> argparse.ArgumentParser:
     note.add_argument('name')
     note.add_argument('text', nargs='?')
     note.add_argument('--surface')
+    note.add_argument('--map', help='the saved map the recording ran on, for its package')
     note.add_argument('--dir')
     note.set_defaults(func=cmd_note)
 
