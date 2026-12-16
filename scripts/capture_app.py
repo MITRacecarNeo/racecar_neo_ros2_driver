@@ -240,16 +240,42 @@ class Bags:
         self._lock = threading.Lock()
         self._at = -1e9
         self._view: dict[str, Any] = {}
+        self._rows: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def view(self, fresh: bool = False) -> dict[str, Any]:
         with self._lock:
             if fresh or time.monotonic() - self._at > BAGS_CACHE_SEC:
                 root = bag_root()
                 current = racecar_log.current_bag()
-                rows = [racecar_log.bag_row(b, current) for b in racecar_log.list_bags(root)]
-                self._view = {'bags': rows, 'space': racecar_log.space_report(root)}
+                rows = [self._row(b, current) for b in racecar_log.list_bags(root)]
+                self._view = {'bags': rows, 'space': self._space(root, rows)}
                 self._at = time.monotonic()
             return self._view
+
+    def _row(self, bag: Path, current: str | None) -> dict[str, Any]:
+        """Return a bag's row, read again only when its folder changed (a file added or saved)."""
+        stamp = bag.stat().st_mtime
+        hit = self._rows.get(str(bag))
+        if hit is None or hit[0] != stamp or str(bag) == current:
+            hit = (stamp, racecar_log.bag_row(bag, current))
+            self._rows[str(bag)] = hit
+        return {**hit[1], 'recording': str(bag) == current}
+
+    @staticmethod
+    def _space(root: Path, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        try:
+            usage = shutil.disk_usage(root)
+        except OSError:
+            return {'free_bytes': None, 'low': False, 'largest': []}
+        used = (usage.total - usage.free) / usage.total if usage.total else 0.0
+        big = sorted(rows, key=lambda r: r['size_bytes'], reverse=True)[: racecar_log.LARGEST]
+        return {
+            'free_bytes': usage.free,
+            'total_bytes': usage.total,
+            'used': used,
+            'low': used >= racecar_log.WARN_USED or usage.free < racecar_log.WARN_FREE_BYTES,
+            'largest': [{'name': r['name'], 'size_bytes': r['size_bytes']} for r in big],
+        }
 
 
 class Summaries:
@@ -317,6 +343,16 @@ class Handler(webui.AppHandler):
             self.send_json(self.bags.view())
         elif url.path == '/api/maps':
             self.send_json({'maps': bag_review.saved_maps()})
+        elif url.path == '/api/timeline':
+            bag = find_bag(query.get('name', ''))
+            try:
+                lo, hi = float(query.get('from', '0')), float(query.get('to', '0'))
+            except ValueError:
+                lo = hi = 0.0
+            if bag is None or not 0 <= lo < hi:
+                self.send_json({'message': 'No such recording'}, 404)
+            else:
+                self.send_json(bag_review.window_timeline(bag, lo, hi))
         elif url.path in ('/api/bag', '/api/download'):
             bag = find_bag(query.get('name', ''))
             if bag is None:

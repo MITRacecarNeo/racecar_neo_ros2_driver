@@ -971,10 +971,13 @@ of `racecar log`.
   free space, time left before the storage limit, files, and the messages and
   rate of each topic. Stop ends it.
 - Every page shows a red Recording banner while a bag records.
-- Recordings lists every bag, newest first, with calibration bags in their
-  own list. Open one for its Map (the path colored by speed, on the map it
-  ran on), Timeline, Plots (speed, battery, motion), Topics and Mission
-  tabs. Trim and Split write new bags and leave the original. Download gives
+- Recordings lists every bag, newest first, ten to a page, in three lists:
+  Recordings, Missions (Planner missions) and Calibration. Open one for its Map (the path colored by speed, on the map it
+  ran on, with a replay: play, scrub, 1x to 8x, the car's arrow and the
+  mission's numbered waypoints), Timeline (zoom in and out, drag or scroll),
+  Plots (a sideways gallery: speed, battery, tilt, acceleration, following
+  the timeline's zoom), Topics and Mission tabs. Long lists show ten rows a
+  page. Trim and Split write new bags and leave the original. Download gives
   the data package (`<bag>.zip` with `manifest.json`). When storage runs low,
   the list names the largest bags, each with Delete. Nothing is deleted on
   its own.

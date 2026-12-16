@@ -360,3 +360,53 @@ def test_download_streams_the_package(server, bag_root, monkeypatch):
     z = zipfile.ZipFile(io.BytesIO(data))
     assert z.namelist()[0] == 'manifest.json'
     assert json.loads(z.read('manifest.json'))['firmware_version'] == '0.9.2'
+
+
+def test_page_lists_pages_and_loading_bar():
+    from pathlib import Path
+
+    html = (Path(ca.__file__).parent / 'capture.html').read_text()
+    for marker in ('id="lrec"', 'id="lmis"', 'id="lcal"', 'id="pager"', 'const PAGE_SIZE = 10;',
+                   'id="maploading" role="progressbar"', 'loading(true);'):  # fmt: skip
+        assert marker in html, marker
+
+
+def test_rows_are_read_again_only_when_a_folder_changes(bag_root, monkeypatch):
+    import os
+
+    bag = bag_root / 'a'
+    bag.mkdir()
+    reads = []
+    real = rl.bag_row
+    monkeypatch.setattr(ca.racecar_log, 'bag_row', lambda b, c=None: reads.append(b) or real(b, c))
+    bags = ca.Bags()
+    bags.view(fresh=True)
+    bags.view(fresh=True)
+    assert len(reads) == 1
+    (bag / 'recording.json').write_text('{"notes": "x"}')
+    os.utime(bag, (1, 1e10))
+    assert bags.view(fresh=True)['bags'][0]['notes'] == 'x'
+    assert len(reads) == 2
+
+
+def test_timeline_window_endpoint(server, bag_root, monkeypatch):
+    (bag_root / 'a').mkdir()
+    monkeypatch.setattr(
+        ca.bag_review, 'window_timeline', lambda b, lo, hi: {'start': lo, 'end': hi}
+    )
+    _res, data = request(server, 'GET', '/api/timeline?name=a&from=2&to=4')
+    assert data == {'start': 2.0, 'end': 4.0}
+    res, _ = request(server, 'GET', '/api/timeline?name=a&from=4&to=2')
+    assert res.status == 404
+
+
+def test_page_has_gallery_replay_and_zoom():
+    from pathlib import Path
+
+    html = (Path(ca.__file__).parent / 'capture.html').read_text()
+    for marker in ('id="gallery"', 'scroll-snap-type: x mandatory', 'id="pplay"', 'id="pscrub"',
+                   'id="tlin"', 'id="tlscroll"', 'id="listloading"', 'class="rcn-legend"',
+                   'id="topager"', 'id="tlpager"'):  # fmt: skip
+        assert marker in html, marker
+    # A page class named "line" would hide the charts' own <path class="line">.
+    assert '.line {' not in html and 'class="line' not in html

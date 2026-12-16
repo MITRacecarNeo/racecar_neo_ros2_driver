@@ -43,8 +43,8 @@ details[open] > summary .rcn-icon { transform: rotate(180deg); }
 .go { display: flex; align-items: center; gap: var(--rcn-space-3); flex-wrap: wrap; margin-top: var(--rcn-space-4); }
 #estimate { color: var(--rcn-text-muted); font-style: italic; }
 #estimate.fast { color: var(--rcn-orange); }
-.line { margin-top: var(--rcn-space-2); }
-.line:empty { display: none; }
+.msg { margin-top: var(--rcn-space-2); }
+.msg:empty { display: none; }
 .err { color: var(--rcn-crimson); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--rcn-space-2); margin: var(--rcn-space-3) 0; }
 .tile { background: var(--rcn-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2) var(--rcn-space-3); }
@@ -89,10 +89,24 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
 .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--rcn-bg); border-radius: var(--rcn-radius-pill); padding: 2px 4px 2px 10px; font-variant-numeric: tabular-nums; }
 .chip button { border: 0; background: none; color: var(--rcn-text-muted); cursor: pointer; display: inline-flex; }
 .chip .rcn-icon { width: 14px; height: 14px; }
-.rcn-chart.plot { height: 200px; margin-top: var(--rcn-space-2); }
-.legend { margin-top: var(--rcn-space-1); }
-.plots h3:first-child { margin-top: 0; }
+/* Plot gallery: the 8080 overview tile, in one row that scrolls sideways. */
+.gallery { display: flex; gap: var(--rcn-space-3); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: thin; padding-bottom: var(--rcn-space-2); }
+.gtile { flex: 0 0 min(440px, 88%); scroll-snap-align: start; background: var(--rcn-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); display: grid; grid-template-rows: 24px 18px 200px; gap: var(--rcn-space-2); min-width: 0; }
+.gtile .title { font-weight: 600; }
+.gnav { display: flex; justify-content: flex-end; gap: var(--rcn-space-2); margin-bottom: var(--rcn-space-2); }
 .busy { opacity: 0.5; pointer-events: none; }
+.replay, .zoombar { display: flex; align-items: center; gap: var(--rcn-space-2); margin-top: var(--rcn-space-2); }
+.zoombar { margin: 0 0 var(--rcn-space-2); }
+.replay input[type="range"], .zoombar input[type="range"] { flex: 1; min-width: 80px; }
+.replay select.rcn-input { width: auto; padding: 4px 8px; }
+#ptime { white-space: nowrap; color: var(--rcn-text-muted); }
+#tlcanvas { touch-action: pan-y; }
+.loadbar { height: 8px; border-radius: var(--rcn-radius-pill); background: var(--rcn-bg); overflow: hidden; margin-top: var(--rcn-space-2); }
+.loadbar > div { height: 100%; width: 0; background: var(--rcn-accent); transition: width 0.4s ease-out; }
+.pager { display: flex; align-items: center; justify-content: center; gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); font-variant-numeric: tabular-nums; }
+.pager .prev .rcn-icon { transform: rotate(90deg); }
+.pager .next .rcn-icon, .gnav .next .rcn-icon { transform: rotate(-90deg); }
+.gnav .prev .rcn-icon { transform: rotate(90deg); }
 </style>
 <script src="ui/charts.js?v={{asset}}"></script>
 </head>
@@ -125,7 +139,7 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
         <input class="rcn-input" id="presetname" placeholder="Preset name" maxlength="40" autocomplete="off" aria-label="Preset name">
         <button class="rcn-btn quiet" id="presetsave">Save preset</button>
       </div>
-      <div class="line err" id="preseterror" role="alert"></div>
+      <div class="msg err" id="preseterror" role="alert"></div>
     </details>
     <h3>Recording Notes</h3>
     <textarea class="rcn-input" id="notes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
@@ -150,8 +164,8 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
       <button class="rcn-btn primary" id="start"></button>
       <span id="estimate"></span>
     </div>
-    <div class="line rcn-muted" id="ended"></div>
-    <div class="line err" id="error" role="alert"></div>
+    <div class="msg rcn-muted" id="ended"></div>
+    <div class="msg err" id="error" role="alert"></div>
   </section>
   <section class="rcn-section" id="live" hidden>
     <div class="live-head">
@@ -165,7 +179,7 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
       <textarea class="rcn-input" id="lnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
     </div>
     <table class="counts"><thead><tr><th>Topic</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="counts"></tbody></table>
-    <div class="line err" id="liveerror" role="alert"></div>
+    <div class="msg err" id="liveerror" role="alert"></div>
   </section>
   </div>
   <div class="colbags">
@@ -173,10 +187,17 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
     <div class="storage" id="storage" hidden></div>
     <div class="bar">
       <button class="rcn-btn quiet small" id="lrec" aria-pressed="true">Recordings</button>
+      <button class="rcn-btn quiet small" id="lmis" aria-pressed="false">Missions</button>
       <button class="rcn-btn quiet small" id="lcal" aria-pressed="false">Calibration</button>
       <input class="rcn-input" id="search" placeholder="Search" aria-label="Search" autocomplete="off" spellcheck="false">
     </div>
+    <div class="loadbar" id="listloading" role="progressbar" aria-label="Loading recordings" hidden><div></div></div>
     <div class="baglist" id="baglist"></div>
+    <div class="pager" id="pager" hidden>
+      <button class="rcn-btn quiet small prev" id="pprev" aria-label="Previous page"></button>
+      <span id="ppage"></span>
+      <button class="rcn-btn quiet small next" id="pnext" aria-label="Next page"></button>
+    </div>
   </section>
   <section class="rcn-section" id="details" hidden>
     <div class="dhead">
@@ -187,7 +208,7 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
       <button class="rcn-btn quiet small" id="split" aria-pressed="false">Split</button>
       <button class="rcn-btn quiet small" id="delete" data-tip="Delete" aria-label="Delete"></button>
     </div>
-    <div class="line rcn-muted" id="dmeta"></div>
+    <div class="msg rcn-muted" id="dmeta"></div>
     <h3>Recording Notes</h3>
     <textarea class="rcn-input" id="dnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
     <div class="tabs" id="tabs"></div>
@@ -195,10 +216,24 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
       <div class="pane" id="p-map">
         <div class="bar"><label class="fl" for="mappick" style="margin: 0">Map</label>
           <select class="rcn-input" id="mappick" style="max-width: 260px"></select></div>
+        <div class="loadbar" id="maploading" role="progressbar" aria-label="Loading map" hidden><div></div></div>
         <canvas class="view" id="mapcanvas" style="margin-top: var(--rcn-space-2)"></canvas>
+        <div class="replay">
+          <button class="rcn-btn quiet small" id="pplay" aria-label="Play"></button>
+          <input type="range" id="pscrub" min="0" max="0" step="0.05" value="0" aria-label="Replay time">
+          <span id="ptime" class="rcn-num"></span>
+          <select class="rcn-input" id="pspeed" aria-label="Replay speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option></select>
+        </div>
       </div>
       <div class="pane" id="p-timeline" hidden>
+        <div class="zoombar">
+          <button class="rcn-btn quiet small" id="tlin" aria-label="Zoom in" data-tip="Zoom in"></button>
+          <button class="rcn-btn quiet small" id="tlout" aria-label="Zoom out" data-tip="Zoom out"></button>
+          <button class="rcn-btn quiet small" id="tlall">All</button>
+          <input type="range" id="tlscroll" min="0" max="0" step="0.01" value="0" aria-label="Scroll">
+        </div>
         <canvas class="view" id="tlcanvas"></canvas>
+        <div class="pager" id="tlpager" hidden></div>
         <div class="cutbar" id="trimbar" hidden>
           <div><label class="fl" for="tfrom">From</label><div class="unit"><input class="rcn-input" id="tfrom" type="number" min="0" step="0.1"><span>s</span></div></div>
           <div><label class="fl" for="tto">To</label><div class="unit"><input class="rcn-input" id="tto" type="number" min="0" step="0.1"><span>s</span></div></div>
@@ -209,13 +244,25 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
           <button class="rcn-btn primary" id="ssave">Split</button>
         </div>
       </div>
-      <div class="pane plots" id="p-plots" hidden></div>
+      <div class="pane" id="p-plots" hidden>
+        <div class="gnav">
+          <button class="rcn-btn quiet small prev" id="gprev" aria-label="Previous plot"></button>
+          <button class="rcn-btn quiet small next" id="gnext" aria-label="Next plot"></button>
+        </div>
+        <div class="gallery" id="gallery"></div>
+      </div>
       <div class="pane" id="p-topics" hidden>
         <table class="counts"><thead><tr><th>Topic</th><th>Type</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="dtopics"></tbody></table>
+        <div class="pager" id="topager" hidden></div>
       </div>
-      <div class="pane" id="p-mission" hidden></div>
+      <div class="pane" id="p-mission" hidden>
+        <div id="msummary"></div>
+        <table class="counts"><thead><tr><th class="n">Loop</th><th class="n">Waypoint</th><th class="n">s</th><th class="n">m</th><th class="n">Resends</th><th>Result</th></tr></thead><tbody id="mlegs"></tbody></table>
+        <div class="pager" id="mipager" hidden></div>
+        <div id="mrest"></div>
+      </div>
     </div>
-    <div class="line err" id="derror" role="alert"></div>
+    <div class="msg err" id="derror" role="alert"></div>
   </section>
   </div>
 </main>
@@ -486,7 +533,29 @@ setInterval(poll, 1000);
   const { $, esc, icon, setHtml, store } = RcnUi;
   const { timeChart, legendHtml, elapsedTicks } = RcnCharts;
   const TABS = [['map', 'Map'], ['timeline', 'Timeline'], ['plots', 'Plots'], ['topics', 'Topics'], ['mission', 'Mission']];
-  let list = null, calib = false, open = null, sum = null, tab = 'map', mode = '', cuts = [], mapImg = null, maps = [];
+  const PAGE_SIZE = 10;
+  // Previous and next with "n of m" in a .pager box; calls draw() when the page changes.
+  function pager(id, draw) {
+    const box = $(id);
+    box.innerHTML = `<button class="rcn-btn quiet small prev" aria-label="Previous page">${RcnUi.icon('chevron-down')}</button>`
+      + '<span></span>'
+      + `<button class="rcn-btn quiet small next" aria-label="Next page">${RcnUi.icon('chevron-down')}</button>`;
+    const p = { page: 0 };
+    const [prev, label, next] = box.children;
+    prev.onclick = () => { p.page -= 1; draw(); };
+    next.onclick = () => { p.page += 1; draw(); };
+    p.slice = (rows) => {
+      const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+      p.page = Math.max(0, Math.min(p.page, pages - 1));
+      box.hidden = pages < 2;
+      label.textContent = `${p.page + 1} of ${pages}`;
+      prev.disabled = p.page === 0;
+      next.disabled = p.page >= pages - 1;
+      return rows.slice(p.page * PAGE_SIZE, (p.page + 1) * PAGE_SIZE);
+    };
+    return p;
+  }
+  let list = null, kind = 'rec', page = 0, open = null, sum = null, tab = 'map', mode = '', cuts = [], mapImg = null, maps = [];
 
   function sizeOf(bytes) {
     let v = bytes || 0, unit = 'B';
@@ -521,15 +590,25 @@ setInterval(poll, 1000);
     const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     return res.json();
   }
+  let listLoading = () => {};
   async function loadBags() {
-    try { list = await (await fetch('api/bags')).json(); } catch (err) { return; }
+    if (!list) listLoading(true);
+    try { list = await (await fetch('api/bags')).json(); } catch (err) { return; } finally { listLoading(false); }
     renderList();
   }
   function renderList() {
     if (!list) return;
     const q = $('search').value.trim().toLowerCase();
-    const rows = list.bags.filter((b) => b.calibration === calib)
+    const kindOf = (b) => (b.calibration ? 'cal' : b.mission ? 'mission' : 'rec');
+    const all = list.bags.filter((b) => kindOf(b) === kind)
       .filter((b) => !q || `${b.name} ${b.notes} ${b.surface}`.toLowerCase().includes(q));
+    const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
+    page = Math.min(page, pages - 1);
+    const rows = all.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    $('pager').hidden = pages < 2;
+    $('ppage').textContent = `${page + 1} of ${pages}`;
+    $('pprev').disabled = page === 0;
+    $('pnext').disabled = page >= pages - 1;
     setHtml('baglist', rows.map((b) => `<div class="bagrow" data-name="${esc(b.name)}">
       <span class="nm">${b.recording ? icon('record') : ''}${esc(b.name)}${b.mission ? `<span data-tip="Mission">${icon('navigate')}</span>` : ''}${b.map ? `<span data-tip="${esc(b.map)}">${icon('map')}</span>` : ''}</span>
       <span class="sz">${sizeOf(b.size_bytes)}</span>
@@ -542,15 +621,20 @@ setInterval(poll, 1000);
         + `<button class="rcn-btn quiet small" data-del="${esc(b.name)}">Delete</button>`).join('')}</div>`);
     }
   }
-  function setList(cal) {
-    calib = cal;
-    $('lrec').setAttribute('aria-pressed', String(!cal));
-    $('lcal').setAttribute('aria-pressed', String(cal));
+  function setList(k) {
+    kind = k;
+    page = 0;
+    for (const [id, v] of [['lrec', 'rec'], ['lmis', 'mission'], ['lcal', 'cal']]) $(id).setAttribute('aria-pressed', String(v === k));
     renderList();
   }
-  $('lrec').onclick = () => setList(false);
-  $('lcal').onclick = () => setList(true);
-  $('search').addEventListener('input', renderList);
+  $('lrec').onclick = () => setList('rec');
+  $('lmis').onclick = () => setList('mission');
+  $('lcal').onclick = () => setList('cal');
+  $('search').addEventListener('input', () => { page = 0; renderList(); });
+  $('pprev').innerHTML = icon('chevron-down');
+  $('pnext').innerHTML = icon('chevron-down');
+  $('pprev').onclick = () => { page -= 1; renderList(); $('bags').scrollIntoView({ block: 'start' }); };
+  $('pnext').onclick = () => { page += 1; renderList(); $('bags').scrollIntoView({ block: 'start' }); };
   $('baglist').addEventListener('click', (e) => {
     const row = e.target.closest('[data-name]');
     if (row) openBag(row.dataset.name);
@@ -593,6 +677,8 @@ setInterval(poll, 1000);
   }
 
   function closeBag() {
+    loading(false);
+    setPlaying(false);
     open = null; sum = null; mode = ''; cuts = [];
     $('details').hidden = true;
     $('bags').hidden = false;
@@ -607,6 +693,7 @@ setInterval(poll, 1000);
     $('dname').textContent = name;
     $('dmeta').textContent = '';
     setBusy(true);
+    loading(true);
     const row = list && list.bags.find((b) => b.name === name);
     $('dnotes').value = row ? row.notes : '';
     $('download').href = `api/download?name=${encodeURIComponent(name)}`;
@@ -618,7 +705,7 @@ setInterval(poll, 1000);
       let r = null;
       try { r = await (await fetch(`api/bag?name=${encodeURIComponent(name)}`)).json(); } catch (err) { r = null; }
       if (r && r.ready) { sum = r.summary; break; }
-      if (r && r.failed) { $('derror').textContent = 'Could not read this recording'; return; }
+      if (r && r.failed) { loading(false); $('derror').textContent = 'Could not read this recording'; return; }
       await new Promise((res) => setTimeout(res, 1000));
     }
     setBusy(false);
@@ -631,6 +718,12 @@ setInterval(poll, 1000);
     if (!sum.mission && tab === 'mission') tab = 'map';
     setHtml('mappick', ['<option value="">None</option>', ...maps.map((m) => `<option value="${esc(m)}"${m === sum.map ? ' selected' : ''}>${esc(m)}</option>`)].join(''));
     await loadMap(sum.map);
+    loading(false);
+    resetWindow();
+    for (const p of [tlPager, topicPager, legPager]) p.page = 0;
+    $('pscrub').max = String(sum.duration_sec);
+    setPlaying(false);
+    setPlayT(0);
     showTab(tab);
   }
 
@@ -640,9 +733,32 @@ setInterval(poll, 1000);
   $('delete').onclick = () => { if (open) remove(open); };
 
   // -- map --
+  // The launch page's bar: fills toward the end while waiting, then completes.
+  function progressBar(id) {
+    let timer = null, t0 = 0;
+    return (on) => {
+      const bar = $(id), fill = bar.firstElementChild;
+      if (on) {
+        if (timer) return;
+        bar.hidden = false; fill.style.width = '0'; t0 = Date.now();
+        timer = setInterval(() => { fill.style.width = `${Math.round(95 * (1 - Math.exp(-(Date.now() - t0) / 6000)))}%`; }, 200);
+      } else if (timer) {
+        clearInterval(timer); timer = null;
+        fill.style.width = '100%';
+        setTimeout(() => { if (!timer) bar.hidden = true; }, 450);
+      }
+    };
+  }
+  const loading = progressBar('maploading');
+  listLoading = progressBar('listloading');
+
   async function loadMap(name) {
     mapImg = null;
     if (!name) return;
+    loading(true);
+    try { await fetchMap(name); } finally { loading(false); }
+  }
+  async function fetchMap(name) {
     try {
       const res = await fetch(`api/map.png?name=${encodeURIComponent(name)}`);
       if (!res.ok) return;
@@ -668,20 +784,74 @@ setInterval(poll, 1000);
   }
   const token = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 
-  function speedAt(series, t) {
-    if (!series || !series.length) return null;
+  function nearest(series, t) {
+    if (!series || !series.length) return -1;
     let lo = 0, hi = series.length - 1;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (series[mid][0] < t) lo = mid + 1; else hi = mid; }
-    return Math.abs(series[lo][1]);
+    return lo;
   }
+  function speedAt(series, t) {
+    const i = nearest(series, t);
+    return i < 0 ? null : Math.abs(series[i][1]);
+  }
+  // The pose at time t, between the two track points around it.
+  function poseAt(pts, t) {
+    if (!pts.length) return null;
+    const i = nearest(pts, t);
+    if (i === 0 || pts[i][0] <= t) return pts[i];
+    const [a, b] = [pts[i - 1], pts[i]], f = (t - a[0]) / ((b[0] - a[0]) || 1);
+    return [t, a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), b[3]];
+  }
+  // Waypoint states at time t from the event log: reached, the one being driven to, or ahead.
+  function waypointStates(t) {
+    const state = {};
+    for (const ev of sum.events || []) {
+      if (ev.t > t || !ev.waypoint) continue;
+      if (ev.event === 'reached') state[ev.waypoint] = 'reached';
+      else if (ev.event === 'skipped') state[ev.waypoint] = 'skipped';
+      else if (ev.event === 'sent' && state[ev.waypoint] !== 'reached') state[ev.waypoint] = 'target';
+    }
+    // A new loop starts the waypoints over.
+    return state;
+  }
+
+  // -- replay --
+  let playT = 0, playing = false, lastFrame = 0;
+  const playSpeed = () => parseFloat($('pspeed').value) || 1;
+  function setPlayT(t) {
+    playT = Math.max(0, Math.min(sum ? sum.duration_sec : 0, t));
+    $('pscrub').value = String(playT);
+    $('ptime').textContent = `${clock(playT)} / ${clock(sum ? sum.duration_sec : 0)}`;
+    if (tab === 'map') drawMap();
+  }
+  function setPlaying(on) {
+    playing = on && !!sum;
+    $('pplay').innerHTML = icon(playing ? 'stop' : 'play');
+    $('pplay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    if (playing) {
+      if (playT >= sum.duration_sec) setPlayT(0);
+      lastFrame = performance.now();
+      requestAnimationFrame(step);
+    }
+  }
+  function step(now) {
+    if (!playing || !sum) return;
+    setPlayT(playT + ((now - lastFrame) / 1000) * playSpeed());
+    lastFrame = now;
+    if (playT >= sum.duration_sec) { setPlaying(false); return; }
+    requestAnimationFrame(step);
+  }
+  $('pplay').onclick = () => setPlaying(!playing);
+  $('pscrub').addEventListener('input', () => setPlayT(parseFloat($('pscrub').value) || 0));
 
   function drawMap() {
     const canvas = $('mapcanvas');
     const [ctx, w, h] = fit(canvas, 380);
     ctx.clearRect(0, 0, w, h);
     const pts = (sum && sum.track.points) || [];
+    const wps = (sum && sum.track.frame === 'map' && sum.waypoints) || [];
     const onMap = mapImg && (sum.track.frame === 'map' || !pts.length);
-    let xs = pts.map((p) => p[1]), ys = pts.map((p) => p[2]);
+    let xs = pts.map((p) => p[1]).concat(wps.map((p) => p[0])), ys = pts.map((p) => p[2]).concat(wps.map((p) => p[1]));
     if (onMap) {
       const { resolution: r, origin: o, width: W, height: H } = mapImg.info;
       xs = xs.concat([o[0], o[0] + W * r]); ys = ys.concat([o[1], o[1] + H * r]);
@@ -702,35 +872,98 @@ setInterval(poll, 1000);
     for (let i = 1; i < pts.length; i++) {
       const v = speedAt(speed, pts[i][0]);
       const f = v === null ? 1 : Math.min(1, v / top);
+      ctx.globalAlpha = pts[i][0] <= playT ? 1 : 0.25;
       ctx.strokeStyle = `hsl(${28 - 18 * f}, ${40 + 55 * f}%, ${45 + 15 * f}%)`;
       ctx.beginPath(); ctx.moveTo(X(pts[i - 1][1]), Y(pts[i - 1][2])); ctx.lineTo(X(pts[i][1]), Y(pts[i][2])); ctx.stroke();
     }
+    ctx.globalAlpha = 1;
+    // Waypoints: numbered, colored by what the car had done by the replay time.
+    const states = waypointStates(playT);
+    const fills = { reached: token('--rcn-success'), target: token('--rcn-orange'), skipped: token('--rcn-gold') };
+    ctx.font = RcnUi.font(11, 700); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    wps.forEach((p, i) => {
+      const n = i + 1, st = states[n];
+      ctx.fillStyle = fills[st] || token('--rcn-steel');
+      ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 9, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = st === 'target' || !st ? token('--rcn-paper') : token('--rcn-ink');
+      ctx.fillText(String(n), X(p[0]), Y(p[1]) + 0.5);
+    });
+    ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
     if (pts.length) {
-      const [s, e] = [pts[0], pts[pts.length - 1]];
-      ctx.fillStyle = token('--rcn-success'); ctx.beginPath(); ctx.arc(X(s[1]), Y(s[2]), 6, 0, 2 * Math.PI); ctx.fill();
-      ctx.fillStyle = token('--rcn-crimson'); ctx.fillRect(X(e[1]) - 5, Y(e[2]) - 5, 10, 10);
-    }
-    ctx.fillStyle = token('--rcn-gold'); ctx.font = RcnUi.font(12);
-    for (const ev of sum.events || []) {
-      if (!ev.pose || !['reached', 'paused', 'skipped', 'stopped', 'arrived'].includes(ev.event)) continue;
-      ctx.beginPath(); ctx.arc(X(ev.pose[0]), Y(ev.pose[1]), 4, 0, 2 * Math.PI); ctx.fill();
-      if (ev.waypoint) ctx.fillText(String(ev.waypoint), X(ev.pose[0]) + 6, Y(ev.pose[1]) - 6);
+      const s = pts[0];
+      ctx.fillStyle = token('--rcn-success'); ctx.beginPath(); ctx.arc(X(s[1]), Y(s[2]), 5, 0, 2 * Math.PI); ctx.fill();
+      // The car at the replay time: an arrow along its heading.
+      const car = poseAt(pts, playT);
+      if (car) {
+        const yaw = car[3] || 0, cx = X(car[1]), cy = Y(car[2]);
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(-yaw);
+        ctx.fillStyle = token('--rcn-paper'); ctx.strokeStyle = token('--rcn-ink'); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath();
+        ctx.fill(); ctx.stroke(); ctx.restore();
+      }
     }
   }
 
-  // -- timeline, trim and split --
+  // -- timeline: zoom, scroll, trim and split --
   const ROW = 18, LABEL = 200;
+  let win = [0, 0], tl = null, tlReq = 0, tlTimer = null, drag = null;
+  const span = () => win[1] - win[0];
+  function resetWindow() {
+    win = [0, sum ? sum.duration_sec : 0];
+    tl = sum ? { ...sum.timeline, start: 0, end: sum.duration_sec } : null;
+    syncScroll();
+  }
+  function setWindow(a, b) {
+    const D = sum.duration_sec, len = Math.max(Math.min(b - a, D), Math.min(D, 1));
+    a = Math.max(0, Math.min(a, D - len));
+    win = [a, a + len];
+    syncScroll();
+    drawTimeline();
+    if (tab === 'plots') drawPlots();
+    clearTimeout(tlTimer);
+    tlTimer = setTimeout(fetchWindow, 150);
+  }
+  async function fetchWindow() {
+    const id = ++tlReq, [a, b] = win;
+    if (b - a >= sum.duration_sec - 1e-6) { tl = { ...sum.timeline, start: 0, end: sum.duration_sec }; drawTimeline(); return; }
+    try {
+      const r = await (await fetch(`api/timeline?name=${encodeURIComponent(open)}&from=${a.toFixed(3)}&to=${b.toFixed(3)}`)).json();
+      if (id === tlReq && r.topics) { tl = r; drawTimeline(); }
+    } catch (err) { /* keep the coarse view */ }
+  }
+  function syncScroll() {
+    const D = sum ? sum.duration_sec : 0, zoomed = span() < D - 1e-6;
+    $('tlscroll').max = String(Math.max(0, D - span()));
+    $('tlscroll').value = String(win[0]);
+    $('tlscroll').disabled = !zoomed;
+    $('tlout').disabled = !zoomed;
+    $('tlall').disabled = !zoomed;
+  }
+  function zoom(f, at) {
+    const c = at ?? (win[0] + win[1]) / 2, len = span() * f;
+    setWindow(c - (c - win[0]) * f, c - (c - win[0]) * f + len);
+  }
+  $('tlin').innerHTML = icon('plus');
+  $('tlout').innerHTML = icon('minus');
+  $('tlin').onclick = () => zoom(0.5);
+  $('tlout').onclick = () => zoom(2);
+  $('tlall').onclick = () => setWindow(0, sum.duration_sec);
+  $('tlscroll').addEventListener('input', () => setWindow(parseFloat($('tlscroll').value) || 0, (parseFloat($('tlscroll').value) || 0) + span()));
+
+  const tlPager = pager('tlpager', () => drawTimeline());
   function timelineRows() {
-    if (!sum) return [];
-    return Object.entries(sum.timeline.topics).sort((a, b) => a[0].localeCompare(b[0]));
+    if (!tl) return [];
+    return tlPager.slice(Object.entries(tl.topics).sort((a, b) => a[0].localeCompare(b[0])));
   }
   function drawTimeline() {
     const rows = timelineRows();
     const canvas = $('tlcanvas');
     const [ctx, w, h] = fit(canvas, Math.max(60, rows.length * ROW + 24));
     ctx.clearRect(0, 0, w, h);
-    if (!sum) return;
-    const lw = Math.min(LABEL, w * 0.4), plotW = w - lw - 8, bins = sum.timeline.bins;
+    if (!sum || !tl) return;
+    const lw = Math.min(LABEL, w * 0.4), plotW = w - lw - 8, bins = tl.bins;
+    const X = (t) => lw + ((t - win[0]) / (span() || 1)) * plotW;
+    const binW = (tl.end - tl.start) / bins;
     ctx.font = RcnUi.font(12, 500);
     rows.forEach(([topic, counts], i) => {
       const y = i * ROW, top = Math.max(1, ...counts);
@@ -738,34 +971,56 @@ setInterval(poll, 1000);
       ctx.fillText(topic.length > 28 ? `${topic.slice(0, 27)}\u2026` : topic, 4, y + 13);
       counts.forEach((c, j) => {
         if (!c) return;
+        const a = X(tl.start + j * binW), b = X(tl.start + (j + 1) * binW);
+        if (b < lw || a > lw + plotW) return;
         ctx.globalAlpha = 0.25 + 0.75 * (c / top);
         ctx.fillStyle = token('--rcn-orange');
-        ctx.fillRect(lw + (j * plotW) / bins, y + 3, Math.max(1, plotW / bins), ROW - 6);
+        ctx.fillRect(Math.max(lw, a), y + 3, Math.max(1, Math.min(b, lw + plotW) - Math.max(lw, a)), ROW - 6);
       });
       ctx.globalAlpha = 1;
     });
-    const D = sum.duration_sec || 1, X = (t) => lw + (t / D) * plotW;
     ctx.fillStyle = token('--rcn-text-muted');
-    for (let s = 0, step = RcnCharts.niceTicks(0, D, 5)[1] || D; s <= D + 1e-6; s += step) {
-      ctx.fillText(`${Math.round(s)} s`, Math.min(X(s), w - 30), h - 6);
+    const step = RcnCharts.niceTicks(0, span(), 5)[1] || span() || 1;
+    for (let s = Math.ceil(win[0] / step) * step; s <= win[1] + 1e-6; s += step) {
+      ctx.fillText(`${+s.toFixed(2)} s`, Math.min(X(s), w - 40), h - 6);
     }
+    ctx.save(); ctx.beginPath(); ctx.rect(lw, 0, plotW, h); ctx.clip();
     if (mode === 'trim') {
-      const a = parseFloat($('tfrom').value) || 0, b = parseFloat($('tto').value) || D;
+      const a = parseFloat($('tfrom').value) || 0, b = parseFloat($('tto').value) || sum.duration_sec;
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
       ctx.fillRect(lw, 0, X(a) - lw, h - 20); ctx.fillRect(X(b), 0, lw + plotW - X(b), h - 20);
     }
     ctx.strokeStyle = token('--rcn-gold'); ctx.lineWidth = 2;
     for (const c of mode === 'split' ? cuts : []) { ctx.beginPath(); ctx.moveTo(X(c), 0); ctx.lineTo(X(c), h - 20); ctx.stroke(); }
+    ctx.restore();
     canvas.dataset.lw = lw; canvas.dataset.pw = plotW;
   }
-  $('tlcanvas').addEventListener('click', (e) => {
-    if (mode !== 'split' || !sum) return;
+  const tlTime = (e) => {
     const lw = +$('tlcanvas').dataset.lw, pw = +$('tlcanvas').dataset.pw, x = e.offsetX - lw;
-    if (x <= 0 || x >= pw) return;
-    const t = Math.round((x / pw) * sum.duration_sec * 10) / 10;
-    if (t > 0 && !cuts.includes(t)) cuts = [...cuts, t].sort((a, b) => a - b);
+    return x <= 0 || x >= pw ? null : win[0] + (x / pw) * span();
+  };
+  // Drag pans the zoomed view; a tap in Split mode adds a cut.
+  $('tlcanvas').addEventListener('pointerdown', (e) => { drag = { x: e.clientX, w0: win[0], moved: false }; $('tlcanvas').setPointerCapture(e.pointerId); });
+  $('tlcanvas').addEventListener('pointermove', (e) => {
+    if (!drag || !sum) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 4) drag.moved = true;
+    if (drag.moved && span() < sum.duration_sec) setWindow(drag.w0 - (dx / (+$('tlcanvas').dataset.pw || 1)) * span(), drag.w0 - (dx / (+$('tlcanvas').dataset.pw || 1)) * span() + span());
+  });
+  $('tlcanvas').addEventListener('pointerup', (e) => {
+    const was = drag; drag = null;
+    if (!was || was.moved || mode !== 'split' || !sum) return;
+    const t = tlTime(e);
+    if (t === null) return;
+    const r = Math.round(t * 10) / 10;
+    if (r > 0 && !cuts.includes(r)) cuts = [...cuts, r].sort((a, b) => a - b);
     renderCuts();
   });
+  $('tlcanvas').addEventListener('wheel', (e) => {
+    if (!sum || !e.ctrlKey) return;
+    e.preventDefault();
+    zoom(e.deltaY < 0 ? 0.8 : 1.25, tlTime(e) ?? undefined);
+  }, { passive: false });
   function renderCuts() {
     setHtml('cuts', cuts.map((c, i) => `<span class="chip">${c.toFixed(1)} s<button data-cut="${i}" aria-label="Remove">${icon('cross')}</button></span>`).join(''));
     $('ssave').disabled = !cuts.length;
@@ -806,32 +1061,44 @@ setInterval(poll, 1000);
   // -- plots, topics, mission --
   function drawPlots() {
     const s = sum.series, P = (k) => s[k] || [];
-    const groups = [
+    const tiles = [
       ['Speed', [{ name: 'Commanded', style: 'a', axis: 'l', unit: 'm/s', digits: 2, pts: P('cmd/mux_out').length ? P('cmd/mux_out') : P('cmd/drive') },
         { name: 'Measured', style: 'b', axis: 'l', unit: 'm/s', digits: 2, pts: P('speed').length ? P('speed') : P('speed_odom') }]],
       ['Battery', [{ name: 'Voltage', style: 'a', axis: 'l', unit: 'V', digits: 2, pts: P('volts') },
         { name: 'Current', style: 'b', axis: 'r', unit: 'A', digits: 1, pts: P('amps') }]],
-      ['Motion', [{ name: 'Roll', style: 'a', axis: 'l', unit: '\u00b0', digits: 1, pts: P('roll') },
-        { name: 'Pitch', style: 'b', axis: 'l', unit: '\u00b0', digits: 1, pts: P('pitch') },
-        { name: 'Acceleration', style: 'c', axis: 'r', unit: 'm/s\u00b2', digits: 2, pts: P('accel') }]],
+      ['Tilt', [{ name: 'Roll', style: 'a', axis: 'l', unit: '\u00b0', digits: 1, pts: P('roll') },
+        { name: 'Pitch', style: 'b', axis: 'l', unit: '\u00b0', digits: 1, pts: P('pitch') }]],
+      ['Acceleration', [{ name: 'Acceleration', style: 'a', axis: 'l', unit: 'm/s\u00b2', digits: 2, pts: P('accel') }]],
     ];
-    setHtml('p-plots', groups.map(([title], i) => `<h3>${title}</h3><div class="rcn-chart plot" id="plot${i}"></div><div class="legend" id="leg${i}"></div>`).join(''));
-    groups.forEach(([, series], i) => {
-      timeChart($(`plot${i}`), 0, sum.duration_sec, series, elapsedTicks(0), { gapSec: 2 });
+    setHtml('gallery', tiles.map(([title], i) => `<div class="gtile"><span class="title">${title}</span>`
+      + `<div class="rcn-legend" id="leg${i}"></div><div class="rcn-chart" id="plot${i}"></div></div>`).join(''));
+    const [a, b] = span() > 0 ? win : [0, sum.duration_sec];
+    tiles.forEach(([, series], i) => {
       $(`leg${i}`).innerHTML = legendHtml(series);
+      timeChart($(`plot${i}`), a, b, series, elapsedTicks(0), { gapSec: 2 });
     });
   }
+  const glide = (dir) => {
+    const g = $('gallery'), tile = g.querySelector('.gtile');
+    g.scrollBy({ left: dir * ((tile ? tile.offsetWidth : 300) + 12), behavior: 'smooth' });
+  };
+  $('gprev').innerHTML = icon('chevron-down');
+  $('gnext').innerHTML = icon('chevron-down');
+  $('gprev').onclick = () => glide(-1);
+  $('gnext').onclick = () => glide(1);
+
+  const topicPager = pager('topager', () => drawTopics());
   function drawTopics() {
-    setHtml('dtopics', sum.topics.map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.type)}</td><td class="n">${t.count}</td><td class="n">${t.mean_rate_hz.toFixed(1)}</td></tr>`).join(''));
+    setHtml('dtopics', topicPager.slice(sum.topics).map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.type)}</td><td class="n">${t.count}</td><td class="n">${t.mean_rate_hz.toFixed(1)}</td></tr>`).join(''));
   }
+  const legPager = pager('mipager', () => drawMission());
   function drawMission() {
     const m = sum.mission;
-    if (!m) { setHtml('p-mission', ''); return; }
-    const legs = m.legs.map((g) => `<tr><td class="n">${g.loop ?? ''}</td><td class="n">${g.waypoint ?? ''}</td><td class="n">${g.sec.toFixed(1)}</td><td class="n">${g.dist_m.toFixed(2)}</td><td class="n">${g.resends}</td><td>${esc(g.result)}</td></tr>`).join('');
+    if (!m) { setHtml('msummary', ''); setHtml('mlegs', ''); setHtml('mrest', ''); return; }
+    setHtml('msummary', `<p><b>${esc(m.result[0].toUpperCase() + m.result.slice(1))}</b> \u00b7 ${m.duration_sec.toFixed(1)} s \u00b7 ${m.distance_m.toFixed(2)} m</p>`);
+    setHtml('mlegs', legPager.slice(m.legs).map((g) => `<tr><td class="n">${g.loop ?? ''}</td><td class="n">${g.waypoint ?? ''}</td><td class="n">${g.sec.toFixed(1)}</td><td class="n">${g.dist_m.toFixed(2)}</td><td class="n">${g.resends}</td><td>${esc(g.result)}</td></tr>`).join(''));
     const pauses = m.pauses.map((p) => `<li>Waypoint ${p.waypoint}: ${esc(p.cause)}, ${p.sec.toFixed(1)} s</li>`).join('');
-    setHtml('p-mission', `<p><b>${esc(m.result[0].toUpperCase() + m.result.slice(1))}</b> \u00b7 ${m.duration_sec.toFixed(1)} s \u00b7 ${m.distance_m.toFixed(2)} m</p>`
-      + `<table class="counts"><thead><tr><th class="n">Loop</th><th class="n">Waypoint</th><th class="n">s</th><th class="n">m</th><th class="n">Resends</th><th>Result</th></tr></thead><tbody>${legs}</tbody></table>`
-      + (pauses ? `<h3>Pauses</h3><ul>${pauses}</ul>` : '')
+    setHtml('mrest', (pauses ? `<h3>Pauses</h3><ul>${pauses}</ul>` : '')
       + (m.not_reached.length ? `<p>Not reached: ${m.not_reached.join(', ')}</p>` : ''));
   }
   function drawTab() {

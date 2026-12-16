@@ -521,8 +521,10 @@ def read_metadata_yaml(bag: Path) -> dict[str, Any]:
     """Return rosbag2's metadata.yaml contents, {} before the bag is finalized."""
     import yaml
 
+    # libyaml's loader is about ten times faster; metadata.yaml spells out every message type.
+    loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
     try:
-        raw = yaml.safe_load((Path(bag) / 'metadata.yaml').read_text()) or {}
+        raw = yaml.load((Path(bag) / 'metadata.yaml').read_text(), Loader=loader) or {}
     except (OSError, yaml.YAMLError):
         return {}
     return raw.get('rosbag2_bagfile_information') or {}

@@ -22,7 +22,10 @@ All notable changes to this project will be documented in this file. The format 
 - Data Capture (Tools, port 8091): start and stop recordings, pick topic
   groups or single topics, and watch time, size, free space, files, and each
   topic's messages and rate. A recording outlives the app.
-- Data Capture Recordings: the bag list (calibration bags apart), details
+- Data Capture Recordings: the bag list in three lists (recordings,
+  missions, calibration), ten to a page; a loading bar while the list, a
+  recording or its map loads; a map replay with the mission's waypoints; a
+  timeline that zooms and scrolls; plots as a sideways gallery; details
   with the path on its map, a message timeline, speed, battery and motion
   plots, topics and the mission; trim, split, download as a data package,
   delete, and a low-storage list of the largest bags.
@@ -52,6 +55,8 @@ All notable changes to this project will be documented in this file. The format 
 - `ui/route.js` is versioned by a hash of the app addresses, so a browser
   fetches it again when an app is added; the 8080 launch page could not
   open a new app until its cache expired.
+- The recordings list reads each bag's `metadata.yaml` with libyaml and keeps
+  a row until its folder changes: 0.6 s for 168 bags, then about 10 ms.
 - A recording's size and counts follow it on disk within about a second:
   the recorder's memory cache is about a second of data instead of 100 MiB.
 

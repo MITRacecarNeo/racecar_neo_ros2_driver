@@ -32,13 +32,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import racecar_log as rl  # noqa: E402  sibling script, after the path insert
 
 SUMMARY_FILE = 'summary.json'
-SUMMARY_VERSION = 1
+SUMMARY_VERSION = 2
 MANIFEST_SCHEMA = 'racecar-data-package'
 MANIFEST_VERSION = 1
 TIMELINE_BINS = 200
 SERIES_POINTS = 800
-TRACK_STEP_M = 0.2
-TRACK_STEP_SEC = 1.0
+# Fine enough to replay the run: a point every 5 cm or a quarter second.
+TRACK_STEP_M = 0.05
+TRACK_STEP_SEC = 0.25
 MAP_FILES = ('{name}.pgm', '{name}.yaml', 'meta.yaml')
 
 # Topics read for the series, the path, and the facts the manifest needs.
@@ -289,10 +290,59 @@ def build_summary(bag: Path) -> dict[str, Any]:
         'firmware': collector.firmware,
         'events': [{**e, 't': round(e['t'] - t0 / 1e9, 3)} for e in events],
         'mission': mission_data.summarize(events) if events else None,
+        'waypoints': mission_waypoints(bag),
         'notes': meta.get('notes', ''),
         'surface': meta.get('surface', ''),
         'owner': meta.get('owner'),
     }
+
+
+def mission_waypoints(bag: Path) -> list[list[float]]:
+    """Return the mission's waypoints as [x, y] in the map frame, [] without a mission file."""
+    import yaml
+
+    from racecar_neo_ros2_driver import mission_data
+
+    try:
+        mission = yaml.safe_load((bag / mission_data.MISSION_FILE).read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    out = []
+    for wp in mission.get('waypoints') or []:
+        try:
+            out.append([round(float(wp['x']), 3), round(float(wp['y']), 3)])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def window_timeline(bag: Path, start: float, end: float, bins: int = TIMELINE_BINS) -> dict:
+    """Return message counts per topic in `bins` slices of [start, end] seconds from the start."""
+    info = rl.read_metadata_yaml(bag)
+    t0 = int((info.get('starting_time') or {}).get('nanoseconds_since_epoch') or 0)
+    times = _cached_times(bag)
+    lo, hi = t0 + int(start * 1e9), t0 + int(end * 1e9)
+    inside = {t: [x for x in ts if lo <= x < hi] for t, ts in times.items()}
+    out = timeline(inside, lo, hi, bins)
+    out['topics'] = {t: c for t, c in out['topics'].items() if t in times}
+    out.update(start=start, end=end)
+    return out
+
+
+_TIMES: dict[str, tuple[float, dict[str, list[int]]]] = {}
+
+
+def _cached_times(bag: Path) -> dict[str, list[int]]:
+    """Message times per topic, kept for the last few bags while their files stay the same."""
+    stamp = max((p.stat().st_mtime for p in rl.storage_files(bag)), default=0.0)
+    hit = _TIMES.get(str(bag))
+    if hit and hit[0] == stamp:
+        return hit[1]
+    times = index_times(bag) or _reader_times(bag)
+    if len(_TIMES) >= 3:
+        _TIMES.pop(next(iter(_TIMES)))
+    _TIMES[str(bag)] = (stamp, times)
+    return times
 
 
 def _reader_times(bag: Path) -> dict[str, list[int]]:

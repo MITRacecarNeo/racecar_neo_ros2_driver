@@ -166,3 +166,17 @@ def test_parse_cuts():
     assert br.parse_cuts('75, 30') == [30.0, 75.0]
     with pytest.raises(ValueError):
         br.parse_cuts('0,5')
+
+
+def test_window_timeline(bag):
+    full = br.summary(bag)['timeline']
+    win = br.window_timeline(bag, 1.0, 2.0, bins=10)
+    assert win['start'] == 1.0 and win['end'] == 2.0 and win['bins'] == 10
+    assert sum(win['topics']['/odom']) == 10  # 10 Hz for one second
+    assert sum(full['topics']['/odom']) == 60
+
+
+def test_mission_waypoints(bag):
+    assert br.summary(bag)['waypoints'] == []
+    (bag / 'mission.yaml').write_text('waypoints:\n- {x: 1, y: 2}\n- {x: 3.5, y: -1}\n- {y: 0}\n')
+    assert br.mission_waypoints(bag) == [[1.0, 2.0], [3.5, -1.0]]
