@@ -1,0 +1,522 @@
+"""
+Reading finished recordings for Data Capture and `racecar log`.
+
+summary(bag)       what the details view shows, cached in the bag as summary.json:
+                   topics with counts and rates, a message timeline per topic, the
+                   car's path, the speed, battery and motion series, the map it
+                   ran on, frame ids, the firmware, mission events and summary.
+manifest(bag)      the data package's manifest.json (schema racecar-data-package,
+                   version 1).
+write_package()    the package as one .zip: manifest.json, the bag folder, map/.
+cut(bag, ranges)   new bags holding time ranges of one (trim, split).
+
+Times in a summary are seconds from the bag's first message. Needs a sourced
+ROS environment (rosbag2_py, message types).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+import datetime as dt
+import json
+import math
+from pathlib import Path
+import struct
+import sys
+import time
+from typing import Any, BinaryIO
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import racecar_log as rl  # noqa: E402  sibling script, after the path insert
+
+SUMMARY_FILE = 'summary.json'
+SUMMARY_VERSION = 1
+MANIFEST_SCHEMA = 'racecar-data-package'
+MANIFEST_VERSION = 1
+TIMELINE_BINS = 200
+SERIES_POINTS = 800
+TRACK_STEP_M = 0.2
+TRACK_STEP_SEC = 1.0
+MAP_FILES = ('{name}.pgm', '{name}.yaml', 'meta.yaml')
+
+# Topics read for the series, the path, and the facts the manifest needs.
+POSE_TOPICS = ('/autonomy/pose', '/odom')
+SERIES_TOPICS = (
+    '/mux_out', '/drive', '/encoder/speed', '/odom', '/autonomy/pose', '/battery/voltage',
+    '/battery/current', '/imu/fused', '/autonomy/status', '/tf', '/tf_static', '/pit/firmware',
+)  # fmt: skip
+
+
+class PackageError(Exception):
+    """A recording that cannot be packaged; the message is for the page."""
+
+
+# -- MCAP indexes: message times per topic without reading the messages --
+
+
+def chunk_compression(bag: Path) -> str:
+    """Return the chunk compression of the bag's MCAP files: 'none', 'lz4', 'zstd' or 'mixed'."""
+    seen: set[str] = set()
+    for path in rl.storage_files(bag):
+        if path.suffix != '.mcap':
+            continue
+        with open(path, 'rb') as f:
+            if f.read(len(rl.MCAP_MAGIC)) != rl.MCAP_MAGIC:
+                continue
+            for op, offset, _length in _records(f):
+                if op == rl.MCAP_CHUNK:
+                    f.seek(offset + 28)
+                    n = struct.unpack('<I', f.read(4))[0]
+                    seen.add(f.read(n).decode(errors='replace') or 'none')
+    if not seen:
+        return 'none'
+    return seen.pop() if len(seen) == 1 else 'mixed'
+
+
+def _records(f: BinaryIO) -> Iterable[tuple[int, int, int]]:
+    """Yield (opcode, body offset, body length) of a finished MCAP file's top-level records."""
+    import os
+
+    size = os.fstat(f.fileno()).st_size
+    at = len(rl.MCAP_MAGIC)
+    while at + 9 <= size:
+        f.seek(at)
+        op, length = struct.unpack('<BQ', f.read(9))
+        if at + 9 + length > size:
+            return
+        yield op, at + 9, length
+        at += 9 + length
+
+
+def index_times(bag: Path) -> dict[str, list[int]]:
+    """Return each topic's message times (ns) from the MCAP message indexes."""
+    out: dict[str, list[int]] = {}
+    for path in rl.storage_files(bag):
+        if path.suffix != '.mcap':
+            continue
+        channels: dict[int, str] = {}
+        chunk: tuple[int, int] | None = None
+        with open(path, 'rb') as f:
+            if f.read(len(rl.MCAP_MAGIC)) != rl.MCAP_MAGIC:
+                continue
+            for op, offset, length in _records(f):
+                f.seek(offset)
+                if op == rl.MCAP_CHANNEL:
+                    channels.update(rl.channel_names(f.read(length)))
+                elif op == rl.MCAP_CHUNK:
+                    chunk = (offset, length)
+                elif op == rl.MCAP_MESSAGE_INDEX:
+                    body = f.read(length)
+                    cid, n = struct.unpack_from('<HI', body)
+                    if cid not in channels and chunk is not None:
+                        f.seek(chunk[0])
+                        channels.update(rl.chunk_channels(f.read(chunk[1])))
+                    times = out.setdefault(channels.get(cid, str(cid)), [])
+                    for k in range(n // rl.MCAP_INDEX_ENTRY):
+                        times.append(
+                            struct.unpack_from('<Q', body, 6 + k * rl.MCAP_INDEX_ENTRY)[0]
+                        )
+    return out
+
+
+def timeline(times: dict[str, list[int]], t0: int, t1: int, bins: int = TIMELINE_BINS) -> dict:
+    """Return message counts per topic in `bins` equal slices of [t0, t1] (ns)."""
+    span = max(1, t1 - t0)
+    rows = {}
+    for topic, ts in times.items():
+        counts = [0] * bins
+        for t in ts:
+            counts[min(bins - 1, max(0, (t - t0) * bins // span))] += 1
+        rows[topic] = counts
+    return {'bins': bins, 'bin_sec': span / bins / 1e9, 'topics': rows}
+
+
+# -- reading messages --
+
+
+def _reader(bag: Path, topics: Sequence[str] | None = None) -> Any:
+    import rosbag2_py
+
+    info = rl.read_metadata_yaml(bag)
+    reader = rosbag2_py.SequentialReader()
+    reader.open(
+        rosbag2_py.StorageOptions(uri=str(bag), storage_id=info.get('storage_identifier', '')),
+        rosbag2_py.ConverterOptions('', ''),
+    )
+    if topics is not None:
+        reader.set_filter(rosbag2_py.StorageFilter(topics=list(topics)))
+    return reader
+
+
+def thin(points: list[list[float]], limit: int = SERIES_POINTS) -> list[list[float]]:
+    """Average a [t, v] series into at most `limit` points over equal time slices."""
+    if len(points) <= limit:
+        return [[round(t, 3), round(v, 4)] for t, v in points]
+    t0, t1 = points[0][0], points[-1][0]
+    width = (t1 - t0) / limit or 1.0
+    sums: dict[int, list[float]] = {}
+    for t, v in points:
+        k = min(limit - 1, int((t - t0) / width))
+        acc = sums.setdefault(k, [0.0, 0.0, 0])
+        acc[0] += t
+        acc[1] += v
+        acc[2] += 1
+    return [[round(a / n, 3), round(b / n, 4)] for a, b, n in (sums[k] for k in sorted(sums))]
+
+
+def _roll_pitch(q: Any) -> tuple[float, float]:
+    x, y, z, w = q.x, q.y, q.z, q.w
+    roll = math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
+    pitch = math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
+    return math.degrees(roll), math.degrees(pitch)
+
+
+class _Collector:
+    """Turns the messages of SERIES_TOPICS into series, a path and facts."""
+
+    def __init__(self, t0: int) -> None:
+        self.t0 = t0
+        self.series: dict[str, list[list[float]]] = {}
+        self.tracks: dict[str, list[list[float]]] = {t: [] for t in POSE_TOPICS}
+        self.frames: set[str] = set()
+        self.map = ''
+        self.firmware = ''
+
+    def add(self, topic: str, msg: Any, t_ns: int) -> None:
+        t = (t_ns - self.t0) / 1e9
+        put = lambda key, v: self.series.setdefault(key, []).append([t, float(v)])  # noqa: E731
+        if topic in ('/mux_out', '/drive') and hasattr(msg, 'drive'):
+            put(f'cmd{topic}', msg.drive.speed)
+        elif topic == '/encoder/speed':
+            put('speed', msg.data)
+        elif topic == '/battery/voltage':
+            put('volts', msg.data)
+        elif topic == '/battery/current':
+            put('amps', msg.data)
+        elif topic == '/imu/fused':
+            roll, pitch = _roll_pitch(msg.orientation)
+            a = msg.linear_acceleration
+            put('roll', roll)
+            put('pitch', pitch)
+            put('accel', math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z))
+        elif topic == '/autonomy/status':
+            for kv in msg.values:
+                if kv.key == 'map' and kv.value:
+                    self.map = kv.value
+        elif topic in ('/tf', '/tf_static'):
+            for tr in msg.transforms:
+                self.frames.update((tr.header.frame_id.lstrip('/'), tr.child_frame_id.lstrip('/')))
+        elif topic == '/pit/firmware':
+            from racecar_neo_ros2_driver import pit_info
+
+            self.firmware = pit_info.parse_info(msg.data.encode()).get('fw.version', '')
+        if topic in POSE_TOPICS:
+            p = msg.pose.pose.position
+            yaw = 2 * math.atan2(msg.pose.pose.orientation.z, msg.pose.pose.orientation.w)
+            self._step(self.tracks[topic], [t, p.x, p.y, yaw])
+            if topic == '/odom':
+                put('speed_odom', msg.twist.twist.linear.x)
+
+    @staticmethod
+    def _step(track: list[list[float]], point: list[float]) -> None:
+        if track:
+            last = track[-1]
+            moved = math.hypot(point[1] - last[1], point[2] - last[2])
+            if moved < TRACK_STEP_M and point[0] - last[0] < TRACK_STEP_SEC:
+                return
+        track.append([round(v, 3) for v in point])
+
+
+def build_summary(bag: Path) -> dict[str, Any]:
+    """Read a finished bag and return its summary (see the module docstring)."""
+    from rclpy.serialization import deserialize_message
+    from rosidl_runtime_py.utilities import get_message
+
+    from racecar_neo_ros2_driver import mission_data
+
+    info = rl.read_metadata_yaml(bag)
+    if not info:
+        raise PackageError('Could not read this recording')
+    t0 = int((info.get('starting_time') or {}).get('nanoseconds_since_epoch') or 0)
+    duration_ns = int((info.get('duration') or {}).get('nanoseconds') or 0)
+    topics = []
+    types = {}
+    for row in info.get('topics_with_message_count') or []:
+        meta = row.get('topic_metadata') or {}
+        types[meta.get('name')] = meta.get('type')
+        count = int(row.get('message_count') or 0)
+        rate = count / (duration_ns / 1e9) if duration_ns else 0.0
+        topics.append({'name': meta.get('name'), 'type': meta.get('type'), 'count': count,
+                       'mean_rate_hz': round(rate, 3)})  # fmt: skip
+    topics.sort(key=lambda r: r['name'] or '')
+
+    times = index_times(bag)
+    if not times and duration_ns:
+        times = _reader_times(bag)
+    collector = _Collector(t0)
+    wanted = [t for t in SERIES_TOPICS if t in types]
+    if wanted:
+        reader = _reader(bag, wanted)
+        classes = {t: get_message(types[t]) for t in wanted}
+        while reader.has_next():
+            topic, data, t_ns = reader.read_next()
+            try:
+                collector.add(topic, deserialize_message(data, classes[topic]), t_ns)
+            except (AttributeError, TypeError, ValueError):
+                continue
+    track_topic = next((t for t in POSE_TOPICS if collector.tracks[t]), None)
+    events = mission_data.read_events(bag)
+    meta = rl.read_recording(bag)
+    return {
+        'version': SUMMARY_VERSION,
+        'name': bag.name,
+        'start': t0 / 1e9,
+        'duration_sec': duration_ns / 1e9,
+        'size_bytes': rl.dir_size(bag),
+        'messages': int(info.get('message_count') or 0),
+        'storage': info.get('storage_identifier'),
+        'chunk_compression': chunk_compression(bag),
+        'files': len(rl.storage_files(bag)),
+        'topics': topics,
+        'timeline': timeline(times, t0, t0 + duration_ns),
+        'track': {'frame': 'map' if track_topic == '/autonomy/pose' else 'odom',
+                  'points': collector.tracks[track_topic] if track_topic else []},  # fmt: skip
+        'series': {k: thin(v) for k, v in collector.series.items()},
+        'map': meta.get('map') or collector.map or None,
+        'frames': sorted(f for f in collector.frames if f),
+        'firmware': collector.firmware,
+        'events': [{**e, 't': round(e['t'] - t0 / 1e9, 3)} for e in events],
+        'mission': mission_data.summarize(events) if events else None,
+        'notes': meta.get('notes', ''),
+        'surface': meta.get('surface', ''),
+        'owner': meta.get('owner'),
+    }
+
+
+def _reader_times(bag: Path) -> dict[str, list[int]]:
+    out: dict[str, list[int]] = {}
+    reader = _reader(bag)
+    while reader.has_next():
+        topic, _data, t_ns = reader.read_next()
+        out.setdefault(topic, []).append(t_ns)
+    return out
+
+
+def summary(bag: Path, rebuild: bool = False) -> dict[str, Any]:
+    """Return the bag's summary from summary.json, building and saving it when stale."""
+    path = bag / SUMMARY_FILE
+    newest = max((p.stat().st_mtime for p in rl.storage_files(bag)), default=0.0)
+    cached = None if rebuild else rl.read_json(path)
+    fresh = cached and cached.get('version') == SUMMARY_VERSION and path.stat().st_mtime >= newest
+    if fresh:
+        meta = rl.read_recording(bag)
+        cached.update(notes=meta.get('notes', ''), surface=meta.get('surface', ''))
+        cached['map'] = meta.get('map') or cached.get('map')
+        return cached
+    data = build_summary(bag)
+    rl.write_json(path, data)
+    if data.get('map') and not rl.read_recording(bag).get('map'):
+        rl.update_recording(bag, map=data['map'])  # the list shows it without the summary
+    return data
+
+
+# -- the data package --
+
+
+def _calibration(frames_block: dict[str, Any]) -> dict[str, Any]:
+    from racecar_neo_ros2_driver import car_profile
+
+    def param(name: str, key: str) -> float | None:
+        raw = car_profile.read_yaml(car_profile.param_path(name))
+        for node in raw.values():
+            values = (node or {}).get('ros__parameters') or {}
+            if key in values:
+                return float(values[key])
+        return None
+
+    return {
+        'frames': frames_block,
+        'steering_trim': param('throttle', 'steering_trim'),
+        'wheel_radius_m': None,
+        'encoder_scale': None,
+        'odometry_speed_scale': param('odom', 'odometry.speed_scale'),
+        'odometry_yaw_rate_scale': param('odom', 'odometry.yaw_rate_scale'),
+    }
+
+
+def map_files(name: str | None) -> dict[str, Path]:
+    """Return the saved map's package files by their name in map/, {} without a saved map."""
+    from racecar_neo_ros2_driver import maps
+
+    if not name or not maps.valid_name(name):
+        return {}
+    folder = maps.map_root() / name
+    found = {f.format(name=name): folder / f.format(name=name) for f in MAP_FILES}
+    return found if all(p.is_file() for p in found.values()) else {}
+
+
+def _iso(epoch: float) -> str:
+    return (
+        dt.datetime.fromtimestamp(epoch, dt.UTC)
+        .isoformat(timespec='milliseconds')
+        .replace('+00:00', 'Z')
+    )
+
+
+def manifest(bag: Path, data: dict[str, Any], firmware_now: str = '') -> dict[str, Any]:
+    """Return manifest.json for the bag's package (schema racecar-data-package 1)."""
+    import socket
+
+    import yaml
+
+    from racecar_neo_ros2_driver import car_profile, frames
+
+    import webui
+
+    files = map_files(data.get('map'))
+    frames_block: dict[str, Any] = {}
+    if files:
+        meta = yaml.safe_load(files['meta.yaml'].read_text()) or {}
+        frames_block = dict(meta.get('frames') or {})
+    if not frames_block:
+        frames_block = dict(frames.current() or {})
+    car = car_profile.read_yaml(car_profile.profile_dir() / 'car.yaml')
+    name = data.get('map')
+    out: dict[str, Any] = {
+        'schema': MANIFEST_SCHEMA,
+        'schema_version': MANIFEST_VERSION,
+        'created': _iso(time.time()).replace('.000Z', 'Z'),
+        'recording': {'name': bag.name, 'start': _iso(data['start']),
+                      'duration_s': round(data['duration_sec'], 3)},  # fmt: skip
+        'car': {'hostname': socket.gethostname(), 'id': car.get('id')},
+        'driver_version': webui.driver_version(),
+        'firmware_version': data.get('firmware') or firmware_now or None,
+        'time_base': 'ros_epoch',
+        'frames': data.get('frames') or ['map', 'odom', 'base_link'],
+        'bag': {'path': bag.name, 'storage': data.get('storage') or 'mcap',
+                'chunk_compression': data.get('chunk_compression') or 'none'},  # fmt: skip
+        'map': (
+            {'pgm': f'map/{name}.pgm', 'yaml': f'map/{name}.yaml', 'meta': 'map/meta.yaml'}
+            if files
+            else None
+        ),
+        'topics': [{k: t[k] for k in ('name', 'type', 'count', 'mean_rate_hz')}
+                   for t in data['topics']],  # fmt: skip
+        'calibration': _calibration(frames_block),
+    }
+    for key in ('surface', 'notes'):
+        if data.get(key):
+            out[key] = data[key]
+    return out
+
+
+def bag_entries(bag: Path) -> list[tuple[Path, str]]:
+    """Return (file, name in the zip) for every file of the bag folder."""
+    return [(p, f'{bag.name}/{p.relative_to(bag).as_posix()}')
+            for p in sorted(bag.rglob('*')) if p.is_file()]  # fmt: skip
+
+
+def write_package(bag: Path, out: BinaryIO, firmware_now: str = '') -> None:
+    """
+    Write the bag's data package to `out` as a .zip (stored, not compressed again).
+
+    Raises PackageError for a bag compressed with zstd, which the simulator
+    cannot read.
+    """
+    data = summary(bag)
+    if data.get('chunk_compression') in ('zstd', 'mixed'):
+        raise PackageError('zstd recordings cannot be downloaded')
+    doc = manifest(bag, data, firmware_now)
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_STORED, allowZip64=True) as zf:
+        zf.writestr('manifest.json', json.dumps(doc, indent=2) + '\n')
+        for path, name in bag_entries(bag):
+            zf.write(path, name)
+        for name, path in map_files(data.get('map')).items():
+            zf.write(path, f'map/{name}')
+
+
+def package_size(bag: Path) -> int:
+    """Return about how large the package is, for a free-space check before export."""
+    data = summary(bag)
+    return rl.dir_size(bag) + sum(p.stat().st_size for p in map_files(data.get('map')).values())
+
+
+# -- trim and split --
+
+
+def cut(bag: Path, ranges: Sequence[tuple[float, float]], names: Sequence[str]) -> list[Path]:
+    """
+    Write new bags beside `bag`, one per (start, end) range in seconds from its first message.
+
+    Raw messages are copied, so nothing is converted. The event log and the
+    mission file follow; recording.json names the source and the range.
+    """
+    import rosbag2_py
+
+    from racecar_neo_ros2_driver import mission_data
+
+    info = rl.read_metadata_yaml(bag)
+    if not info:
+        raise PackageError('Could not read this recording')
+    storage = info.get('storage_identifier') or 'mcap'
+    t0 = int((info.get('starting_time') or {}).get('nanoseconds_since_epoch') or 0)
+    outs = [bag.parent / n for n in names]
+    if any(p.exists() for p in outs):
+        raise PackageError('A recording with that name exists')
+    bounds = [(t0 + int(a * 1e9), t0 + int(b * 1e9)) for a, b in ranges]
+    reader = _reader(bag)
+    topics = reader.get_all_topics_and_types()
+    writers = []
+    for out in outs:
+        writer = rosbag2_py.SequentialWriter()
+        writer.open(rosbag2_py.StorageOptions(uri=str(out), storage_id=storage),
+                    rosbag2_py.ConverterOptions('', ''))  # fmt: skip
+        for meta in topics:
+            writer.create_topic(meta)
+        writers.append(writer)
+    try:
+        while reader.has_next():
+            topic, data, t_ns = reader.read_next()
+            for (lo, hi), writer in zip(bounds, writers, strict=True):
+                if lo <= t_ns < hi:
+                    writer.write(topic, data, t_ns)
+    finally:
+        for writer in writers:
+            writer.close()  # finalizes the bag: metadata.yaml and the summary section
+        reader.close()
+    source = rl.read_recording(bag)
+    events = mission_data.read_events(bag)
+    for out, (a, b), (lo, hi) in zip(outs, ranges, bounds, strict=True):
+        rl.update_recording(out, **{**source, 'name': out.name, 'source': bag.name,
+                                    'range_sec': [a, b]})  # fmt: skip
+        kept = [e for e in events if lo / 1e9 <= e['t'] < hi / 1e9]
+        if kept:
+            (out / mission_data.EVENTS_FILE).write_text(
+                ''.join(json.dumps(e) + '\n' for e in kept)
+            )
+        mission = bag / mission_data.MISSION_FILE
+        if mission.is_file():
+            (out / mission_data.MISSION_FILE).write_text(mission.read_text())
+    return outs
+
+
+def firmware_now(timeout: float = 2.0) -> str:
+    """Return the car's firmware version from the 8080 home page, '' when it does not answer."""
+    import http.client
+
+    try:
+        conn = http.client.HTTPConnection('127.0.0.1', 8080, timeout=timeout)
+        conn.request('GET', '/api/about')
+        return str(json.loads(conn.getresponse().read()).get('firmware') or '')
+    except (OSError, ValueError, http.client.HTTPException):
+        return ''
+
+
+def parse_cuts(text: str) -> list[float]:
+    """Read split points '30,75.5' (seconds); raises ValueError."""
+    cuts = sorted(float(v) for v in text.split(',') if v.strip())
+    if not cuts or any(c <= 0 for c in cuts):
+        raise ValueError('split points are seconds after the start, above 0')
+    return cuts

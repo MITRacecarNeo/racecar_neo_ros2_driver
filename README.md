@@ -923,6 +923,9 @@ racecar log preset save laps /scan /odom   # a preset of your own; preset delete
 racecar log note <bag> 'second lap'        # notes; --surface sets the surface
 racecar log space                          # free space and the largest bags
 racecar log delete <bag>                   # one bag, after a prompt
+racecar log trim <bag> --from 10 --to 70   # new bag <bag>_trim with seconds 10 to 70
+racecar log split <bag> --at 30,90         # new bags <bag>_part1, _part2, _part3
+racecar log export <bag> --to /media/usb   # data package <bag>.zip with manifest.json
 racecar log analyze                        # newest bag: duration, per-topic rates, mission
 racecar log config --storage=mcap        # saved defaults; --dir sets a fixed bag folder
 ```

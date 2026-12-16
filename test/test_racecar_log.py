@@ -220,7 +220,7 @@ class TestCli:
         actions = parser._subparsers._group_actions[0].choices.keys()
         assert set(actions) == {
             'start', 'stop', 'status', 'list', 'analyze', 'config',
-            'groups', 'preset', 'note', 'delete', 'space',
+            'groups', 'preset', 'note', 'delete', 'space', 'export', 'trim', 'split',
         }  # fmt: skip
 
     def test_start_defaults_to_all_topics(self):

@@ -1235,6 +1235,14 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         print(f'no such bag: {bag}', file=sys.stderr)
         return 1
 
+    if getattr(args, 'summary', False):
+        import bag_review
+
+        try:
+            bag_review.summary(bag, rebuild=True)
+        except bag_review.PackageError as exc:
+            print(exc, file=sys.stderr)
+            return 1
     meta = _read_metadata(bag)
     if meta is None:
         print(f'cannot read bag metadata for {bag}', file=sys.stderr)
@@ -1284,6 +1292,91 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     if mission:
         print()
         print('\n'.join(mission_data.summary_lines(mission)))
+    return 0
+
+
+def _bag_arg(name: str, args: argparse.Namespace) -> Path | None:
+    root = resolve_log_root(getattr(args, 'dir', None) or load_config().get('DIR'))
+    bag = bag_named(name, root)
+    if bag is None:
+        print(f'no such bag: {name}', file=sys.stderr)
+    elif str(bag) == current_bag():
+        print(f'{bag.name} is recording. Stop it first.', file=sys.stderr)
+        return None
+    return bag
+
+
+def free_names(bag: Path, names: Any) -> list[str]:
+    """Return names(''), else names('2'), names('3'), ... whose bags do not exist yet."""
+    for n in ['', *(str(k) for k in range(2, 100))]:
+        found = names(n)
+        if not any((bag.parent / name).exists() for name in found):
+            return found
+    raise ValueError('too many cuts of this recording')
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """Write a bag's data package (.zip with manifest.json) to a folder."""
+    import bag_review
+
+    bag = _bag_arg(args.name, args)
+    if bag is None:
+        return 1
+    folder = Path(args.to).expanduser()
+    target = folder / f'{bag.name}.zip'
+    try:
+        need = bag_review.package_size(bag)
+        free = shutil.disk_usage(folder).free
+    except (OSError, bag_review.PackageError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if need > free:
+        print(f'not enough space in {folder}: {format_size(need)} needed, '
+              f'{format_size(free)} free', file=sys.stderr)  # fmt: skip
+        return 1
+    try:
+        with open(target, 'xb') as out:
+            bag_review.write_package(bag, out, bag_review.firmware_now())
+    except FileExistsError:
+        print(f'{target} already exists', file=sys.stderr)
+        return 1
+    except bag_review.PackageError as exc:
+        target.unlink(missing_ok=True)
+        print(exc, file=sys.stderr)
+        return 1
+    print(f'exported {target} ({format_size(target.stat().st_size)})')
+    return 0
+
+
+def cmd_cut(args: argparse.Namespace) -> int:
+    """Trim a bag to a time range, or split it at times; new bags beside it."""
+    import bag_review
+
+    bag = _bag_arg(args.name, args)
+    if bag is None:
+        return 1
+    duration = (read_metadata_yaml(bag).get('duration') or {}).get('nanoseconds')
+    end = (duration or 0) / 1e9 + 1.0
+    try:
+        if args.action == 'trim':
+            lo, hi = args.start, args.end if args.end is not None else end
+            if not 0 <= lo < hi:
+                raise ValueError('--from must be before --to')
+            ranges = [(lo, hi)]
+            names = free_names(bag, lambda n: [f'{bag.name}_trim{n}'])
+        else:
+            cuts = bag_review.parse_cuts(args.at)
+            edges = [0.0, *cuts, end]
+            ranges = list(zip(edges[:-1], edges[1:], strict=True))
+            names = free_names(
+                bag, lambda n: [f'{bag.name}{n}_part{k + 1}' for k in range(len(ranges))]
+            )
+        outs = bag_review.cut(bag, ranges, names)
+    except (ValueError, bag_review.PackageError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    for out in outs:
+        print(f'wrote {out.name} ({format_size(dir_size(out))})')
     return 0
 
 
@@ -1401,6 +1494,25 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument('--dir')
     delete.set_defaults(func=cmd_delete)
 
+    export = sub.add_parser('export', help='write a bag as a data package (.zip)')
+    export.add_argument('name')
+    export.add_argument('--to', default='.', help='folder for <bag>.zip (default: here)')
+    export.add_argument('--dir')
+    export.set_defaults(func=cmd_export)
+
+    trim = sub.add_parser('trim', help='keep a time range of a bag, as a new bag')
+    trim.add_argument('name')
+    trim.add_argument('--from', dest='start', type=float, default=0.0, help='seconds from start')
+    trim.add_argument('--to', dest='end', type=float, help='seconds from start (default: end)')
+    trim.add_argument('--dir')
+    trim.set_defaults(func=cmd_cut, action='trim')
+
+    split = sub.add_parser('split', help='cut a bag into new bags at times')
+    split.add_argument('name')
+    split.add_argument('--at', required=True, help='seconds from start, such as 30,75')
+    split.add_argument('--dir')
+    split.set_defaults(func=cmd_cut, action='split')
+
     space = sub.add_parser('space', help='free space and the largest bags')
     space.add_argument('--dir')
     space.add_argument('--json', action='store_true')
@@ -1409,6 +1521,9 @@ def build_parser() -> argparse.ArgumentParser:
     analyze = sub.add_parser('analyze', help='summarize a bag (default: newest)')
     analyze.add_argument('bag', nargs='?')
     analyze.add_argument('--json', action='store_true')
+    analyze.add_argument(
+        '--summary', action='store_true', help='also write summary.json for Data Capture'
+    )
     analyze.set_defaults(func=cmd_analyze)
 
     config = sub.add_parser('config', help='show or set persisted defaults')

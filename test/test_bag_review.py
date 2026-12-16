@@ -1,0 +1,168 @@
+"""Tests for scripts/bag_review.py: summary, data package, trim and split, on a real bag."""
+
+import io
+import json
+import math
+import zipfile
+
+from conftest import load_script
+import pytest
+
+rosbag2_py = pytest.importorskip('rosbag2_py')
+rl = load_script('racecar_log')  # bag_review imports it by name
+br = load_script('bag_review')
+
+T0 = 1_796_800_000 * 10**9
+SEC = 10**9
+
+
+def write_bag(path, seconds=6, hz=10):
+    from nav_msgs.msg import Odometry
+    from rclpy.serialization import serialize_message
+    from std_msgs.msg import Float32
+
+    writer = rosbag2_py.SequentialWriter()
+    writer.open(rosbag2_py.StorageOptions(uri=str(path), storage_id='mcap'),
+                rosbag2_py.ConverterOptions('', ''))  # fmt: skip
+    for name, kind in (('/battery/voltage', 'std_msgs/msg/Float32'),
+                       ('/odom', 'nav_msgs/msg/Odometry')):  # fmt: skip
+        writer.create_topic(rosbag2_py.TopicMetadata(
+            id=0, name=name, type=kind, serialization_format='cdr'))  # fmt: skip
+    for k in range(seconds * hz):
+        t = T0 + k * SEC // hz
+        writer.write('/battery/voltage', serialize_message(Float32(data=8.0 - k * 0.01)), t)
+        odom = Odometry()
+        odom.pose.pose.position.x = k * 0.1
+        odom.pose.pose.orientation.w = 1.0
+        odom.twist.twist.linear.x = 1.0
+        writer.write('/odom', serialize_message(odom), t)
+    writer.close()
+    return path
+
+
+@pytest.fixture
+def bag(tmp_path):
+    return write_bag(tmp_path / 'bags' / '20261215_100000_run')
+
+
+class TestSummary:
+    def test_reads_the_bag(self, bag):
+        data = br.summary(bag)
+        assert data['version'] == br.SUMMARY_VERSION
+        assert data['messages'] == 120 and math.isclose(data['duration_sec'], 5.9)
+        assert [t['name'] for t in data['topics']] == ['/battery/voltage', '/odom']
+        assert data['topics'][0]['count'] == 60 and data['chunk_compression'] == 'none'
+        assert sum(data['timeline']['topics']['/odom']) == 60
+        assert data['track']['frame'] == 'odom' and data['track']['points'][0][:3] == [0, 0, 0]
+        assert data['series']['volts'][0] == [0.0, 8.0] and 'speed_odom' in data['series']
+        assert (bag / br.SUMMARY_FILE).exists()
+
+    def test_cached_until_the_bag_changes(self, bag, monkeypatch):
+        br.summary(bag)
+        monkeypatch.setattr(br, 'build_summary', lambda b: pytest.fail('rebuilt'))
+        rl.update_recording(bag, notes='later')
+        assert br.summary(bag)['notes'] == 'later'
+
+    def test_thin_averages_into_slices(self):
+        pts = [[t / 10, float(t)] for t in range(10_000)]
+        out = br.thin(pts, limit=100)
+        assert len(out) == 100 and out[0][1] == pytest.approx(49.5)
+
+
+class TestPackage:
+    def test_zip_and_manifest(self, bag):
+        buf = io.BytesIO()
+        br.write_package(bag, buf, firmware_now='0.9.2')
+        z = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+        names = z.namelist()
+        assert names[0] == 'manifest.json'
+        assert f'{bag.name}/metadata.yaml' in names
+        assert any(n.endswith('.mcap') for n in names)
+        m = json.loads(z.read('manifest.json'))
+        assert m['schema'] == 'racecar-data-package' and m['schema_version'] == 1
+        assert m['recording']['name'] == bag.name and m['recording']['start'].endswith('Z')
+        assert m['bag'] == {'path': bag.name, 'storage': 'mcap', 'chunk_compression': 'none'}
+        assert m['firmware_version'] == '0.9.2' and m['time_base'] == 'ros_epoch'
+        assert m['map'] is None
+        cal = m['calibration']
+        assert {'frames', 'steering_trim', 'wheel_radius_m', 'encoder_scale',
+                'odometry_speed_scale', 'odometry_yaw_rate_scale'} <= set(cal)  # fmt: skip
+        assert cal['wheel_radius_m'] is None and cal['encoder_scale'] is None
+        assert m['topics'][1] == {'name': '/odom', 'type': 'nav_msgs/msg/Odometry', 'count': 60,
+                                  'mean_rate_hz': pytest.approx(10.169, abs=0.01)}  # fmt: skip
+        assert 'surface' not in m
+
+    def test_notes_and_surface_go_in(self, bag):
+        rl.update_recording(bag, notes='wood, two laps', surface='wood floor')
+        m = br.manifest(bag, br.summary(bag))
+        assert m['notes'] == 'wood, two laps' and m['surface'] == 'wood floor'
+
+    def test_saved_map_goes_in(self, bag, tmp_path, monkeypatch):
+        folder = tmp_path / 'maps' / 'room'
+        folder.mkdir(parents=True)
+        for f in ('room.pgm', 'room.yaml'):
+            (folder / f).write_text('x')
+        (folder / 'meta.yaml').write_text('frames: {laser_x_mm: 238.3}\n')
+        monkeypatch.setenv('RACECAR_MAP_ROOT', str(tmp_path / 'maps'))
+        rl.update_recording(bag, map='room')
+        buf = io.BytesIO()
+        br.write_package(bag, buf)
+        z = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+        assert {'map/room.pgm', 'map/room.yaml', 'map/meta.yaml'} <= set(z.namelist())
+        m = json.loads(z.read('manifest.json'))
+        assert m['map'] == {
+            'pgm': 'map/room.pgm',
+            'yaml': 'map/room.yaml',
+            'meta': 'map/meta.yaml',
+        }
+        assert m['calibration']['frames'] == {'laser_x_mm': 238.3}
+
+    def test_zstd_is_refused(self, bag, monkeypatch):
+        monkeypatch.setattr(br, 'chunk_compression', lambda b: 'zstd')
+        with pytest.raises(br.PackageError, match='zstd'):
+            br.write_package(bag, io.BytesIO(), firmware_now='')
+
+
+class TestCut:
+    def test_trim(self, bag):
+        rl.update_recording(bag, notes='n')
+        (out,) = br.cut(bag, [(1.0, 3.0)], [f'{bag.name}_trim'])
+        data = br.summary(out)
+        assert data['messages'] == 40 and data['topics'][0]['count'] == 20
+        assert rl.read_recording(out)['source'] == bag.name
+        assert rl.read_recording(out)['range_sec'] == [1.0, 3.0]
+        assert rl.read_recording(out)['notes'] == 'n'
+
+    def test_split_keeps_every_message(self, bag):
+        outs = br.cut(bag, [(0, 2), (2, 7)], ['a', 'b'])
+        assert [br.summary(o)['messages'] for o in outs] == [40, 80]
+
+    def test_existing_names_are_refused(self, bag):
+        (bag.parent / 'taken').mkdir()
+        with pytest.raises(br.PackageError):
+            br.cut(bag, [(0, 1)], ['taken'])
+
+    def test_cli(self, bag, capsys):
+        root = str(bag.parent)
+        assert rl.main(['trim', bag.name, '--from', '1', '--to', '2', '--dir', root]) == 0
+        assert rl.main(['trim', bag.name, '--from', '1', '--to', '2', '--dir', root]) == 0
+        assert (bag.parent / f'{bag.name}_trim').is_dir()
+        assert (bag.parent / f'{bag.name}_trim2').is_dir()
+        assert rl.main(['split', bag.name, '--at', '2,4', '--dir', root]) == 0
+        assert len(list(bag.parent.glob(f'{bag.name}_part*'))) == 3
+        assert rl.main(['trim', bag.name, '--from', '3', '--to', '1', '--dir', root]) == 1
+
+    def test_export_cli(self, bag, tmp_path, monkeypatch):
+        monkeypatch.setattr(br, 'firmware_now', lambda timeout=2.0: '0.9.2')
+        out = tmp_path / 'out'
+        out.mkdir()
+        argv = ['export', bag.name, '--to', str(out), '--dir', str(bag.parent)]
+        assert rl.main(argv) == 0
+        assert zipfile.is_zipfile(out / f'{bag.name}.zip')
+        assert rl.main(argv) == 1
+
+
+def test_parse_cuts():
+    assert br.parse_cuts('75, 30') == [30.0, 75.0]
+    with pytest.raises(ValueError):
+        br.parse_cuts('0,5')

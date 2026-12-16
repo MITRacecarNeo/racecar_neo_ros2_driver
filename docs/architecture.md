@@ -452,6 +452,15 @@ releases the lease. The steering, lidar and dynamics calibrations take the
 same lease around their own recorder (`calibrate_dynamics.Driver.drive`). The
 8080 `/api/recording` feeds the banner (`web/recording.js`) on every page.
 
+Finished recordings: `scripts/bag_review.py`. `summary` reads a bag once and
+caches `summary.json` in it (topics, a message timeline from the MCAP message
+indexes, the path from `/autonomy/pose` or `/odom`, speed, battery and motion
+series, the map from `/autonomy/status`, frame ids, firmware, mission events).
+`write_package` streams the data package: `manifest.json` (schema
+`racecar-data-package` 1), the bag folder, and `map/` with the saved map;
+a zstd bag is refused. `cut` copies raw messages of time ranges into new bags
+(trim, split) with `rosbag2_py`.
+
 ### Files app
 
 `scripts/files_app.py` (`racecar-files.service`, port 8089, core group),

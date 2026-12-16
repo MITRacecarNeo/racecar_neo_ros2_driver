@@ -23,6 +23,11 @@ All notable changes to this project will be documented in this file. The format 
   groups or single topics, and watch time, size, free space, files, and each
   topic's messages and rate. A recording outlives the app.
 - `racecar log status` lists each topic's messages and rate while recording.
+- `racecar log trim` and `split` write new bags holding time ranges of one,
+  with its event log and notes; `export` writes a data package (`.zip` with
+  `manifest.json`, the bag folder, and the saved map it ran on);
+  `analyze --summary` writes the `summary.json` that Data Capture shows
+  (`scripts/bag_review.py`).
 - Recording groups have a kind (preset, sensor, actuator), shown as the
   Presets, Sensors and Actuators sections of Data Capture; new groups Depth
   camera, IMU, Odometry, Battery, Lights. Presets of your own are saved from
