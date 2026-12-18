@@ -31,6 +31,11 @@ All notable changes to this project will be documented in this file. The format 
   with the path on its map, a message timeline, speed, battery and motion
   plots, topics and the mission; trim, split, download as a data package,
   delete, and a low-storage list of the largest bags.
+- Data Capture charts: speed tracking, speed error, steering response, yaw
+  rate, wheel slip, vibration, tilt, battery, power and energy, localization
+  confidence, path tracking error and obstacle clearance
+  (`scripts/bag_plots.py`). A recording offers only the charts its topics
+  support. A zoomed chart loads the full-rate signals.
 - `racecar log note --map` sets the saved map a recording ran on, for its
   data package.
 - `racecar log status` lists each topic's messages and rate while recording.

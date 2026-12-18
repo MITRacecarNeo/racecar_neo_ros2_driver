@@ -29,10 +29,13 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import racecar_log as rl  # noqa: E402  sibling script, after the path insert
+import bag_plots  # noqa: E402  sibling scripts, after the path insert
+import racecar_log as rl  # noqa: E402
 
 SUMMARY_FILE = 'summary.json'
-SUMMARY_VERSION = 2
+SUMMARY_VERSION = 4
+# Every chart line at full rate, for a zoomed chart; rebuilt with the summary.
+SERIES_FILE = 'series.npz'
 MANIFEST_SCHEMA = 'racecar-data-package'
 MANIFEST_VERSION = 1
 TIMELINE_BINS = 200
@@ -42,12 +45,14 @@ TRACK_STEP_M = 0.05
 TRACK_STEP_SEC = 0.25
 MAP_FILES = ('{name}.pgm', '{name}.yaml', 'meta.yaml')
 
+# The car's outline in base_link when its frames cannot be read.
+BODY_MM = {'front_x': 287.5, 'rear_x': -59.7, 'left_y': 104.5, 'right_y': -104.5}
+
 # Topics read for the series, the path, and the facts the manifest needs.
 POSE_TOPICS = ('/autonomy/pose', '/odom')
-SERIES_TOPICS = (
-    '/mux_out', '/drive', '/encoder/speed', '/odom', '/autonomy/pose', '/battery/voltage',
-    '/battery/current', '/imu/fused', '/autonomy/status', '/tf', '/tf_static', '/pit/firmware',
-)  # fmt: skip
+SERIES_TOPICS = tuple(dict.fromkeys((
+    *bag_plots.TOPICS, *POSE_TOPICS, '/autonomy/status', '/tf', '/tf_static', '/pit/firmware',
+)))  # fmt: skip
 
 
 class PackageError(Exception):
@@ -151,35 +156,12 @@ def _reader(bag: Path, topics: Sequence[str] | None = None) -> Any:
     return reader
 
 
-def thin(points: list[list[float]], limit: int = SERIES_POINTS) -> list[list[float]]:
-    """Average a [t, v] series into at most `limit` points over equal time slices."""
-    if len(points) <= limit:
-        return [[round(t, 3), round(v, 4)] for t, v in points]
-    t0, t1 = points[0][0], points[-1][0]
-    width = (t1 - t0) / limit or 1.0
-    sums: dict[int, list[float]] = {}
-    for t, v in points:
-        k = min(limit - 1, int((t - t0) / width))
-        acc = sums.setdefault(k, [0.0, 0.0, 0])
-        acc[0] += t
-        acc[1] += v
-        acc[2] += 1
-    return [[round(a / n, 3), round(b / n, 4)] for a, b, n in (sums[k] for k in sorted(sums))]
-
-
-def _roll_pitch(q: Any) -> tuple[float, float]:
-    x, y, z, w = q.x, q.y, q.z, q.w
-    roll = math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y))
-    pitch = math.asin(max(-1.0, min(1.0, 2 * (w * y - z * x))))
-    return math.degrees(roll), math.degrees(pitch)
-
-
 class _Collector:
-    """Turns the messages of SERIES_TOPICS into series, a path and facts."""
+    """Turns the messages of SERIES_TOPICS into chart signals, a path and facts."""
 
-    def __init__(self, t0: int) -> None:
+    def __init__(self, t0: int, signals: bag_plots.Signals) -> None:
         self.t0 = t0
-        self.series: dict[str, list[list[float]]] = {}
+        self.signals = signals
         self.tracks: dict[str, list[list[float]]] = {t: [] for t in POSE_TOPICS}
         self.frames: set[str] = set()
         self.map = ''
@@ -187,22 +169,9 @@ class _Collector:
 
     def add(self, topic: str, msg: Any, t_ns: int) -> None:
         t = (t_ns - self.t0) / 1e9
-        put = lambda key, v: self.series.setdefault(key, []).append([t, float(v)])  # noqa: E731
-        if topic in ('/mux_out', '/drive') and hasattr(msg, 'drive'):
-            put(f'cmd{topic}', msg.drive.speed)
-        elif topic == '/encoder/speed':
-            put('speed', msg.data)
-        elif topic == '/battery/voltage':
-            put('volts', msg.data)
-        elif topic == '/battery/current':
-            put('amps', msg.data)
-        elif topic == '/imu/fused':
-            roll, pitch = _roll_pitch(msg.orientation)
-            a = msg.linear_acceleration
-            put('roll', roll)
-            put('pitch', pitch)
-            put('accel', math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z))
-        elif topic == '/autonomy/status':
+        if topic in bag_plots.TOPICS:
+            self.signals.add(topic, msg, t)
+        if topic == '/autonomy/status':
             for kv in msg.values:
                 if kv.key == 'map' and kv.value:
                     self.map = kv.value
@@ -217,8 +186,6 @@ class _Collector:
             p = msg.pose.pose.position
             yaw = 2 * math.atan2(msg.pose.pose.orientation.z, msg.pose.pose.orientation.w)
             self._step(self.tracks[topic], [t, p.x, p.y, yaw])
-            if topic == '/odom':
-                put('speed_odom', msg.twist.twist.linear.x)
 
     @staticmethod
     def _step(track: list[list[float]], point: list[float]) -> None:
@@ -235,7 +202,7 @@ def build_summary(bag: Path) -> dict[str, Any]:
     from rclpy.serialization import deserialize_message
     from rosidl_runtime_py.utilities import get_message
 
-    from racecar_neo_ros2_driver import mission_data
+    from racecar_neo_ros2_driver import frames, mission_data, nav, steering
 
     info = rl.read_metadata_yaml(bag)
     if not info:
@@ -256,7 +223,11 @@ def build_summary(bag: Path) -> dict[str, Any]:
     times = index_times(bag)
     if not times and duration_ns:
         times = _reader_times(bag)
-    collector = _Collector(t0)
+    car = frames.current() or {}
+    body = [car.get(f'footprint_{k}_mm', mm) / 1000.0 for k, mm in BODY_MM.items()]
+    target = nav.SpeedMap().speed_of
+    signals = bag_plots.Signals(frames.laser_mount(), body, steering.load(), target)
+    collector = _Collector(t0, signals)
     wanted = [t for t in SERIES_TOPICS if t in types]
     if wanted:
         reader = _reader(bag, wanted)
@@ -267,6 +238,9 @@ def build_summary(bag: Path) -> dict[str, Any]:
                 collector.add(topic, deserialize_message(data, classes[topic]), t_ns)
             except (AttributeError, TypeError, ValueError):
                 continue
+    series = signals.series()
+    save_series(bag, series)
+    counts = {t['name']: t['count'] for t in topics}
     track_topic = next((t for t in POSE_TOPICS if collector.tracks[t]), None)
     events = mission_data.read_events(bag)
     meta = rl.read_recording(bag)
@@ -284,7 +258,8 @@ def build_summary(bag: Path) -> dict[str, Any]:
         'timeline': timeline(times, t0, t0 + duration_ns),
         'track': {'frame': 'map' if track_topic == '/autonomy/pose' else 'odom',
                   'points': collector.tracks[track_topic] if track_topic else []},  # fmt: skip
-        'series': {k: thin(v) for k, v in collector.series.items()},
+        'plots': bag_plots.available(counts, series),
+        'series': thin_series(series),
         'map': meta.get('map') or collector.map or None,
         'frames': sorted(f for f in collector.frames if f),
         'firmware': collector.firmware,
@@ -295,6 +270,42 @@ def build_summary(bag: Path) -> dict[str, Any]:
         'surface': meta.get('surface', ''),
         'owner': meta.get('owner'),
     }
+
+
+def thin_series(
+    series: dict[str, Any], start: float | None = None, end: float | None = None
+) -> dict[str, list[list[float]]]:
+    """Return the chart lines, or their part in [start, end] seconds, thinned for the page."""
+    out = {}
+    for key, points in series.items():
+        if start is not None and end is not None:
+            points = points[(points[:, 0] >= start) & (points[:, 0] <= end)]
+        line = bag_plots.LINES.get(key)
+        out[key] = bag_plots.thin(points, SERIES_POINTS, line.keep if line else 'mean')
+    return out
+
+
+def save_series(bag: Path, series: dict[str, Any]) -> None:
+    import numpy as np
+
+    part = bag / f'.{SERIES_FILE}'
+    with open(part, 'wb') as f:
+        np.savez_compressed(f, **{k: v.astype(np.float32) for k, v in series.items()})
+    part.replace(bag / SERIES_FILE)
+
+
+def window_series(
+    bag: Path, plot: str, start: float, end: float
+) -> dict[str, list[list[float]]] | None:
+    """Return one chart's lines in [start, end] seconds from the full-rate signals, or None."""
+    import numpy as np
+
+    found = next((p for p in bag_plots.PLOTS if p.key == plot), None)
+    if found is None or not (bag / SERIES_FILE).is_file():
+        return None
+    with np.load(bag / SERIES_FILE) as data:
+        lines = {n.key: data[n.key].astype(float) for n in found.lines if n.key in data.files}
+    return thin_series(lines, start, end)
 
 
 def mission_waypoints(bag: Path) -> list[list[float]]:
@@ -354,12 +365,22 @@ def _reader_times(bag: Path) -> dict[str, list[int]]:
     return out
 
 
+def is_fresh(bag: Path, cached: dict[str, Any] | None) -> bool:
+    """Return True while the saved summary and signals still match the bag's files."""
+    newest = max((p.stat().st_mtime for p in rl.storage_files(bag)), default=0.0)
+    return bool(
+        cached
+        and cached.get('version') == SUMMARY_VERSION
+        and (bag / SERIES_FILE).is_file()
+        and (bag / SUMMARY_FILE).stat().st_mtime >= newest
+    )
+
+
 def summary(bag: Path, rebuild: bool = False) -> dict[str, Any]:
     """Return the bag's summary from summary.json, building and saving it when stale."""
     path = bag / SUMMARY_FILE
-    newest = max((p.stat().st_mtime for p in rl.storage_files(bag)), default=0.0)
     cached = None if rebuild else rl.read_json(path)
-    fresh = cached and cached.get('version') == SUMMARY_VERSION and path.stat().st_mtime >= newest
+    fresh = is_fresh(bag, cached)
     if fresh:
         meta = rl.read_recording(bag)
         cached.update(notes=meta.get('notes', ''), surface=meta.get('surface', ''))
@@ -463,9 +484,10 @@ def manifest(bag: Path, data: dict[str, Any], firmware_now: str = '') -> dict[st
 
 
 def bag_entries(bag: Path) -> list[tuple[Path, str]]:
-    """Return (file, name in the zip) for every file of the bag folder."""
+    """Return (file, name in the zip) for the bag folder's files, the chart signals left out."""
     return [(p, f'{bag.name}/{p.relative_to(bag).as_posix()}')
-            for p in sorted(bag.rglob('*')) if p.is_file()]  # fmt: skip
+            for p in sorted(bag.rglob('*'))
+            if p.is_file() and not p.name.endswith(SERIES_FILE)]  # fmt: skip
 
 
 def write_package(bag: Path, out: BinaryIO, firmware_now: str = '') -> None:

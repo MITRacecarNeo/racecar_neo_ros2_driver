@@ -975,8 +975,8 @@ of `racecar log`.
   Recordings, Missions (Planner missions) and Calibration. Open one for its Map (the path colored by speed, on the map it
   ran on, with a replay: play, scrub, 1x to 8x, the car's arrow and the
   mission's numbered waypoints), Timeline (zoom in and out, drag or scroll),
-  Plots (tiles you add, remove and pick from a list: speed, battery, tilt,
-  acceleration; a tap opens one large to zoom and scroll; Save and Save all
+  Plots (tiles you add, remove and pick from a list, which holds the charts
+  the recording's topics support; a tap opens one large to zoom and scroll; Save and Save all
   give PNG images to download or keep in the recording's `plots/` folder), Topics and Mission tabs. Long lists show ten rows a
   page. Trim and Split write new bags and leave the original. Download gives
   the data package (`<bag>.zip` with `manifest.json`). When storage runs low,

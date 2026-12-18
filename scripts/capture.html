@@ -93,7 +93,8 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
 .ptiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--rcn-space-3); }
 .ptile { background: var(--rcn-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); display: grid; grid-template-rows: auto 18px 200px; gap: var(--rcn-space-2); min-width: 0; }
 .phead { display: flex; gap: var(--rcn-space-2); align-items: center; }
-.phead select.rcn-input { flex: 1; min-width: 0; padding: 4px 8px; }
+.phead .ppick { flex: 1; min-width: 0; }
+.phead select.rcn-input { width: 100%; padding: 4px 8px; }
 .pchart { cursor: zoom-in; }
 .padd { border: 1px dashed var(--rcn-border); color: var(--rcn-text-muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--rcn-space-2); min-height: 260px; font: 600 15px var(--rcn-font-sans); }
 .padd:hover { color: var(--rcn-text); border-color: var(--rcn-accent); }
@@ -283,6 +284,7 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
       <button class="rcn-btn quiet small" id="bsave"></button>
       <button class="rcn-btn quiet small" id="bclose" aria-label="Close" data-tip="Close"></button>
     </div>
+    <div class="rcn-small rcn-muted" id="btopics"></div>
     <div class="rcn-legend" id="bleg"></div>
     <div class="rcn-chart" id="bchart"></div>
     <div class="zoombar" style="margin: var(--rcn-space-2) 0 0"><input type="range" id="bscroll" min="0" max="0" step="0.01" value="0" aria-label="Scroll"></div>
@@ -710,6 +712,8 @@ setInterval(poll, 1000);
 
   function closeBag() {
     loading(false);
+    closePlot();
+    closeSave();
     setPlaying(false);
     open = null; sum = null; mode = ''; cuts = [];
     $('details').hidden = true;
@@ -1093,47 +1097,44 @@ setInterval(poll, 1000);
   // -- plots, topics, mission --
   // -- plots: tiles the user picks, an enlarged view that zooms, PNG saving --
   const PLOT_KEY = 'rcn-capture-plots';
-  const PLOT_DEFAULT = ['speed', 'battery', 'tilt', 'accel'];
-  const PLOTS = {
-    speed: ['Speed', (P) => [
-      { name: 'Commanded', style: 'a', axis: 'l', unit: 'm/s', digits: 2, pts: P('cmd/mux_out').length ? P('cmd/mux_out') : P('cmd/drive') },
-      { name: 'Measured', style: 'b', axis: 'l', unit: 'm/s', digits: 2, pts: P('speed').length ? P('speed') : P('speed_odom') }]],
-    battery: ['Battery', (P) => [
-      { name: 'Voltage', style: 'a', axis: 'l', unit: 'V', digits: 2, pts: P('volts') },
-      { name: 'Current', style: 'b', axis: 'r', unit: 'A', digits: 1, pts: P('amps') }]],
-    tilt: ['Tilt', (P) => [
-      { name: 'Roll', style: 'a', axis: 'l', unit: '\u00b0', digits: 1, pts: P('roll') },
-      { name: 'Pitch', style: 'b', axis: 'l', unit: '\u00b0', digits: 1, pts: P('pitch') }]],
-    accel: ['Acceleration', (P) => [
-      { name: 'Acceleration', style: 'a', axis: 'l', unit: 'm/s\u00b2', digits: 2, pts: P('accel') }]],
-  };
-  let plotIds = [];
-  try { plotIds = JSON.parse(store.get(PLOT_KEY, 'null')) || PLOT_DEFAULT; } catch (err) { plotIds = PLOT_DEFAULT; }
-  plotIds = plotIds.filter((id) => PLOTS[id]);
+  const PLOT_DEFAULT = ['speed', 'battery', 'tilt', 'vibration'];
+  let plotIds = PLOT_DEFAULT;
+  try { plotIds = JSON.parse(store.get(PLOT_KEY, 'null')) || PLOT_DEFAULT; } catch (err) { /* keep the default */ }
   const savePlots = () => store.set(PLOT_KEY, JSON.stringify(plotIds));
-  const seriesOf = (id) => {
-    const P = (k) => (sum && sum.series[k]) || [];
-    return PLOTS[id][1](P);
+  // The recording lists the charts its topics support; only those are offered.
+  const plotOf = (id) => ((sum && sum.plots) || []).find((p) => p.id === id);
+  const linesOf = (id, data) => {
+    const p = plotOf(id);
+    return p ? p.lines.map((n) => ({ ...n, pts: (data || sum.series)[n.key] || [] })) : [];
   };
-  const hasData = (id) => seriesOf(id).some((s) => s.pts.length);
-  const options = (sel) => Object.entries(PLOTS).map(([id, [title]]) =>
-    `<option value="${id}"${id === sel ? ' selected' : ''}${hasData(id) ? '' : ' disabled'}>${title}</option>`).join('');
+  const options = (sel) => sum.plots.map((p) =>
+    `<option value="${esc(p.id)}"${p.id === sel ? ' selected' : ''}>${esc(p.title)}</option>`).join('');
+  const topicsTip = (id) => esc(plotOf(id).topics.join(', '));
+  // Full-rate lines for a zoomed range; null keeps the coarse ones.
+  async function fetchLines(id, range) {
+    if (range[1] - range[0] >= sum.duration_sec - 1e-6) return null;
+    try {
+      const r = await fetch(`api/series?name=${encodeURIComponent(open)}&plot=${encodeURIComponent(id)}&from=${range[0].toFixed(3)}&to=${range[1].toFixed(3)}`);
+      return r.ok ? (await r.json()).series : null;
+    } catch (err) { return null; }
+  }
 
   function drawPlots() {
-    setHtml('ptiles', plotIds.map((id, i) => `<div class="ptile">
-      <div class="phead"><select class="rcn-input" data-pick="${i}" aria-label="Plot">${options(id)}</select>
+    const shown = plotIds.map((id, i) => [id, i]).filter(([id]) => plotOf(id));
+    setHtml('ptiles', shown.map(([id, i]) => `<div class="ptile">
+      <div class="phead"><span class="ppick" data-tip="${topicsTip(id)}"><select class="rcn-input" data-pick="${i}" aria-label="Plot">${options(id)}</select></span>
         <button class="rcn-btn quiet small" data-save="${i}" aria-label="Save" data-tip="Save">${icon('save')}</button>
         <button class="rcn-btn quiet small" data-rm="${i}" aria-label="Remove" data-tip="Remove">${icon('cross')}</button></div>
       <div class="rcn-legend" id="pleg${i}"></div>
-      <div class="rcn-chart pchart" id="pchart${i}" data-open="${i}" data-tip="Open"></div></div>`).join('')
-      + `<button class="ptile padd" id="padd" aria-label="Add plot">${icon('plus')}<span>Add plot</span></button>`);
+      <div class="rcn-chart pchart" id="pchart${i}" data-open="${i}"></div></div>`).join('')
+      + (sum.plots.length ? `<button class="ptile padd" id="padd" aria-label="Add plot">${icon('plus')}<span>Add plot</span></button>` : '<p class="rcn-muted">No plots for these topics</p>'));
     const [a, b] = span() > 0 ? win : [0, sum.duration_sec];
-    plotIds.forEach((id, i) => {
-      const series = seriesOf(id);
+    for (const [id, i] of shown) {
+      const series = linesOf(id);
       $(`pleg${i}`).innerHTML = legendHtml(series);
       timeChart($(`pchart${i}`), a, b, series, elapsedTicks(0), { gapSec: 2 });
-    });
-    $('psaveall').disabled = !plotIds.length;
+    }
+    $('psaveall').disabled = !shown.length;
   }
   $('ptiles').addEventListener('change', (e) => {
     const i = e.target.dataset.pick;
@@ -1145,27 +1146,40 @@ setInterval(poll, 1000);
     if (rm) { plotIds.splice(+rm.dataset.rm, 1); savePlots(); drawPlots(); }
     else if (sv) askSave([plotIds[+sv.dataset.save]]);
     else if (e.target.closest('#padd')) {
-      const next = Object.keys(PLOTS).find((id) => !plotIds.includes(id) && hasData(id)) || Object.keys(PLOTS)[0];
-      plotIds.push(next); savePlots(); drawPlots();
+      const next = sum.plots.find((p) => !plotIds.includes(p.id)) || sum.plots[0];
+      plotIds.push(next.id); savePlots(); drawPlots();
     } else if (op) openPlot(plotIds[+op.dataset.open]);
   });
   $('psaveall').innerHTML = `${icon('save')}Save all`;
-  $('psaveall').onclick = () => askSave([...plotIds]);
+  $('psaveall').onclick = () => askSave([...new Set(plotIds)]);
 
   // The enlarged plot: its own window, zoomed with +, -, All, ctrl+wheel, dragged or scrolled.
-  let big = null, bwin = [0, 0], bdrag = null;
+  let big = null, bwin = [0, 0], bdrag = null, bdata = null, breq = 0, btimer = null;
   function openPlot(id) {
     big = id;
     bwin = span() > 0 ? [...win] : [0, sum.duration_sec];
+    bdata = null;
     setHtml('bpick', options(id));
+    $('bpick').value = id;
     $('psheet').classList.add('show');
     drawBig();
+    fetchBig();
+  }
+  // The coarse lines draw at once; the full-rate ones replace them when the view settles.
+  function fetchBig() {
+    clearTimeout(btimer);
+    const req = ++breq;
+    btimer = setTimeout(async () => {
+      const data = big ? await fetchLines(big, bwin) : null;
+      if (req === breq && big) { bdata = data; drawBig(); }
+    }, 150);
   }
   const closePlot = () => { big = null; $('psheet').classList.remove('show'); };
   function drawBig() {
     if (!big || !sum) return;
     const D = sum.duration_sec, len = bwin[1] - bwin[0], zoomed = len < D - 1e-6;
-    const series = seriesOf(big);
+    const series = linesOf(big, bdata);
+    $('btopics').textContent = plotOf(big).topics.join(', ');
     $('bleg').innerHTML = legendHtml(series);
     timeChart($('bchart'), bwin[0], bwin[1], series, elapsedTicks(0), { gapSec: 2 });
     $('bscroll').max = String(Math.max(0, D - len));
@@ -1178,7 +1192,9 @@ setInterval(poll, 1000);
     const D = sum.duration_sec, len = Math.max(Math.min(b - a, D), Math.min(D, 0.5));
     a = Math.max(0, Math.min(a, D - len));
     bwin = [a, a + len];
+    bdata = null;
     drawBig();
+    fetchBig();
   }
   const bzoom = (f, at) => {
     const c = at ?? (bwin[0] + bwin[1]) / 2;
@@ -1193,7 +1209,7 @@ setInterval(poll, 1000);
   $('ball').onclick = () => setBig(0, sum.duration_sec);
   $('bclose').onclick = closePlot;
   $('psheet').addEventListener('click', (e) => { if (e.target === $('psheet')) closePlot(); });
-  $('bpick').addEventListener('change', () => { big = $('bpick').value; drawBig(); });
+  $('bpick').addEventListener('change', () => { big = $('bpick').value; bdata = null; drawBig(); fetchBig(); });
   $('bscroll').addEventListener('input', () => { const a = parseFloat($('bscroll').value) || 0; setBig(a, a + bwin[1] - bwin[0]); });
   $('bsave').onclick = () => askSave([big], bwin);
   const bTime = (e) => {
@@ -1225,7 +1241,7 @@ setInterval(poll, 1000);
     host.className = 'rcn-chart';
     host.style.cssText = `position: fixed; left: -20000px; top: 0; width: ${W}px; height: ${H - TOP}px`;
     document.body.append(host);
-    const series = seriesOf(id);
+    const series = linesOf(id, await fetchLines(id, range));
     timeChart(host, range[0], range[1], series, elapsedTicks(0), { gapSec: 2 });
     const svg = host.querySelector('svg');
     let xml = '';
@@ -1246,7 +1262,7 @@ setInterval(poll, 1000);
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = token('--rcn-surface'); ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = token('--rcn-text'); ctx.font = RcnUi.font(22, 700);
-    ctx.fillText(`${PLOTS[id][0]} \u00b7 ${open}`, 20, 34);
+    ctx.fillText(`${plotOf(id).title} \u00b7 ${open}`, 20, 34);
     let x = 20;
     ctx.font = RcnUi.font(15, 600);
     for (const s of series) {
@@ -1270,8 +1286,8 @@ setInterval(poll, 1000);
 
   let pendingSave = null;
   function askSave(ids, range) {
-    pendingSave = { ids: ids.filter((id) => PLOTS[id]), range: range || (span() > 0 ? [...win] : [0, sum.duration_sec]) };
-    $('stitle').textContent = pendingSave.ids.length > 1 ? `Save ${pendingSave.ids.length} plots?` : `Save ${PLOTS[pendingSave.ids[0]][0]}?`;
+    pendingSave = { ids: ids.filter(plotOf), range: range || (span() > 0 ? [...win] : [0, sum.duration_sec]) };
+    $('stitle').textContent = pendingSave.ids.length > 1 ? `Save ${pendingSave.ids.length} plots?` : `Save ${plotOf(pendingSave.ids[0]).title}?`;
     $('savesheet').classList.add('show');
   }
   const closeSave = () => { pendingSave = null; $('savesheet').classList.remove('show'); };

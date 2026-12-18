@@ -63,10 +63,17 @@ class TestSummary:
         rl.update_recording(bag, notes='later')
         assert br.summary(bag)['notes'] == 'later'
 
-    def test_thin_averages_into_slices(self):
-        pts = [[t / 10, float(t)] for t in range(10_000)]
-        out = br.thin(pts, limit=100)
-        assert len(out) == 100 and out[0][1] == pytest.approx(49.5)
+    def test_lists_only_the_charts_its_topics_support(self, bag):
+        # Voltage and odometry alone: no current, commands, IMU, pose, plan or scan.
+        data = br.summary(bag)
+        assert data['plots'] == [] and 'volts' in data['series']
+
+    def test_zoomed_series_come_at_full_rate(self, bag, monkeypatch):
+        monkeypatch.setattr(br, 'SERIES_POINTS', 5)
+        assert len(br.summary(bag)['series']['speed_odom']) == 5
+        lines = br.window_series(bag, 'speed', 1.0, 1.35)
+        assert [p[0] for p in lines['speed_odom']] == [1.0, 1.1, 1.2, 1.3]
+        assert br.window_series(bag, 'nope', 0, 1) is None
 
 
 class TestPackage:
@@ -78,6 +85,7 @@ class TestPackage:
         assert names[0] == 'manifest.json'
         assert f'{bag.name}/metadata.yaml' in names
         assert any(n.endswith('.mcap') for n in names)
+        assert not any(n.endswith(br.SERIES_FILE) for n in names)
         m = json.loads(z.read('manifest.json'))
         assert m['schema'] == 'racecar-data-package' and m['schema_version'] == 1
         assert m['recording']['name'] == bag.name and m['recording']['start'].endswith('Z')

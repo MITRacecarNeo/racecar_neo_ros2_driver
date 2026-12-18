@@ -464,7 +464,10 @@ Finished recordings: `scripts/bag_review.py`. `summary` reads a bag once and
 caches `summary.json` in it (topics, a message timeline from the MCAP message
 indexes, the path from `/autonomy/pose` or `/odom`, speed, battery and motion
 series, the map from `/autonomy/status`, frame ids, firmware, mission events).
-`write_package` streams the data package: `manifest.json` (schema
+The charts are declared in `scripts/bag_plots.py` (`PLOTS`: topics and lines;
+`Signals`: the math); `summary.json` lists the ones the bag's topics support,
+with lines thinned to 800 points, and `series.npz` keeps them at full rate for
+`/api/series` (left out of the package). `write_package` streams the data package: `manifest.json` (schema
 `racecar-data-package` 1), the bag folder, and `map/` with the saved map;
 a zstd bag is refused. `cut` copies raw messages of time ranges into new bags
 (trim, split) with `rosbag2_py`.

@@ -459,3 +459,14 @@ class TestPlotSave:
         body = {'name': 'a', 'keep': True, 'images': [{'id': 'big', 'png': png}]}
         _res, data = request(server, 'POST', '/api/plots', body)
         assert data['ok'] is True
+
+
+def test_series_window_endpoint(server, bag_root, monkeypatch):
+    (bag_root / 'a').mkdir()
+    lines = {'speed': [[2.0, 1.0]]}
+    monkeypatch.setattr(ca.bag_review, 'window_series',
+                        lambda b, plot, lo, hi: lines if plot == 'speed' else None)  # fmt: skip
+    _res, data = request(server, 'GET', '/api/series?name=a&plot=speed&from=2&to=4')
+    assert data == {'series': lines}
+    res, _ = request(server, 'GET', '/api/series?name=a&plot=nope&from=2&to=4')
+    assert res.status == 404

@@ -311,13 +311,7 @@ class Summaries:
 
     def get(self, bag: Path) -> dict[str, Any]:
         cached = racecar_log.read_json(bag / bag_review.SUMMARY_FILE)
-        newest = max((p.stat().st_mtime for p in racecar_log.storage_files(bag)), default=0.0)
-        path = bag / bag_review.SUMMARY_FILE
-        if (
-            cached
-            and cached.get('version') == bag_review.SUMMARY_VERSION
-            and (path.stat().st_mtime >= newest)
-        ):
+        if bag_review.is_fresh(bag, cached):
             return {'ready': True, 'summary': self._build(bag)}
         with self._lock:
             if str(bag) in self._failed:
@@ -366,7 +360,7 @@ class Handler(webui.AppHandler):
             self.send_json(self.bags.view())
         elif url.path == '/api/maps':
             self.send_json({'maps': bag_review.saved_maps()})
-        elif url.path == '/api/timeline':
+        elif url.path in ('/api/timeline', '/api/series'):
             bag = find_bag(query.get('name', ''))
             try:
                 lo, hi = float(query.get('from', '0')), float(query.get('to', '0'))
@@ -374,6 +368,9 @@ class Handler(webui.AppHandler):
                 lo = hi = 0.0
             if bag is None or not 0 <= lo < hi:
                 self.send_json({'message': 'No such recording'}, 404)
+            elif url.path == '/api/series':
+                lines = bag_review.window_series(bag, query.get('plot', ''), lo, hi)
+                self.send_json({'series': lines}, 200 if lines is not None else 404)
             else:
                 self.send_json(bag_review.window_timeline(bag, lo, hi))
         elif url.path in ('/api/bag', '/api/download'):
