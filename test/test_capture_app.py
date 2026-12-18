@@ -470,3 +470,11 @@ def test_series_window_endpoint(server, bag_root, monkeypatch):
     assert data == {'series': lines}
     res, _ = request(server, 'GET', '/api/series?name=a&plot=nope&from=2&to=4')
     assert res.status == 404
+
+
+def test_a_hidden_panel_leaves_no_gap():
+    from pathlib import Path
+
+    html = (Path(ca.__file__).parent / 'capture.html').read_text()
+    assert '.rcn-section:not([hidden]) + .rcn-section {' in html
+    assert '\n.rcn-section + .rcn-section {' not in html

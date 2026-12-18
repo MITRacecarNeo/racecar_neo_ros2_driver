@@ -14,7 +14,8 @@
 <style>
 main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
-.rcn-section + .rcn-section { margin-top: var(--rcn-space-3); }
+/* Only under a panel that shows: a hidden one leaves no gap, so both columns start level. */
+.rcn-section:not([hidden]) + .rcn-section { margin-top: var(--rcn-space-3); }
 .rcn-section > :first-child { margin-top: 0; }
 .rcn-section > :last-child { margin-bottom: 0; }
 .rcn-section h3 { margin: var(--rcn-space-4) 0 var(--rcn-space-2); }
