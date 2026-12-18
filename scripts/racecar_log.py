@@ -162,13 +162,26 @@ def build_record_argv(
         argv += ['--max-bag-duration', str(int(split_sec))]
     if storage_config:
         argv += ['--storage-config-file', str(storage_config)]
-    for pattern in exclude or []:
-        argv += ['--exclude-regex', pattern]
     if topics:
+        # rosbag2 refuses an exclude pattern beside a topic list; without_excluded applies it.
         argv += ['--topics', *topics]
     else:
+        for pattern in exclude or []:
+            argv += ['--exclude-regex', pattern]
         argv.append('--all-topics')
     return argv
+
+
+def without_excluded(topics: Sequence[str], exclude: Sequence[str]) -> list[str]:
+    """Return the topics no pattern is found in; ValueError for a bad pattern or none left."""
+    try:
+        patterns = [re.compile(p) for p in exclude]
+    except re.error as exc:
+        raise ValueError(f'not a pattern: {exc.pattern!r}') from exc
+    kept = [t for t in topics if not any(p.search(t) for p in patterns)]
+    if topics and not kept:
+        raise ValueError('no topics left to record')
+    return kept
 
 
 def storage_config_text(compression: str) -> str | None:
@@ -642,6 +655,7 @@ def start_spec(args: argparse.Namespace) -> tuple[dict[str, Any] | None, str | N
         ):
             if text:
                 limits[key] = parse_amount(text, kind)
+        topics = without_excluded(topics, args.exclude or [])
     except ValueError as exc:
         return None, str(exc)
     return {
@@ -655,6 +669,15 @@ def start_spec(args: argparse.Namespace) -> tuple[dict[str, Any] | None, str | N
         'surface': args.surface or '',
         'owner': args.owner,
     }, None
+
+
+def recorder_error(stdout: str | Path) -> str:
+    """Return the recorder's last line of output, '' without one."""
+    try:
+        lines = Path(stdout).read_text(errors='replace').strip().splitlines()
+    except OSError:
+        return ''
+    return f'  {lines[-1]}\n' if lines else ''
 
 
 def cmd_start(args: argparse.Namespace) -> int:
@@ -752,19 +775,23 @@ def cmd_start(args: argparse.Namespace) -> int:
 
     deadline = time.time() + START_WAIT_SEC
     state = None
+    # The recorder makes the bag folder once it accepts its arguments; before that it may quit.
     while time.time() < deadline and proc.poll() is None:
         state = read_state()
-        if state is not None and state.get('pid') == proc.pid:
+        if state is not None and state.get('pid') == proc.pid and bag.is_dir():
             break
         time.sleep(0.05)
-    if state is None or state.get('pid') != proc.pid:
+    if state is None or state.get('pid') != proc.pid or not bag.is_dir():
         if proc.poll() is None:
             proc.send_signal(signal.SIGINT)
         held = lease_holder()
         from racecar_neo_ros2_driver import record_lease
 
-        print(record_lease.refused(held) if held else 'could not start the recorder',
-              file=sys.stderr)  # fmt: skip
+        if held is not None and not held.owner.endswith(':' + name):
+            print(record_lease.refused(held), file=sys.stderr)
+        else:
+            print('could not start the recorder', file=sys.stderr)
+            print(recorder_error(spec['stdout']), end='', file=sys.stderr)
         return 1
     what = f'{len(topics)} topics' if topics else 'all topics'
     print(f'recording {what} to {bag}')

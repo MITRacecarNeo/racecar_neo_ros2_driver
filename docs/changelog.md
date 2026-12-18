@@ -69,6 +69,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- `racecar log start` with both `--exclude` and topics or groups: the
+  recorder refused the pair and quit. The pattern now filters the topics.
+- `racecar log start` says so, with the recorder's reason, when the recorder
+  quits at once.
 - The Browser stopped starting after Ubuntu's automatic updates replaced
   Mozilla's Firefox with the snap package, which cannot run in the
   Browser's screen. `racecar setup browser` keeps Firefox out of automatic

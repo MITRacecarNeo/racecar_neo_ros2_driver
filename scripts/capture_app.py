@@ -53,6 +53,8 @@ TOPIC_MBPS = {
 MESSAGES = {
     'busy': 'Recording by {name}',
     'space': 'Not enough free space',
+    'topics': 'No topics left to record',
+    'pattern': 'Exclude pattern not valid',
     'start': 'Could not start',
     'stop': 'Could not stop',
     'preset': 'Could not save the preset',
@@ -221,6 +223,10 @@ def start_message(output: str) -> str:
         return MESSAGES['busy'].format(name=name)
     if 'not enough free space' in output:
         return MESSAGES['space']
+    if 'no topics left' in output:
+        return MESSAGES['topics']
+    if 'not a pattern' in output:
+        return MESSAGES['pattern']
     return MESSAGES['start']
 
 

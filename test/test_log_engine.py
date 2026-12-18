@@ -126,6 +126,30 @@ class TestOptions:
         spec, problem = rl.start_spec(start_args(groups=['gone']))
         assert spec is None and 'no such group: gone' in problem
 
+    def test_exclude_filters_a_topic_list(self):
+        args = start_args(topics=['/tf', '/tf_static', '/scan'], exclude=['/tf.*'])
+        spec, problem = rl.start_spec(args)
+        assert problem is None and spec['topics'] == ['/scan']
+        # rosbag2 exits at once on --exclude-regex beside --topics.
+        assert '--exclude-regex' not in rl.build_record_argv('/b', spec['topics'], spec['exclude'])
+        assert '--exclude-regex' in rl.build_record_argv('/b', [], ['/tf.*'])
+
+    @pytest.mark.parametrize('pattern, problem', [('/', 'no topics left to record'),
+                                                  ('(', "not a pattern: '('")])  # fmt: skip
+    def test_exclude_problems(self, pattern, problem):
+        assert rl.start_spec(start_args(topics=['/scan'], exclude=[pattern])) == (None, problem)
+
+    def test_a_recorder_that_quits_is_not_a_start(self, tmp_path, lease_dir, monkeypatch, capsys):
+        quits = [sys.executable, '-c', "print('bad argument'); raise SystemExit(2)"]
+        monkeypatch.setattr(rl, 'build_record_argv', lambda *a, **k: quits)
+        monkeypatch.setattr(rl, 'min_free_bytes', lambda: 0)
+        path = os.pathsep.join([str(ROOT), str(SCRIPTS), os.getenv('PYTHONPATH', '')])
+        monkeypatch.setenv('PYTHONPATH', path)
+        assert rl.main(['start', 'x', '--topics', '/scan', '--dir', str(tmp_path / 'b')]) == 1
+        err = capsys.readouterr().err
+        assert 'could not start the recorder' in err and 'bad argument' in err
+        assert rl.read_state() is None
+
     def test_lz4_needs_mcap(self):
         _spec, problem = rl.start_spec(start_args(storage='sqlite3', compression='lz4'))
         assert problem == 'lz4 compression needs mcap storage'
