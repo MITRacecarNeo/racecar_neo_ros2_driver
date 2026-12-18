@@ -225,6 +225,28 @@ def start_message(output: str) -> str:
 
 
 CUT_TIMEOUT_SEC = 900.0
+PLOTS_DIR = 'plots'
+PLOT_MAX_BYTES = 4 * 1024 * 1024
+PNG_MAGIC = b'\x89PNG\r\n\x1a\n'
+
+
+def plot_images(body: dict[str, Any]) -> list[tuple[str, bytes]]:
+    """Return (file name, PNG bytes) for each image the page sent; odd ones are left out."""
+    import base64
+    import re
+
+    out = []
+    for item in body.get('images') or []:
+        name = re.sub(r'[^A-Za-z0-9_-]+', '-', str(item.get('id') or '')).strip('-')[:60]
+        try:
+            data = base64.b64decode(str(item.get('png') or ''), validate=True)
+        except ValueError:
+            continue
+        if name and data.startswith(PNG_MAGIC) and len(data) <= PLOT_MAX_BYTES:
+            out.append((f'{name}.png', data))
+    return out
+
+
 BAGS_CACHE_SEC = 5.0
 
 
@@ -324,6 +346,7 @@ class Summaries:
 
 class Handler(webui.AppHandler):
     cache = 'no-store'
+    max_body = 16 * 1024 * 1024  # plot images for Save all
     topics = TopicList()
     bags = Bags()
     summaries = Summaries()
@@ -411,6 +434,8 @@ class Handler(webui.AppHandler):
                 code, _ = run_log('preset', 'delete', key, timeout=10.0)
                 ok = code == 0
             self.send_json({'ok': ok})
+        elif path == '/api/plots':
+            self._plots(body)
         elif path in ('/api/delete', '/api/bagnote', '/api/bagmap', '/api/trim', '/api/split'):
             self._bag_action(path, body)
         elif path == '/api/note':
@@ -463,6 +488,37 @@ class Handler(webui.AppHandler):
         if code and 'is recording' in out:
             message = 'Recording now'
         self.send_json({'ok': code == 0, 'message': message})
+
+    def _plots(self, body: dict[str, Any]) -> None:
+        """Save plot images in the bag's plots/ folder, or send them back as one .zip."""
+        import io
+        import zipfile
+
+        bag = find_bag(body.get('name', ''))
+        images = plot_images(body)
+        if bag is None or not images:
+            self.send_json({'ok': False, 'message': 'Could not save'})
+            return
+        if body.get('keep'):
+            folder = bag / PLOTS_DIR
+            try:
+                folder.mkdir(exist_ok=True)
+                for name, data in images:
+                    (folder / name).write_bytes(data)
+            except OSError:
+                self.send_json({'ok': False, 'message': 'Could not save'})
+                return
+            self.bags.view(fresh=True)
+            self.send_json({'ok': True, 'saved': [f'{PLOTS_DIR}/{n}' for n, _ in images]})
+            return
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_STORED) as zf:
+            for name, data in images:
+                zf.writestr(name, data)
+        disposition = f'attachment; filename="{bag.name}_plots.zip"'
+        self.send(
+            200, buf.getvalue(), 'application/zip', headers={'Content-Disposition': disposition}
+        )
 
     def _download(self, bag: Path) -> None:
         """Stream the data package; no length is known, so the connection closes after it."""

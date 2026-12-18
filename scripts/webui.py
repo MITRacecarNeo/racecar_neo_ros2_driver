@@ -248,6 +248,8 @@ class AppHandler(BaseHTTPRequestHandler):
     # Cache-Control for send() when the call gives none; None sends none.
     cache: str | None = None
     body: bytes = b''
+    # The largest request body this app takes; one that sends images raises it.
+    max_body: int = MAX_BODY
 
     def parse_request(self) -> bool:
         if not super().parse_request():
@@ -260,8 +262,8 @@ class AppHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             length = -1
-        if length < 0 or length > MAX_BODY:
-            self.send_error(413 if length > MAX_BODY else 400)
+        if length < 0 or length > self.max_body:
+            self.send_error(413 if length > self.max_body else 400)
             self.close_connection = True
             return False
         self.body = self.rfile.read(length) if length else b''

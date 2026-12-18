@@ -441,7 +441,10 @@ outlives the server. Recordings: `/api/bags` (list and free space, cached
 while the page asks again each second), `/api/map.png` (a saved map with its
 geometry in `X-Map-Info`), `/api/download` (the package streamed with the
 connection closed after it), and POST delete, bagnote, bagmap, trim and split,
-each running `racecar log`.
+each running `racecar log`. POST `/api/plots` takes PNGs the page draws from
+its charts: saved in the bag's `plots/` folder, or returned as one `.zip`
+(`Handler.max_body` raised to 16 MB; `webui.AppHandler.max_body` defaults to
+64 KB).
 
 Recording engine: `racecar log start` starts `scripts/log_supervisor.py` in
 its own session. The supervisor takes the

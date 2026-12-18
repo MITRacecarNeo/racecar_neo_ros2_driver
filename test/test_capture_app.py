@@ -404,9 +404,58 @@ def test_page_has_gallery_replay_and_zoom():
     from pathlib import Path
 
     html = (Path(ca.__file__).parent / 'capture.html').read_text()
-    for marker in ('id="gallery"', 'scroll-snap-type: x mandatory', 'id="pplay"', 'id="pscrub"',
+    for marker in ('id="ptiles"', 'id="padd"', 'id="psaveall"', 'id="psheet"', 'id="bchart"',
+                   'id="bscroll"', 'id="savesheet"', 'id="pplay"', 'id="pscrub"',
                    'id="tlin"', 'id="tlscroll"', 'id="listloading"', 'class="rcn-legend"',
                    'id="topager"', 'id="tlpager"'):  # fmt: skip
         assert marker in html, marker
     # A page class named "line" would hide the charts' own <path class="line">.
     assert '.line {' not in html and 'class="line' not in html
+
+
+PNG = b'\x89PNG\r\n\x1a\n' + b'x' * 20
+
+
+def test_plot_images_keeps_only_pngs():
+    import base64
+
+    good = base64.b64encode(PNG).decode()
+    images = ca.plot_images({'images': [
+        {'id': 'speed tracking', 'png': good}, {'id': '', 'png': good},
+        {'id': 'x', 'png': base64.b64encode(b'GIF89a').decode()}, {'id': 'y', 'png': '!!'},
+    ]})  # fmt: skip
+    assert images == [('speed-tracking.png', PNG)]
+
+
+class TestPlotSave:
+    def body(self, keep):
+        import base64
+
+        png = base64.b64encode(PNG).decode()
+        return {'name': 'a', 'keep': keep, 'images': [{'id': 'speed', 'png': png},
+                                                      {'id': 'battery', 'png': png}]}  # fmt: skip
+
+    def test_on_the_car(self, server, bag_root):
+        (bag_root / 'a').mkdir()
+        _res, data = request(server, 'POST', '/api/plots', self.body(True))
+        assert data == {'ok': True, 'saved': ['plots/speed.png', 'plots/battery.png']}
+        assert (bag_root / 'a' / 'plots' / 'speed.png').read_bytes() == PNG
+
+    def test_download_is_a_zip(self, server, bag_root):
+        import io
+        import zipfile
+
+        (bag_root / 'a').mkdir()
+        res, data = request(server, 'POST', '/api/plots', self.body(False))
+        assert res.getheader('Content-Type') == 'application/zip'
+        assert zipfile.ZipFile(io.BytesIO(data)).namelist() == ['speed.png', 'battery.png']
+        assert not (bag_root / 'a' / 'plots').exists()
+
+    def test_large_bodies_are_taken(self, server, bag_root):
+        import base64
+
+        (bag_root / 'a').mkdir()
+        png = base64.b64encode(PNG + b'y' * 300_000).decode()
+        body = {'name': 'a', 'keep': True, 'images': [{'id': 'big', 'png': png}]}
+        _res, data = request(server, 'POST', '/api/plots', body)
+        assert data['ok'] is True

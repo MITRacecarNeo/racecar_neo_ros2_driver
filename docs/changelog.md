@@ -25,7 +25,9 @@ All notable changes to this project will be documented in this file. The format 
 - Data Capture Recordings: the bag list in three lists (recordings,
   missions, calibration), ten to a page; a loading bar while the list, a
   recording or its map loads; a map replay with the mission's waypoints; a
-  timeline that zooms and scrolls; plots as a sideways gallery; details
+  timeline that zooms and scrolls; plot tiles picked from a list, opened
+  large to zoom and scroll, and saved as PNG (downloaded, or kept in the
+  recording's `plots/` folder); details
   with the path on its map, a message timeline, speed, battery and motion
   plots, topics and the mission; trim, split, download as a data package,
   delete, and a low-storage list of the largest bags.
