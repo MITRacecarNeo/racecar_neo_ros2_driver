@@ -274,7 +274,7 @@ def summary_lines(s: dict[str, Any]) -> list[str]:
         f"  mission   {s['result']}, {s['duration_sec']:.1f} s, {s['distance_m']:.2f} m",
     ]
     if s['legs']:
-        out += ['', f"  {'loop':>4} {'waypoint':>9} {'sec':>7} {'m':>7} {'resends':>8}  result"]
+        out += ['', f"  {'loop':>4} {'waypoint':>9} {'sec':>7} {'m':>7} {'retries':>8}  result"]
         out += [
             f"  {g['loop'] or '':>4} {g['waypoint'] or '':>9} {g['sec']:>7.1f} "
             f"{g['dist_m']:>7.2f} {g['resends']:>8}  {g['result']}"

@@ -169,7 +169,7 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
           <div class="pair"><div class="unit"><input class="rcn-input" id="stoptime" type="number" min="1" inputmode="decimal"><span>min</span></div>
             <div class="unit"><input class="rcn-input" id="stopsize" type="number" min="0.1" step="0.1" inputmode="decimal" aria-label="Stop after, gigabytes"><span>GB</span></div></div></div>
         <div><label class="fl" for="exclude">Exclude</label>
-          <input class="rcn-input" id="exclude" placeholder="Pattern" autocomplete="off" spellcheck="false"></div>
+          <input class="rcn-input" id="exclude" placeholder="Pattern, such as /camera" autocomplete="off" spellcheck="false"></div>
       </div>
     </details>
     <div class="go">
@@ -266,7 +266,7 @@ canvas.view { width: 100%; height: 380px; display: block; background: var(--rcn-
       </div>
       <div class="pane" id="p-mission" hidden>
         <div id="msummary"></div>
-        <table class="counts"><thead><tr><th class="n">Loop</th><th class="n">Waypoint</th><th class="n">s</th><th class="n">m</th><th class="n">Resends</th><th>Result</th></tr></thead><tbody id="mlegs"></tbody></table>
+        <table class="counts"><thead><tr><th class="n">Loop</th><th class="n">Waypoint</th><th class="n">s</th><th class="n">m</th><th class="n">Retries</th><th>Result</th></tr></thead><tbody id="mlegs"></tbody></table>
         <div class="pager" id="mipager" hidden></div>
         <div id="mrest"></div>
       </div>
@@ -358,7 +358,7 @@ function rate(mbps) {
 }
 
 function box(g) {
-  const del = g.user ? `<button class="del" data-del="${esc(g.id)}" aria-label="Delete ${esc(g.name)}" data-tip="Delete preset">${icon('cross')}</button>` : '';
+  const del = g.user ? `<button class="del" data-del="${esc(g.id)}" aria-label="Delete ${esc(g.name)}" data-tip="Delete preset">${icon('trash')}</button>` : '';
   return `<span><label data-tip="${esc(g.topics.join(', '))}"><input type="checkbox" data-group="${esc(g.id)}"`
     + `${groupsPicked.has(g.id) ? ' checked' : ''}>${esc(g.name)}</label>${del}</span>`;
 }
@@ -690,7 +690,7 @@ setInterval(poll, 1000);
   // -- details --
   $('back').innerHTML = icon('chevron-down');
   $('download').innerHTML = icon('save');
-  $('delete').innerHTML = icon('cross');
+  $('delete').innerHTML = icon('trash');
   setHtml('tabs', TABS.map(([id, label]) => `<button class="rcn-btn quiet small" data-tab="${id}" aria-pressed="${id === tab}">${label}</button>`).join(''));
   $('tabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tab]');

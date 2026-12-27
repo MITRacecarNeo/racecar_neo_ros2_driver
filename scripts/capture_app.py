@@ -218,7 +218,7 @@ def start_argv(body: dict[str, Any]) -> list[str]:
 def start_message(output: str) -> str:
     """Turn a refused `racecar log start` into the page's one line."""
     held = record_lease.holder()
-    if 'Recording by' in output or 'already recording' in output:
+    if 'Recording by' in output:
         name = held.name if held is not None else 'another app'
         return MESSAGES['busy'].format(name=name)
     if 'not enough free space' in output:
@@ -489,7 +489,7 @@ class Handler(webui.AppHandler):
                  '/api/split': 'Could not split'}  # fmt: skip
         message = '' if code == 0 else words.get(path, 'Could not save')
         if code and 'is recording' in out:
-            message = 'Recording now'
+            message = 'Stop the recording first'
         self.send_json({'ok': code == 0, 'message': message})
 
     def _plots(self, body: dict[str, Any]) -> None:

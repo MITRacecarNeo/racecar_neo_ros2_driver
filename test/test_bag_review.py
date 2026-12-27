@@ -68,6 +68,13 @@ class TestSummary:
         data = br.summary(bag)
         assert data['plots'] == [] and 'volts' in data['series']
 
+    def test_chart_names_are_not_frozen_in_a_saved_summary(self, bag):
+        br.summary(bag)
+        path = bag / br.SUMMARY_FILE
+        data = json.loads(path.read_text())
+        path.write_text(json.dumps({**data, 'plots': [{'id': 'old', 'title': 'Old name'}]}))
+        assert br.summary(bag)['plots'] == data['plots']
+
     def test_zoomed_series_come_at_full_rate(self, bag, monkeypatch):
         monkeypatch.setattr(br, 'SERIES_POINTS', 5)
         assert len(br.summary(bag)['series']['speed_odom']) == 5

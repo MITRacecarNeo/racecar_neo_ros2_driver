@@ -67,6 +67,9 @@ All notable changes to this project will be documented in this file. The format 
 - A recording's size and counts follow it on disk within about a second:
   the recorder's memory cache is about a second of data instead of 100 MiB.
 
+- `racecar log` wording: a refused start names who records, and the mission
+  summary counts retries.
+
 ### Fixed
 
 - `racecar log start` with both `--exclude` and topics or groups: the

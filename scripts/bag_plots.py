@@ -99,8 +99,8 @@ PLOTS = (
         Line('watt_hours', 'Energy', 'Wh', 'b', 'r', 3),
     )),
     Plot('confidence', 'Localization confidence', (POSE,), (
-        Line('pose_sd', 'Position SD', 'm', digits=3),
-        Line('yaw_sd', 'Heading SD', '\u00b0', 'b', 'r', 1),
+        Line('pose_sd', 'Position spread', 'm', digits=3),
+        Line('yaw_sd', 'Heading spread', '\u00b0', 'b', 'r', 1),
     )),
     Plot('tracking', 'Path tracking error', (('/plan',), ('/autonomy/pose',)), (
         Line('path_error', 'Distance to path', 'm', digits=3),

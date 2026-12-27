@@ -385,6 +385,8 @@ def summary(bag: Path, rebuild: bool = False) -> dict[str, Any]:
         meta = rl.read_recording(bag)
         cached.update(notes=meta.get('notes', ''), surface=meta.get('surface', ''))
         cached['map'] = meta.get('map') or cached.get('map')
+        counts = {t['name']: t['count'] for t in cached['topics']}
+        cached['plots'] = bag_plots.available(counts, cached['series'])
         return cached
     data = build_summary(bag)
     rl.write_json(path, data)

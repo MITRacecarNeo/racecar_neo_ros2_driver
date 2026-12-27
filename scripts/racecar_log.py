@@ -79,7 +79,7 @@ ENDINGS = {
     'storage': 'stopped at the storage limit',
     'time': 'stopped at the time limit',
     'size': 'stopped at the size limit',
-    'recorder': 'recorder exited',
+    'recorder': 'recording stopped unexpectedly',
 }
 
 # Image topics dominate the write rate; these are the ones worth warning about.
@@ -684,7 +684,7 @@ def cmd_start(args: argparse.Namespace) -> int:
     """Start the supervisor, which records, and wait until it runs."""
     running = active_state()
     if running is not None:
-        print(f"already recording: {running['bag']} (pid {running['pid']})", file=sys.stderr)
+        print(f"Recording by {owner_name(running.get('owner'))}.", file=sys.stderr)
         print('stop it first with: racecar log stop', file=sys.stderr)
         return 1
     held = lease_holder()
@@ -1276,7 +1276,6 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     meta = _read_metadata(bag)
     if meta is None:
         print(f'cannot read bag metadata for {bag}', file=sys.stderr)
-        print('is this a bag directory? is rosbag2_py available?', file=sys.stderr)
         return 1
 
     duration = meta.duration.nanoseconds / 1e9
