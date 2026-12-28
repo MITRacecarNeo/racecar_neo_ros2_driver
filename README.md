@@ -52,7 +52,7 @@ This package is the v2 successor to [`racecar-neo-ros2-backend`](https://github.
 | Subsystem | Component | Interface |
 |---|---|---|
 | Camera (color+depth+IMU) | Intel RealSense D435i | realsense2_camera over USB 3.x (`8086:0b3a`) |
-| 2D LIDAR | RPLIDAR A3-class | UART (`/dev/lidar`) |
+| 2D LIDAR | RPLIDAR A1M8 | UART (`/dev/lidar`) |
 | Gamepad | Switch Pro / EasySMX | USB HID (`/dev/input/event*` or `/dev/input/js*`) |
 | Motor / steering / IMU / power | NEO-PIT PCB (Teensy 4.1; LSM9DS1 + INA226 + hall encoder onboard) | UART (`/dev/neo-pit-pcb`) |
 | ML inference | Coral Edge TPU M.2 (Apex) | PCIe (`/dev/apex_0`) |

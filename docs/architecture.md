@@ -54,7 +54,7 @@ holds the data root; see [Data root](#data-root).
 |---|---|---|---|
 | Motor, steering, IMU, power, display bridge | NEO-PIT PCB (Teensy 4.1; LSM9DS1 + INA226 + hall encoder) | UART `/dev/neo-pit-pcb` | `pit_node` |
 | Camera (color, depth, IMU) | Intel RealSense D435i | USB 3.x (`8086:0b3a`) | `realsense2_camera_node` |
-| 2D LIDAR | RPLIDAR A3-class | UART `/dev/lidar` | `sllidar_node` |
+| 2D LIDAR | RPLIDAR A1M8 | UART `/dev/lidar` | `sllidar_node` |
 | Gamepad | Switch Pro / EasySMX | USB HID `/dev/input/*` | `joy_node` |
 | ML inference | Coral Edge TPU M.2 (Apex, PCIe) | `/dev/apex_0` | `edgetpu_node` |
 | Dot matrix display | MAX7219, 3 cascaded | driven by the Teensy, fed over UART | `dotmatrix_node` plus `pit_node` |
