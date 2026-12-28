@@ -137,6 +137,7 @@ PAGES = (
     'dashboards/camlabel_dashboard/camlabel.html',
     'terminal.html',
     'capture.html',
+    'review.html',
 )
 
 

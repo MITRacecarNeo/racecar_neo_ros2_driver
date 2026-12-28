@@ -25,7 +25,8 @@ def write_bag(path, seconds=6, hz=10):
     writer.open(rosbag2_py.StorageOptions(uri=str(path), storage_id='mcap'),
                 rosbag2_py.ConverterOptions('', ''))  # fmt: skip
     for name, kind in (('/battery/voltage', 'std_msgs/msg/Float32'),
-                       ('/odom', 'nav_msgs/msg/Odometry')):  # fmt: skip
+                       ('/odom', 'nav_msgs/msg/Odometry'),
+                       ('/odom/integrated', 'nav_msgs/msg/Odometry')):  # fmt: skip
         writer.create_topic(rosbag2_py.TopicMetadata(
             id=0, name=name, type=kind, serialization_format='cdr'))  # fmt: skip
     for k in range(seconds * hz):
@@ -36,6 +37,7 @@ def write_bag(path, seconds=6, hz=10):
         odom.pose.pose.orientation.w = 1.0
         odom.twist.twist.linear.x = 1.0
         writer.write('/odom', serialize_message(odom), t)
+        writer.write('/odom/integrated', serialize_message(odom), t)
     writer.close()
     return path
 
@@ -49,8 +51,9 @@ class TestSummary:
     def test_reads_the_bag(self, bag):
         data = br.summary(bag)
         assert data['version'] == br.SUMMARY_VERSION
-        assert data['messages'] == 120 and math.isclose(data['duration_sec'], 5.9)
-        assert [t['name'] for t in data['topics']] == ['/battery/voltage', '/odom']
+        assert data['messages'] == 180 and math.isclose(data['duration_sec'], 5.9)
+        assert [t['name'] for t in data['topics']] == [
+            '/battery/voltage', '/odom', '/odom/integrated']  # fmt: skip
         assert data['topics'][0]['count'] == 60 and data['chunk_compression'] == 'none'
         assert sum(data['timeline']['topics']['/odom']) == 60
         assert data['track']['frame'] == 'odom' and data['track']['points'][0][:3] == [0, 0, 0]
@@ -143,14 +146,21 @@ class TestCut:
         rl.update_recording(bag, notes='n')
         (out,) = br.cut(bag, [(1.0, 3.0)], [f'{bag.name}_trim'])
         data = br.summary(out)
-        assert data['messages'] == 40 and data['topics'][0]['count'] == 20
+        assert data['messages'] == 60 and data['topics'][0]['count'] == 20
         assert rl.read_recording(out)['source'] == bag.name
         assert rl.read_recording(out)['range_sec'] == [1.0, 3.0]
         assert rl.read_recording(out)['notes'] == 'n'
 
     def test_split_keeps_every_message(self, bag):
         outs = br.cut(bag, [(0, 2), (2, 7)], ['a', 'b'])
-        assert [br.summary(o)['messages'] for o in outs] == [40, 80]
+        assert [br.summary(o)['messages'] for o in outs] == [60, 120]
+
+    def test_only_some_topics(self, bag):
+        (out,) = br.cut(bag, [(1.0, 3.0)], ['v'], ['/battery/voltage'])
+        assert [(t['name'], t['count']) for t in br.summary(out)['topics']] == [
+            ('/battery/voltage', 20)]  # fmt: skip
+        with pytest.raises(br.PackageError):
+            br.cut(bag, [(1.0, 3.0)], ['w'], ['/nope'])
 
     def test_existing_names_are_refused(self, bag):
         (bag.parent / 'taken').mkdir()
@@ -163,6 +173,9 @@ class TestCut:
         assert rl.main(['trim', bag.name, '--from', '1', '--to', '2', '--dir', root]) == 0
         assert (bag.parent / f'{bag.name}_trim').is_dir()
         assert (bag.parent / f'{bag.name}_trim2').is_dir()
+        argv = ['trim', bag.name, '--from', '1', '--to', '2', '--as', 'corner one', '--dir', root]
+        assert rl.main([*argv, '--topics', '/odom']) == 0
+        assert br.message_counts(bag.parent / f'{bag.name}_corner-one') == {'/odom': 10}
         assert rl.main(['split', bag.name, '--at', '2,4', '--dir', root]) == 0
         assert len(list(bag.parent.glob(f'{bag.name}_part*'))) == 3
         assert rl.main(['trim', bag.name, '--from', '3', '--to', '1', '--dir', root]) == 1
@@ -175,6 +188,21 @@ class TestCut:
         assert rl.main(argv) == 0
         assert zipfile.is_zipfile(out / f'{bag.name}.zip')
         assert rl.main(argv) == 1
+
+
+def test_csv_cli(tmp_path, capsys):
+    import test_bag_sensors
+
+    bag = test_bag_sensors.write_bag(tmp_path / 'bags' / '20261215_100000_run')
+    out, root = tmp_path / 'tilt.csv', str(bag.parent)
+    assert rl.main(['csv', bag.name, '--dir', root]) == 0
+    assert 'tilt' in capsys.readouterr().out
+    argv = ['csv', bag.name, 'tilt', '--from', '1', '--to', '2', '--out', str(out), '--dir', root]
+    assert rl.main(argv) == 0
+    lines = out.read_text(encoding='utf-8-sig').splitlines()
+    assert lines[0].startswith('time (s),Roll') and len(lines) == 7
+    assert rl.main(argv) == 1  # never over a file
+    assert rl.main(['csv', bag.name, 'nope', '--dir', root]) == 1
 
 
 def test_parse_cuts():

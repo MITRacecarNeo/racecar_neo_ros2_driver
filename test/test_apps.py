@@ -118,6 +118,7 @@ class TestCli:
             'racecar-browser',
             'racecar-camlabel',
             'racecar-capture',
+            'racecar-review',
         ]
 
     def test_runs_without_the_package_on_the_path(self, tmp_path):

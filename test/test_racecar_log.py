@@ -220,7 +220,7 @@ class TestCli:
         actions = parser._subparsers._group_actions[0].choices.keys()
         assert set(actions) == {
             'start', 'stop', 'status', 'list', 'analyze', 'config',
-            'groups', 'preset', 'note', 'delete', 'space', 'export', 'trim', 'split',
+            'groups', 'preset', 'note', 'delete', 'space', 'export', 'trim', 'split', 'csv',
         }  # fmt: skip
 
     def test_start_defaults_to_all_topics(self):
@@ -265,3 +265,16 @@ class TestFindBag:
         rl = load_script('racecar_log')
         with pytest.raises(FileNotFoundError, match='no bags'):
             rl.find_bag(None, root=tmp_path / 'empty')
+
+
+def test_viewing_a_recording_does_not_move_it_up_the_list(tmp_path):
+    names = ['20261201_100000_a', '20261202_100000_b', '20261202_100000_b_trim', 'plain']
+    for k, name in enumerate(names):
+        (tmp_path / name).mkdir()
+        meta = tmp_path / name / 'metadata.yaml'
+        meta.write_text('')
+        os.utime(meta, (100 + k, 100 + k))
+    (tmp_path / names[0] / 'summary.json').write_text('{}')
+    want = [names[2], names[1], names[0], names[3]]
+    assert [b.name for b in rl.list_bags(tmp_path)] == want
+    assert rl.find_bag(root=tmp_path).name == names[2]

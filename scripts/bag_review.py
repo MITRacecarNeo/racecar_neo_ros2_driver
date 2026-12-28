@@ -1,5 +1,5 @@
 """
-Reading finished recordings for Data Capture and `racecar log`.
+Reading finished recordings for Data Review and `racecar log`.
 
 summary(bag)       what the details view shows, cached in the bag as summary.json:
                    topics with counts and rates, a message timeline per topic, the
@@ -33,7 +33,7 @@ import bag_plots  # noqa: E402  sibling scripts, after the path insert
 import racecar_log as rl  # noqa: E402
 
 SUMMARY_FILE = 'summary.json'
-SUMMARY_VERSION = 4
+SUMMARY_VERSION = 5
 # Every chart line at full rate, for a zoomed chart; rebuilt with the summary.
 SERIES_FILE = 'series.npz'
 MANIFEST_SCHEMA = 'racecar-data-package'
@@ -49,7 +49,7 @@ MAP_FILES = ('{name}.pgm', '{name}.yaml', 'meta.yaml')
 BODY_MM = {'front_x': 287.5, 'rear_x': -59.7, 'left_y': 104.5, 'right_y': -104.5}
 
 # Topics read for the series, the path, and the facts the manifest needs.
-POSE_TOPICS = ('/autonomy/pose', '/odom')
+POSE_TOPICS = ('/autonomy/pose', '/odom/integrated')
 SERIES_TOPICS = tuple(dict.fromkeys((
     *bag_plots.TOPICS, *POSE_TOPICS, '/autonomy/status', '/tf', '/tf_static', '/pit/firmware',
 )))  # fmt: skip
@@ -142,7 +142,8 @@ def timeline(times: dict[str, list[int]], t0: int, t1: int, bins: int = TIMELINE
 # -- reading messages --
 
 
-def _reader(bag: Path, topics: Sequence[str] | None = None) -> Any:
+def open_reader(bag: Path, topics: Sequence[str] | None = None) -> Any:
+    """Return a reader of the bag's messages, or of the named topics alone."""
     import rosbag2_py
 
     info = rl.read_metadata_yaml(bag)
@@ -197,12 +198,51 @@ class _Collector:
         track.append([round(v, 3) for v in point])
 
 
+def car_geometry() -> tuple[tuple[float, float, float], list[float]]:
+    """Return the lidar's x, y, yaw and the car's front, rear, left, right in base_link."""
+    from racecar_neo_ros2_driver import frames
+
+    car = frames.current() or {}
+    outline = [car.get(f'footprint_{k}_mm', mm) / 1000.0 for k, mm in BODY_MM.items()]
+    return frames.laser_mount(), outline
+
+
+def message_counts(bag: Path) -> dict[str, int]:
+    """Return the number of messages per topic from the bag's metadata."""
+    rows = rl.read_metadata_yaml(bag).get('topics_with_message_count') or []
+    return {r['topic_metadata']['name']: int(r.get('message_count') or 0) for r in rows}
+
+
+def displays(
+    counts: dict[str, int], series: dict[str, Any], mission: bool
+) -> list[dict[str, Any]]:
+    """Return every display of Data Review: ready with its topics, or with what it lacks."""
+    import bag_sensors
+
+    def row(tab: str, key: str, title: str, needs: Any) -> dict[str, Any]:
+        found = [next((t for t in choice if counts.get(t, 0) > 0), None) for choice in needs]
+        lacks = [choice[0] for choice, t in zip(needs, found, strict=True) if t is None]
+        return {'tab': tab, 'id': key, 'title': title, 'ready': not lacks,
+                'topics': [t for t in found if t], 'needs': lacks}  # fmt: skip
+
+    out = [row('map', 'map', 'Map', (POSE_TOPICS,))]
+    ready = {p['id'] for p in bag_plots.available(counts, series)}
+    for plot in bag_plots.PLOTS:
+        out.append(row('plots', plot.key, plot.title, plot.needs))
+        # Its topics are there but gave no values, such as a plan the car never followed.
+        out[-1]['ready'] = plot.key in ready
+    out += [row('sensors', s.key, s.title, s.needs) for s in bag_sensors.SENSORS]
+    out.append({'tab': 'mission', 'id': 'mission', 'title': 'Mission', 'ready': mission,
+                'topics': [], 'needs': [] if mission else ['a Planner mission']})  # fmt: skip
+    return out
+
+
 def build_summary(bag: Path) -> dict[str, Any]:
     """Read a finished bag and return its summary (see the module docstring)."""
     from rclpy.serialization import deserialize_message
     from rosidl_runtime_py.utilities import get_message
 
-    from racecar_neo_ros2_driver import frames, mission_data, nav, steering
+    from racecar_neo_ros2_driver import mission_data, nav, steering
 
     info = rl.read_metadata_yaml(bag)
     if not info:
@@ -223,14 +263,12 @@ def build_summary(bag: Path) -> dict[str, Any]:
     times = index_times(bag)
     if not times and duration_ns:
         times = _reader_times(bag)
-    car = frames.current() or {}
-    body = [car.get(f'footprint_{k}_mm', mm) / 1000.0 for k, mm in BODY_MM.items()]
-    target = nav.SpeedMap().speed_of
-    signals = bag_plots.Signals(frames.laser_mount(), body, steering.load(), target)
+    laser, outline = car_geometry()
+    signals = bag_plots.Signals(laser, outline, steering.load(), nav.SpeedMap().speed_of)
     collector = _Collector(t0, signals)
     wanted = [t for t in SERIES_TOPICS if t in types]
     if wanted:
-        reader = _reader(bag, wanted)
+        reader = open_reader(bag, wanted)
         classes = {t: get_message(types[t]) for t in wanted}
         while reader.has_next():
             topic, data, t_ns = reader.read_next()
@@ -239,7 +277,7 @@ def build_summary(bag: Path) -> dict[str, Any]:
             except (AttributeError, TypeError, ValueError):
                 continue
     series = signals.series()
-    save_series(bag, series)
+    save_series(bag, {**series, **signals.attitude()})
     counts = {t['name']: t['count'] for t in topics}
     track_topic = next((t for t in POSE_TOPICS if collector.tracks[t]), None)
     events = mission_data.read_events(bag)
@@ -259,6 +297,7 @@ def build_summary(bag: Path) -> dict[str, Any]:
         'track': {'frame': 'map' if track_topic == '/autonomy/pose' else 'odom',
                   'points': collector.tracks[track_topic] if track_topic else []},  # fmt: skip
         'plots': bag_plots.available(counts, series),
+        'displays': displays(counts, series, bool(events)),
         'series': thin_series(series),
         'map': meta.get('map') or collector.map or None,
         'frames': sorted(f for f in collector.frames if f),
@@ -308,6 +347,43 @@ def window_series(
     return thin_series(lines, start, end)
 
 
+def body(bag: Path) -> list[list[float]]:
+    """Return the car's attitude over the bag (bag_plots.BODY_COLUMNS), [] without an IMU."""
+    import numpy as np
+
+    if not (bag / SERIES_FILE).is_file():
+        return []
+    with np.load(bag / SERIES_FILE) as data:
+        rows = data['body'].astype(float) if 'body' in data.files else []
+        return [[round(float(v), 3) for v in row] for row in rows]
+
+
+def plot_csv(bag: Path, plot: str, start: float, end: float) -> str | None:
+    """Return a chart's full-rate lines in [start, end] seconds as CSV, None without the chart."""
+    import csv
+    import io
+
+    import numpy as np
+
+    found = next((p for p in bag_plots.PLOTS if p.key == plot), None)
+    if found is None or not (bag / SERIES_FILE).is_file():
+        return None
+    with np.load(bag / SERIES_FILE) as data:
+        lines = [n for n in found.lines if n.key in data.files]
+        points = [data[n.key].astype(float) for n in lines]
+    if not lines:
+        return None
+    rows: dict[float, list[str]] = {}
+    for k, pts in enumerate(points):
+        for t, v in pts[(pts[:, 0] >= start) & (pts[:, 0] <= end)]:
+            rows.setdefault(round(float(t), 3), [''] * len(lines))[k] = f'{v:.6g}'
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator='\n')
+    writer.writerow(['time (s)', *(f'{n.name} ({n.unit})' for n in lines)])
+    writer.writerows([f'{t:.3f}', *rows[t]] for t in sorted(rows))
+    return '\ufeff' + out.getvalue()  # the mark tells a spreadsheet the units are UTF-8
+
+
 def mission_waypoints(bag: Path) -> list[list[float]]:
     """Return the mission's waypoints as [x, y] in the map frame, [] without a mission file."""
     import yaml
@@ -331,7 +407,7 @@ def window_timeline(bag: Path, start: float, end: float, bins: int = TIMELINE_BI
     """Return message counts per topic in `bins` slices of [start, end] seconds from the start."""
     info = rl.read_metadata_yaml(bag)
     t0 = int((info.get('starting_time') or {}).get('nanoseconds_since_epoch') or 0)
-    times = _cached_times(bag)
+    times = message_times(bag)
     lo, hi = t0 + int(start * 1e9), t0 + int(end * 1e9)
     inside = {t: [x for x in ts if lo <= x < hi] for t, ts in times.items()}
     out = timeline(inside, lo, hi, bins)
@@ -343,7 +419,7 @@ def window_timeline(bag: Path, start: float, end: float, bins: int = TIMELINE_BI
 _TIMES: dict[str, tuple[float, dict[str, list[int]]]] = {}
 
 
-def _cached_times(bag: Path) -> dict[str, list[int]]:
+def message_times(bag: Path) -> dict[str, list[int]]:
     """Message times per topic, kept for the last few bags while their files stay the same."""
     stamp = max((p.stat().st_mtime for p in rl.storage_files(bag)), default=0.0)
     hit = _TIMES.get(str(bag))
@@ -358,7 +434,7 @@ def _cached_times(bag: Path) -> dict[str, list[int]]:
 
 def _reader_times(bag: Path) -> dict[str, list[int]]:
     out: dict[str, list[int]] = {}
-    reader = _reader(bag)
+    reader = open_reader(bag)
     while reader.has_next():
         topic, _data, t_ns = reader.read_next()
         out.setdefault(topic, []).append(t_ns)
@@ -387,6 +463,7 @@ def summary(bag: Path, rebuild: bool = False) -> dict[str, Any]:
         cached['map'] = meta.get('map') or cached.get('map')
         counts = {t['name']: t['count'] for t in cached['topics']}
         cached['plots'] = bag_plots.available(counts, cached['series'])
+        cached['displays'] = displays(counts, cached['series'], bool(cached.get('mission')))
         return cached
     data = build_summary(bag)
     rl.write_json(path, data)
@@ -520,12 +597,18 @@ def package_size(bag: Path) -> int:
 # -- trim and split --
 
 
-def cut(bag: Path, ranges: Sequence[tuple[float, float]], names: Sequence[str]) -> list[Path]:
+def cut(
+    bag: Path,
+    ranges: Sequence[tuple[float, float]],
+    names: Sequence[str],
+    only: Sequence[str] | None = None,
+) -> list[Path]:
     """
     Write new bags beside `bag`, one per (start, end) range in seconds from its first message.
 
-    Raw messages are copied, so nothing is converted. The event log and the
-    mission file follow; recording.json names the source and the range.
+    Raw messages are copied, so nothing is converted; `only` keeps those topics
+    alone. The event log and the mission file follow; recording.json names the
+    source and the range.
     """
     import rosbag2_py
 
@@ -540,8 +623,10 @@ def cut(bag: Path, ranges: Sequence[tuple[float, float]], names: Sequence[str]) 
     if any(p.exists() for p in outs):
         raise PackageError('A recording with that name exists')
     bounds = [(t0 + int(a * 1e9), t0 + int(b * 1e9)) for a, b in ranges]
-    reader = _reader(bag)
-    topics = reader.get_all_topics_and_types()
+    reader = open_reader(bag, only)
+    topics = [t for t in reader.get_all_topics_and_types() if only is None or t.name in only]
+    if not topics:
+        raise PackageError('None of these topics are in the recording')
     writers = []
     for out in outs:
         writer = rosbag2_py.SequentialWriter()

@@ -113,7 +113,18 @@ apps:
     unit: racecar-capture
     exclusive: false
     startable: true
-    desc: Record and review car data
+    desc: Record car data
+
+  - id: review
+    name: Data Review
+    icon: review
+    port: 8092
+    path: review
+    group: tools
+    unit: racecar-review
+    exclusive: false
+    startable: true
+    desc: Replay, plot and cut recordings
 
   - id: webteleop
     name: Web Teleop

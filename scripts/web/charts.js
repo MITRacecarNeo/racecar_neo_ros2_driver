@@ -6,6 +6,7 @@
      xTicks(t0, t1) -> [[t, label], ...], with xTicks.label(t) for the readout
      opts: {gapSec, fixed: {l: [lo, hi], r: [lo, hi]}, marks: [[t, label], ...],
             bands: [[t, flag], ...] (a strip along the bottom, crimson where flag)}
+   Sets box.timeX(t): the pixel of a time in the drawn window, null outside it.
    A right axis appears only when a series asks for it. Hover or tap shows a
    hairline and every series' value at the nearest sample. */
 (function () {
@@ -42,6 +43,7 @@
     // Only samples inside the window are drawn or scaled.
     series = series.map((s) => ({ ...s, pts: s.pts.filter((p) => p[0] >= t0 && p[0] <= t1) }));
     box.replaceChildren();
+    box.timeX = () => null;
     const w = box.clientWidth, h = box.clientHeight;
     if (!w) return;
     if (!series.some((s) => s.pts.length)) {
@@ -69,6 +71,7 @@
       scale[side] = { lo: Math.min(lo, ticks[0]), hi: Math.max(hi, ticks[ticks.length - 1]), ticks };
     }
     const x = (t) => pad.l + (t - t0) / (t1 - t0 || 1) * (w - pad.l - pad.r);
+    box.timeX = (t) => (t < t0 || t > t1 ? null : x(t));
     const y = (side, v) => pad.t + (scale[side].hi - v) / (scale[side].hi - scale[side].lo) * (h - pad.t - pad.b);
     const svg = el('svg', { class: 'plot', viewBox: `0 0 ${w} ${h}`, role: 'img',
       'aria-label': series.map((s) => s.name).join(', ') }, box);

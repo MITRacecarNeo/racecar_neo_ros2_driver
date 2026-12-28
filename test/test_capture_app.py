@@ -163,7 +163,7 @@ def server(monkeypatch, tmp_path):
         calls.append(args)
         return 0, ''
 
-    monkeypatch.setattr(ca, 'run_log', fake_log)
+    monkeypatch.setattr(ca.bag_api, 'run_log', fake_log)
     srv = ThreadingHTTPServer(('127.0.0.1', 0), ca.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     srv.calls = calls
@@ -274,202 +274,16 @@ class TestPresetHttp:
         assert data['ok'] is False and server.calls == []
 
 
-@pytest.fixture
-def bag_root(tmp_path, monkeypatch):
-    root = tmp_path / 'bags'
-    root.mkdir()
-    monkeypatch.setattr(ca, 'bag_root', lambda: root)
-    ca.Handler.bags = ca.Bags()
-    return root
-
-
-class TestRecordings:
-    def test_list_and_space(self, server, bag_root):
-        (bag_root / '20261215_100000_run').mkdir()
-        (bag_root / '20261109_121300_steer_c0').mkdir()
-        _res, data = request(server, 'GET', '/api/bags')
-        rows = {r['name']: r['calibration'] for r in data['bags']}
-        assert rows == {'20261215_100000_run': False, '20261109_121300_steer_c0': True}
-        assert {'free_bytes', 'low', 'largest'} <= set(data['space'])
-
-    def test_unknown_names_are_refused(self, server, bag_root):
-        for path in ('/api/bag?name=..', '/api/bag?name=nope', '/api/download?name=a/b'):
-            res, _ = request(server, 'GET', path)
-            assert res.status == 404, path
-        _res, data = request(server, 'POST', '/api/delete', {'name': '..'})
-        assert data['ok'] is False and server.calls == []
-
-    def test_actions_run_racecar_log(self, server, bag_root):
-        (bag_root / 'a').mkdir()
-        root = str(bag_root)
-        for path, body, argv in (
-            ('/api/delete', {}, ('delete', 'a', '--yes')),
-            ('/api/bagnote', {'notes': 'lap  two'}, ('note', 'a', 'lap two')),
-            ('/api/bagmap', {'map': 'room'}, ('note', 'a', '--map', 'room')),
-            ('/api/trim', {'from': 1, 'to': 2.5}, ('trim', 'a', '--from', '1.0', '--to', '2.5')),
-            ('/api/split', {'at': [3, 7]}, ('split', 'a', '--at', '3.0,7.0')),
-        ):
-            _res, data = request(server, 'POST', path, {'name': 'a', **body})
-            assert data['ok'] is True, path
-            assert server.calls[-1] == (*argv, '--dir', root)
-
-    def test_split_needs_points(self, server, bag_root):
-        (bag_root / 'a').mkdir()
-        _res, data = request(server, 'POST', '/api/split', {'name': 'a', 'at': []})
-        assert data == {'ok': False, 'message': 'Could not split'} and server.calls == []
-
-    def test_summary_is_built_in_the_background(self, bag_root):
-        bag = bag_root / 'a'
-        bag.mkdir()
-        built = []
-        jobs = ca.Summaries(build=lambda b: built.append(b) or {'name': b.name})
-        assert jobs.get(bag) == {'ready': False}
-        for _ in range(50):
-            if built:
-                break
-            threading.Event().wait(0.02)
-        assert built == [bag]
-
-    def test_a_failed_summary_says_so(self, bag_root):
-        bag = bag_root / 'a'
-        bag.mkdir()
-
-        def fail(_bag):
-            raise ValueError('bad bag')
-
-        jobs = ca.Summaries(build=fail)
-        jobs.get(bag)
-        for _ in range(50):
-            if jobs.get(bag).get('failed'):
-                break
-            threading.Event().wait(0.02)
-        assert jobs.get(bag) == {'ready': False, 'failed': True}
-
-
-def test_download_streams_the_package(server, bag_root, monkeypatch):
-    pytest.importorskip('rosbag2_py')
-    import io
-    import zipfile
-
-    import test_bag_review
-
-    monkeypatch.setattr(ca.bag_review, 'firmware_now', lambda timeout=2.0: '0.9.2')
-    bag = test_bag_review.write_bag(bag_root / '20261215_100000_run')
-    res, data = request(server, 'GET', f'/api/download?name={bag.name}')
-    assert res.status == 200 and res.getheader('Content-Type') == 'application/zip'
-    z = zipfile.ZipFile(io.BytesIO(data))
-    assert z.namelist()[0] == 'manifest.json'
-    assert json.loads(z.read('manifest.json'))['firmware_version'] == '0.9.2'
-
-
-def test_page_lists_pages_and_loading_bar():
+def test_capture_only_records(server):
     from pathlib import Path
 
     html = (Path(ca.__file__).parent / 'capture.html').read_text()
-    for marker in ('id="lrec"', 'id="lmis"', 'id="lcal"', 'id="pager"', 'const PAGE_SIZE = 10;',
-                   'id="maploading" role="progressbar"', 'loading(true);'):  # fmt: skip
-        assert marker in html, marker
-
-
-def test_rows_are_read_again_only_when_a_folder_changes(bag_root, monkeypatch):
-    import os
-
-    bag = bag_root / 'a'
-    bag.mkdir()
-    reads = []
-    real = rl.bag_row
-    monkeypatch.setattr(ca.racecar_log, 'bag_row', lambda b, c=None: reads.append(b) or real(b, c))
-    bags = ca.Bags()
-    bags.view(fresh=True)
-    bags.view(fresh=True)
-    assert len(reads) == 1
-    (bag / 'recording.json').write_text('{"notes": "x"}')
-    os.utime(bag, (1, 1e10))
-    assert bags.view(fresh=True)['bags'][0]['notes'] == 'x'
-    assert len(reads) == 2
-
-
-def test_timeline_window_endpoint(server, bag_root, monkeypatch):
-    (bag_root / 'a').mkdir()
-    monkeypatch.setattr(
-        ca.bag_review, 'window_timeline', lambda b, lo, hi: {'start': lo, 'end': hi}
-    )
-    _res, data = request(server, 'GET', '/api/timeline?name=a&from=2&to=4')
-    assert data == {'start': 2.0, 'end': 4.0}
-    res, _ = request(server, 'GET', '/api/timeline?name=a&from=4&to=2')
-    assert res.status == 404
-
-
-def test_page_has_gallery_replay_and_zoom():
-    from pathlib import Path
-
-    html = (Path(ca.__file__).parent / 'capture.html').read_text()
-    for marker in ('id="ptiles"', 'id="padd"', 'id="psaveall"', 'id="psheet"', 'id="bchart"',
-                   'id="bscroll"', 'id="savesheet"', 'id="pplay"', 'id="pscrub"',
-                   'id="tlin"', 'id="tlscroll"', 'id="listloading"', 'class="rcn-legend"',
-                   'id="topager"', 'id="tlpager"'):  # fmt: skip
-        assert marker in html, marker
-    # A page class named "line" would hide the charts' own <path class="line">.
-    assert '.line {' not in html and 'class="line' not in html
-
-
-PNG = b'\x89PNG\r\n\x1a\n' + b'x' * 20
-
-
-def test_plot_images_keeps_only_pngs():
-    import base64
-
-    good = base64.b64encode(PNG).decode()
-    images = ca.plot_images({'images': [
-        {'id': 'speed tracking', 'png': good}, {'id': '', 'png': good},
-        {'id': 'x', 'png': base64.b64encode(b'GIF89a').decode()}, {'id': 'y', 'png': '!!'},
-    ]})  # fmt: skip
-    assert images == [('speed-tracking.png', PNG)]
-
-
-class TestPlotSave:
-    def body(self, keep):
-        import base64
-
-        png = base64.b64encode(PNG).decode()
-        return {'name': 'a', 'keep': keep, 'images': [{'id': 'speed', 'png': png},
-                                                      {'id': 'battery', 'png': png}]}  # fmt: skip
-
-    def test_on_the_car(self, server, bag_root):
-        (bag_root / 'a').mkdir()
-        _res, data = request(server, 'POST', '/api/plots', self.body(True))
-        assert data == {'ok': True, 'saved': ['plots/speed.png', 'plots/battery.png']}
-        assert (bag_root / 'a' / 'plots' / 'speed.png').read_bytes() == PNG
-
-    def test_download_is_a_zip(self, server, bag_root):
-        import io
-        import zipfile
-
-        (bag_root / 'a').mkdir()
-        res, data = request(server, 'POST', '/api/plots', self.body(False))
-        assert res.getheader('Content-Type') == 'application/zip'
-        assert zipfile.ZipFile(io.BytesIO(data)).namelist() == ['speed.png', 'battery.png']
-        assert not (bag_root / 'a' / 'plots').exists()
-
-    def test_large_bodies_are_taken(self, server, bag_root):
-        import base64
-
-        (bag_root / 'a').mkdir()
-        png = base64.b64encode(PNG + b'y' * 300_000).decode()
-        body = {'name': 'a', 'keep': True, 'images': [{'id': 'big', 'png': png}]}
-        _res, data = request(server, 'POST', '/api/plots', body)
-        assert data['ok'] is True
-
-
-def test_series_window_endpoint(server, bag_root, monkeypatch):
-    (bag_root / 'a').mkdir()
-    lines = {'speed': [[2.0, 1.0]]}
-    monkeypatch.setattr(ca.bag_review, 'window_series',
-                        lambda b, plot, lo, hi: lines if plot == 'speed' else None)  # fmt: skip
-    _res, data = request(server, 'GET', '/api/series?name=a&plot=speed&from=2&to=4')
-    assert data == {'series': lines}
-    res, _ = request(server, 'GET', '/api/series?name=a&plot=nope&from=2&to=4')
-    assert res.status == 404
+    assert 'RcnBags.mount' not in html and 'id="setup"' in html and 'id="live"' in html
+    for path in ('/api/bags', '/api/bag?name=a', '/api/download?name=a'):
+        res, _ = request(server, 'GET', path)
+        assert res.status == 404, path
+    res, _ = request(server, 'POST', '/api/delete', {'name': 'a'})
+    assert res.status == 404 and server.calls == []
 
 
 def test_a_hidden_panel_leaves_no_gap():

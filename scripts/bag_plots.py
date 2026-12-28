@@ -1,5 +1,5 @@
 """
-The charts Data Capture draws from a recording: what each reads, and the math.
+The charts Data Review draws from a recording: what each reads, and the math.
 
 PLOTS declares every chart: its title, the topics it needs, and its lines.
 `needs` is a list of choices; a chart is offered only when the bag has
@@ -40,6 +40,12 @@ BODY_MARGIN_M = 0.03
 VIBRATION_WINDOW_SEC = 0.5
 PLAN_STALE_SEC = 3.0  # Nav2 plans about once a second while driving
 FRONT_HALF_DEG = 30.0
+
+# The IMU body: seconds, degrees, the car's own acceleration (gravity taken out) and turn rate.
+BODY_COLUMNS = ('t', 'roll', 'pitch', 'yaw', 'ax', 'ay', 'az', 'turn')
+BODY_HZ = 20.0
+BODY_ROWS = 6000
+GRAVITY = 9.81
 
 
 @dataclass(frozen=True)
@@ -338,6 +344,30 @@ class Signals:
             put('near', scan[:, 0], scan[:, 1])
             put('near_front', scan[:, 0], scan[:, 2])
         return out
+
+    def attitude(self) -> dict[str, np.ndarray]:
+        """Return {'body': rows of BODY_COLUMNS} from the fused IMU, {} without one."""
+        imu, pose = self._first(('/imu/fused',)), self._first(POSE)
+        if imu is None:
+            return {}
+        t = imu[:, 0]
+        roll, pitch = tilt(imu)
+        if pose is not None:
+            yaw = np.interp(t, pose[:, 0], np.unwrap(pose[:, 6]))
+        else:  # no compass: the heading counts from the start
+            yaw = np.cumsum(imu[:, 6] * np.minimum(np.diff(t, prepend=t[0]), 0.5))
+        r, p = np.radians(roll), np.radians(pitch)
+        pull = GRAVITY * np.column_stack(
+            [-np.sin(p), np.sin(r) * np.cos(p), np.cos(r) * np.cos(p)]
+        )
+        rows = np.column_stack(
+            [t, roll, pitch, np.degrees(yaw), imu[:, 1:4] - pull, np.degrees(imu[:, 6])]
+        )
+        width = max(1.0 / BODY_HZ, (t[-1] - t[0]) / BODY_ROWS)
+        slot = ((t - t[0]) // width).astype(int)
+        starts = np.flatnonzero(np.r_[True, slot[1:] != slot[:-1]])
+        size = np.diff(np.r_[starts, len(t)])
+        return {'body': np.add.reduceat(rows, starts, axis=0) / size[:, None]}
 
     @staticmethod
     def _vibration(accel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -25,6 +25,7 @@ This package is the v2 successor to [`racecar-neo-ros2-backend`](https://github.
 - [Car data](#car-data)
 - [Bag recording](#bag-recording)
   - [Data Capture](#data-capture)
+  - [Data Review](#data-review)
 - [Car Profile app](#car-profile-app)
 - [Files app](#files-app)
 - [Connections page](#connections-page)
@@ -924,7 +925,9 @@ racecar log note <bag> 'second lap'        # notes; --surface sets the surface
 racecar log space                          # free space and the largest bags
 racecar log delete <bag>                   # one bag, after a prompt
 racecar log trim <bag> --from 10 --to 70   # new bag <bag>_trim with seconds 10 to 70
+racecar log trim <bag> --from 10 --to 70 --topics /scan --as corner  # <bag>_corner, one topic
 racecar log split <bag> --at 30,90         # new bags <bag>_part1, _part2, _part3
+racecar log csv <bag> speed --from 10      # a plot's values as CSV; no plot lists them
 racecar log export <bag> --to /media/usb   # data package <bag>.zip with manifest.json
 racecar log analyze                        # newest bag: duration, per-topic rates, mission
 racecar log config --storage=mcap        # saved defaults; --dir sets a fixed bag folder
@@ -971,18 +974,37 @@ of `racecar log`.
   free space, time left before the storage limit, files, and the messages and
   rate of each topic. Stop ends it.
 - Every page shows a red Recording banner while a bag records.
-- Recordings lists every bag, newest first, ten to a page, in three lists:
-  Recordings, Missions (Planner missions) and Calibration. Open one for its Map (the path colored by speed, on the map it
-  ran on, with a replay: play, scrub, 1x to 8x, the car's arrow and the
-  mission's numbered waypoints), Timeline (zoom in and out, drag or scroll),
-  Plots (tiles you add, remove and pick from a list, which holds the charts
-  the recording's topics support; a tap opens one large to zoom and scroll; Save and Save all
-  give PNG images to download or keep in the recording's `plots/` folder), Topics and Mission tabs. Long lists show ten rows a
-  page. Trim and Split write new bags and leave the original. Download gives
-  the data package (`<bag>.zip` with `manifest.json`). When storage runs low,
-  the list names the largest bags, each with Delete. Nothing is deleted on
-  its own.
 - Closing the app or Clear apps does not stop a recording.
+
+### Data Review
+
+The Data Review tile in Tools opens `http://<robot>/review/`. It lists every
+bag, newest first, ten to a page, in three lists: Recordings, Missions
+(Planner missions) and Calibration, each with its time, length and size. Open
+a recording for its tabs:
+
+- Map: the path colored by speed, on the map it ran on, with the car's arrow
+  and the mission's numbered waypoints.
+- Timeline: when each topic's messages came. Zoom, drag or scroll it; a tap
+  moves playback there.
+- Plots: tiles you add, remove and pick from a list. Save and Save all give
+  PNG images to download or keep in the recording's `plots/` folder.
+- Sensors: color camera, depth camera, lidar from above, and a 3D body that
+  tilts and turns with the IMU (drag it to look around).
+- Mission: legs, pauses and result of a Planner mission.
+
+One playback bar (play, scrub, 1x to 8x) moves every tab to the same moment.
+
+- Topics lists the recording's topics, types, message counts and rates.
+- Displays lists every map, plot and sensor view. Those the recording cannot
+  show are gray, with the topics they need.
+- The expand button fills the window with a tab, plot or sensor; Esc or the
+  cross closes it. There, set the two handles and Save range: a new
+  recording with all topics or only the view's, or a plot's values as CSV.
+- Trim and Split write new recordings and leave the original. Download gives
+  the data package (`<bag>.zip` with `manifest.json`).
+- Delete removes one recording after a prompt. Nothing is deleted on its own;
+  when storage runs low, the list names the largest recordings.
 
 ## Connections page
 

@@ -276,3 +276,23 @@ canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-rad
   opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; z-index: 20;
 }
 [data-tip]:hover::after, [data-tip]:focus-visible::after, [data-tip].tip-open::after { opacity: 1; visibility: visible; }
+
+/* Recordings list of Data Review (web/bags.js). */
+.rcn-bags .bar { display: flex; align-items: center; gap: var(--rcn-space-2); flex-wrap: wrap; }
+.rcn-bags .bar .rcn-input { flex: 1; min-width: 160px; box-sizing: border-box; }
+.rcn-bags .list { margin-top: var(--rcn-space-3); }
+.rcn-bags .row { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--rcn-space-3); width: 100%; padding: var(--rcn-space-2); border: 0; border-bottom: 1px solid var(--rcn-border); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--rcn-radius-md); }
+.rcn-bags .row:disabled { cursor: default; }
+@media (hover: hover) { .rcn-bags .row:hover:not(:disabled) { background: var(--rcn-bg); } }
+.rcn-bags .nm { font-weight: 600; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+.rcn-bags .nm .rcn-icon { width: 16px; height: 16px; color: var(--rcn-text-muted); flex: none; }
+.rcn-bags .meta { color: var(--rcn-text-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.rcn-bags .sz { text-align: right; font-variant-numeric: tabular-nums; }
+.rcn-bags .storage { background: var(--rcn-bg); border: 1px solid var(--rcn-gold); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); margin-bottom: var(--rcn-space-3); }
+.rcn-bags .big { display: flex; gap: var(--rcn-space-2); align-items: center; font-size: 14px; }
+.rcn-pager { display: flex; align-items: center; justify-content: center; gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); font-variant-numeric: tabular-nums; }
+.rcn-pager[hidden] { display: none; }
+.rcn-pager .prev .rcn-icon { transform: rotate(90deg); }
+.rcn-pager .next .rcn-icon { transform: rotate(-90deg); }
+.rcn-loadbar { height: 8px; border-radius: var(--rcn-radius-pill); background: var(--rcn-bg); overflow: hidden; margin-top: var(--rcn-space-2); }
+.rcn-loadbar > div { height: 100%; width: 0; background: var(--rcn-accent); transition: width 0.4s ease-out; }

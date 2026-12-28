@@ -22,27 +22,32 @@ All notable changes to this project will be documented in this file. The format 
 - Data Capture (Tools, port 8091): start and stop recordings, pick topic
   groups or single topics, and watch time, size, free space, files, and each
   topic's messages and rate. A recording outlives the app.
-- Data Capture Recordings: the bag list in three lists (recordings,
-  missions, calibration), ten to a page; a loading bar while the list, a
-  recording or its map loads; a map replay with the mission's waypoints; a
-  timeline that zooms and scrolls; plot tiles picked from a list, opened
-  large to zoom and scroll, and saved as PNG (downloaded, or kept in the
-  recording's `plots/` folder); details
-  with the path on its map, a message timeline, speed, battery and motion
-  plots, topics and the mission; trim, split, download as a data package,
-  delete, and a low-storage list of the largest bags.
-- Data Capture charts: speed tracking, speed error, steering response, yaw
+- Data Review (Tools, port 8092): the recordings in three lists (recordings,
+  missions, calibration), ten to a page; and for one, its path on its map with the mission's
+  waypoints, a message timeline, plot tiles saved as PNG (downloaded, or kept
+  in the recording's `plots/` folder), the mission, trim, split, download as
+  a data package, delete, and a low-storage list of the largest bags. One
+  playback bar moves every view to the same moment.
+- Data Review sensors: color and depth camera frames, the lidar from above,
+  and a 3D body driven by the IMU (`scripts/bag_sensors.py`).
+- Data Review topics and displays lists: the recording's topics, and every
+  view it can show or the topics that view lacks.
+- Data Review expanded view: a tab, plot or sensor fills the window, and a
+  time range is saved as a new recording (all topics or the view's) or as CSV.
+- Data Review plots: speed tracking, speed error, steering response, yaw
   rate, wheel slip, vibration, tilt, battery, power and energy, localization
   confidence, path tracking error and obstacle clearance
   (`scripts/bag_plots.py`). A recording offers only the charts its topics
   support. A zoomed chart loads the full-rate signals.
+- `racecar log trim --topics --as` keeps some topics and names the new bag;
+  `racecar log csv` writes a plot's values.
 - `racecar log note --map` sets the saved map a recording ran on, for its
   data package.
 - `racecar log status` lists each topic's messages and rate while recording.
 - `racecar log trim` and `split` write new bags holding time ranges of one,
   with its event log and notes; `export` writes a data package (`.zip` with
   `manifest.json`, the bag folder, and the saved map it ran on);
-  `analyze --summary` writes the `summary.json` that Data Capture shows
+  `analyze --summary` writes the `summary.json` that Data Review shows
   (`scripts/bag_review.py`).
 - Recording groups have a kind (preset, sensor, actuator), shown as the
   Presets, Sensors and Actuators sections of Data Capture; new groups Depth
@@ -56,8 +61,8 @@ All notable changes to this project will be documented in this file. The format 
   says so.
 - The Planner's Recording badge is replaced by the shared banner; "Not
   recording" stays.
-- 8080 app rows: Tools holds Terminal, Browser, Camera Label and Data
-  Capture; Web Teleop, Line Follow and Wall Follow move to a new Dashboards
+- 8080 app rows: Tools holds Terminal, Browser, Camera Label, Data
+  Capture and Data Review; Web Teleop, Line Follow and Wall Follow move to a new Dashboards
   row.
 - `ui/route.js` is versioned by a hash of the app addresses, so a browser
   fetches it again when an app is added; the 8080 launch page could not
@@ -66,7 +71,8 @@ All notable changes to this project will be documented in this file. The format 
   a row until its folder changes: 0.6 s for 168 bags, then about 10 ms.
 - A recording's size and counts follow it on disk within about a second:
   the recorder's memory cache is about a second of data instead of 100 MiB.
-
+- Bags are listed by the time they were recorded, not by their folder's last
+  change, and `racecar log analyze` picks the newest the same way.
 - `racecar log` wording: a refused start names who records, and the mission
   summary counts retries.
 

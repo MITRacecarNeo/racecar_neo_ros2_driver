@@ -1382,6 +1382,14 @@ Commands:
                           note NAME [TEXT]    set notes; --surface TEXT
                           delete NAME         delete one bag; --yes skips the prompt
                           space [--json]      free space and the largest bags
+                          trim NAME           new bag of a time range
+                                                --from SEC --to SEC
+                                                --topics A B    these topics only
+                                                --as NAME       name for the new bag
+                          split NAME --at S,S new bags cut at these seconds
+                          csv NAME [PLOT]     a plot's values as CSV; no PLOT lists them
+                                                --from SEC --to SEC, --out FILE
+                          export NAME --to D  data package (.zip) in folder D
                           analyze [bag]       duration, size, per-topic counts and
                                               rates; defaults to the newest bag
                           config              show or set persisted defaults
@@ -1516,7 +1524,7 @@ _racecar_complete() {
             ;;
         log)
             if [[ $COMP_CWORD -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "start stop status list groups preset note delete space analyze config help" -- "$cur") )
+                COMPREPLY=( $(compgen -W "start stop status list groups preset note delete space trim split csv export analyze config help" -- "$cur") )
             else
                 case "${COMP_WORDS[2]}" in
                     start)
@@ -1527,6 +1535,18 @@ _racecar_complete() {
                         ;;
                     note)
                         COMPREPLY=( $(compgen -W "--surface --dir --help" -- "$cur") )
+                        ;;
+                    trim)
+                        COMPREPLY=( $(compgen -W "--from --to --topics --as --dir --help" -- "$cur") )
+                        ;;
+                    split)
+                        COMPREPLY=( $(compgen -W "--at --dir --help" -- "$cur") )
+                        ;;
+                    csv)
+                        COMPREPLY=( $(compgen -W "--from --to --out --dir --help" -- "$cur") )
+                        ;;
+                    export)
+                        COMPREPLY=( $(compgen -W "--to --dir --help" -- "$cur") )
                         ;;
                     delete)
                         COMPREPLY=( $(compgen -W "--yes --dir --help" -- "$cur") )

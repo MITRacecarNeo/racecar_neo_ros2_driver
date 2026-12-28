@@ -333,12 +333,13 @@ class FakeRun:
 class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
-        assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8081, 8082, 8083, 8084, 8090]
+        assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8092, 8081, 8082, 8083,
+                         8084, 8090]  # fmt: skip
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
                   for g in ('core', 'tools', 'dashboards', 'autonomy')}  # fmt: skip
         assert groups == {
             'core': ['profile', 'jupyter', 'files'],
-            'tools': ['terminal', 'browser', 'camlabel', 'capture'],
+            'tools': ['terminal', 'browser', 'camlabel', 'capture', 'review'],
             'dashboards': ['webteleop', 'linefollow', 'wallfollow'],
             'autonomy': ['mapview', 'planner'],
         }
@@ -351,6 +352,7 @@ class TestHome:
             'browser',
             'camlabel',
             'capture',
+            'review',
             'webteleop',
             'linefollow',
             'wallfollow',

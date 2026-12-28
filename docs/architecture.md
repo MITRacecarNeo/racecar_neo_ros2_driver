@@ -436,15 +436,7 @@ space; a calibration run shows as the record lease holder alone.
 (`mission_data.save_preset`, `delete_preset`); each group's `kind` places it
 under Presets, Sensors or Actuators. The unit has
 `KillMode=process`: the recording runs in the supervisor's session and
-outlives the server. Recordings: `/api/bags` (list and free space, cached
-5 s), `/api/bag` (the summary, built by one low-priority background thread
-while the page asks again each second), `/api/map.png` (a saved map with its
-geometry in `X-Map-Info`), `/api/download` (the package streamed with the
-connection closed after it), and POST delete, bagnote, bagmap, trim and split,
-each running `racecar log`. POST `/api/plots` takes PNGs the page draws from
-its charts: saved in the bag's `plots/` folder, or returned as one `.zip`
-(`Handler.max_body` raised to 16 MB; `webui.AppHandler.max_body` defaults to
-64 KB).
+outlives the server.
 
 Recording engine: `racecar log start` starts `scripts/log_supervisor.py` in
 its own session. The supervisor takes the
@@ -462,7 +454,7 @@ same lease around their own recorder (`calibrate_dynamics.Driver.drive`). The
 
 Finished recordings: `scripts/bag_review.py`. `summary` reads a bag once and
 caches `summary.json` in it (topics, a message timeline from the MCAP message
-indexes, the path from `/autonomy/pose` or `/odom`, speed, battery and motion
+indexes, the path from `/autonomy/pose` or `/odom/integrated`, speed, battery and motion
 series, the map from `/autonomy/status`, frame ids, firmware, mission events).
 The charts are declared in `scripts/bag_plots.py` (`PLOTS`: topics and lines;
 `Signals`: the math); `summary.json` lists the ones the bag's topics support,
@@ -471,6 +463,41 @@ with lines thinned to 800 points, and `series.npz` keeps them at full rate for
 `racecar-data-package` 1), the bag folder, and `map/` with the saved map;
 a zstd bag is refused. `cut` copies raw messages of time ranges into new bags
 (trim, split) with `rosbag2_py`.
+
+### Data Review
+
+`scripts/review_app.py` (`racecar-review.service`, port 8092, tools group),
+page `scripts/review.html`; `?bag=NAME` opens a recording.
+`/api/bags` is the recordings list and free space, cached 5 s
+(`scripts/bag_api.py`, drawn by `web/bags.js`).
+
+```
+bag (.mcap) ─▶ bag_review.summary ─▶ summary.json ─▶ /api/bag     map, plots, mission, displays
+     │                          └─▶ series.npz ───▶ /api/series, /api/body, /api/csv
+     ├─▶ bag_review.window_timeline ──────────────▶ /api/timeline
+     ├─▶ bag_sensors.Frames ──────────────────────▶ /api/frame    one message at a time
+     └─▶ racecar log trim, split, delete, note ◀── POST /api/trim, split, delete, bagnote, bagmap
+```
+
+- `/api/bag`: the summary, built by one low-priority background thread while
+  the page asks again. `displays` lists every view with its topics, or the
+  topics it lacks (`bag_review.displays`).
+- `/api/frame?name&sensor&t`: the last message at or before `t`, as JPEG, or
+  the scan's points in base_link as JSON. `X-Frame-Time` and `X-Next-Time`
+  bound the time it stands for, so the page asks again only past it; one
+  request runs per pane, at most ten a second. `Frames` keeps four readers
+  open and seeks only on a jump.
+- `/api/body`: roll, pitch, heading, the car's acceleration without gravity,
+  and turn rate at up to 20 Hz (`bag_plots.Signals.attitude`). The page draws
+  the body on a 2D canvas.
+- `/api/map.png`: a saved map with its geometry in `X-Map-Info`.
+- `/api/download`: the package, streamed; the connection closes after it.
+- POST `/api/plots`: PNGs the page draws from its charts, saved in the bag's
+  `plots/` folder or returned as one `.zip` (`Handler.max_body` is 16 MB;
+  `webui.AppHandler.max_body` defaults to 64 KB).
+
+On the page one playback time and one time window serve every tab. The
+expanded view is a class on the `#stage` element, so a tab keeps its state.
 
 ### Files app
 

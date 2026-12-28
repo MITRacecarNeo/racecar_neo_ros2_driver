@@ -129,17 +129,17 @@ def find_bag(name: str | None = None, root: Path | None = None) -> Path:
     Return the bag a tool was asked for: a path, a name under the bag root, or the newest.
 
     A name that is not a path to an existing bag is looked up under the bag
-    root. With no name, the most recently changed bag there; FileNotFoundError
-    when there is none.
+    root. With no name, the newest recording there; FileNotFoundError when
+    there is none.
     """
     root = resolve_log_root(load_config().get('DIR')) if root is None else root
     if name:
         bag = Path(name).expanduser()
         return bag if bag.exists() or bag.is_absolute() else root / name
-    bags = [p for p in root.iterdir() if p.is_dir()] if root.is_dir() else []
+    bags = list_bags(root)
     if not bags:
         raise FileNotFoundError(f'no bags in {root}')
-    return max(bags, key=lambda p: p.stat().st_mtime)
+    return bags[0]
 
 
 def build_record_argv(
@@ -561,7 +561,7 @@ def bag_row(bag: Path, recording: str | None = None) -> dict[str, Any]:
         'name': bag.name,
         'path': str(bag),
         'size_bytes': dir_size(bag),
-        'modified': bag.stat().st_mtime,
+        'modified': recorded_at(bag)[0],
         'duration_sec': duration / 1e9 if duration is not None else None,
         'messages': info.get('message_count'),
         'topics': len(info.get('topics_with_message_count') or []) or None,
@@ -578,10 +578,26 @@ def bag_row(bag: Path, recording: str | None = None) -> dict[str, Any]:
     }
 
 
+def recorded_at(bag: Path) -> tuple[float, float]:
+    """
+    Return a bag's sort key: when it was recorded, then when it was written.
+
+    The time in its name, else its metadata's date. The folder's own date moves
+    whenever a review file is saved in it. A cut keeps its source's name, so the
+    second part puts it above the source.
+    """
+    meta = bag / 'metadata.yaml'
+    wrote = (meta if meta.is_file() else bag).stat().st_mtime
+    try:
+        return time.mktime(time.strptime(bag.name[:15], TIMESTAMP_FMT)), wrote
+    except (ValueError, OverflowError):
+        return wrote, wrote
+
+
 def list_bags(root: Path) -> list[Path]:
     """Return the bag folders under the root, newest first."""
     bags = [p for p in root.iterdir() if p.is_dir()] if root.is_dir() else []
-    return sorted(bags, key=lambda p: p.stat().st_mtime, reverse=True)
+    return sorted(bags, key=recorded_at, reverse=True)
 
 
 def current_bag() -> str | None:
@@ -1392,7 +1408,8 @@ def cmd_cut(args: argparse.Namespace) -> int:
             if not 0 <= lo < hi:
                 raise ValueError('--from must be before --to')
             ranges = [(lo, hi)]
-            names = free_names(bag, lambda n: [f'{bag.name}_trim{n}'])
+            word = sanitize_name(args.name_as) if args.name_as else 'trim'
+            names = free_names(bag, lambda n: [f'{bag.name}_{word}{n}'])
         else:
             cuts = bag_review.parse_cuts(args.at)
             edges = [0.0, *cuts, end]
@@ -1400,12 +1417,46 @@ def cmd_cut(args: argparse.Namespace) -> int:
             names = free_names(
                 bag, lambda n: [f'{bag.name}{n}_part{k + 1}' for k in range(len(ranges))]
             )
-        outs = bag_review.cut(bag, ranges, names)
+        outs = bag_review.cut(bag, ranges, names, getattr(args, 'topics', None) or None)
     except (ValueError, bag_review.PackageError) as exc:
         print(exc, file=sys.stderr)
         return 1
     for out in outs:
         print(f'wrote {out.name} ({format_size(dir_size(out))})')
+    return 0
+
+
+def cmd_csv(args: argparse.Namespace) -> int:
+    """Write a plot's full-rate values to a CSV file, or list the bag's plots."""
+    import bag_review
+
+    bag = _bag_arg(args.name, args)
+    if bag is None:
+        return 1
+    try:
+        data = bag_review.summary(bag)
+    except bag_review.PackageError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    plots = {p['id']: p for p in data['plots']}
+    if args.plot not in plots:
+        if args.plot:
+            print(f'no such plot in {bag.name}: {args.plot}', file=sys.stderr)
+        for key, p in plots.items():
+            print(f"  {key:<12} {p['title']:<24} {', '.join(p['topics'])}")
+        return 1 if args.plot else 0
+    end = args.end if args.end is not None else data['duration_sec'] + 1.0
+    if not 0 <= args.start < end:
+        print('--from must be before --to', file=sys.stderr)
+        return 1
+    target = Path(args.out).expanduser() if args.out else Path(f'{bag.name}_{args.plot}.csv')
+    try:
+        with open(target, 'x', encoding='utf-8') as out:
+            out.write(bag_review.plot_csv(bag, args.plot, args.start, end) or '')
+    except OSError as exc:
+        print(f'cannot write {target}: {exc.strerror}', file=sys.stderr)
+        return 1
+    print(f'wrote {target}')
     return 0
 
 
@@ -1534,6 +1585,8 @@ def build_parser() -> argparse.ArgumentParser:
     trim.add_argument('name')
     trim.add_argument('--from', dest='start', type=float, default=0.0, help='seconds from start')
     trim.add_argument('--to', dest='end', type=float, help='seconds from start (default: end)')
+    trim.add_argument('--topics', nargs='+', help='keep these topics alone')
+    trim.add_argument('--as', dest='name_as', help='name added to the bag (default: trim)')
     trim.add_argument('--dir')
     trim.set_defaults(func=cmd_cut, action='trim')
 
@@ -1542,6 +1595,15 @@ def build_parser() -> argparse.ArgumentParser:
     split.add_argument('--at', required=True, help='seconds from start, such as 30,75')
     split.add_argument('--dir')
     split.set_defaults(func=cmd_cut, action='split')
+
+    table = sub.add_parser('csv', help="write a plot's values as CSV")
+    table.add_argument('name')
+    table.add_argument('plot', nargs='?', help='a plot of the bag; without it, lists them')
+    table.add_argument('--from', dest='start', type=float, default=0.0, help='seconds from start')
+    table.add_argument('--to', dest='end', type=float, help='seconds from start (default: end)')
+    table.add_argument('--out', help='file to write (default: <bag>_<plot>.csv here)')
+    table.add_argument('--dir')
+    table.set_defaults(func=cmd_csv)
 
     space = sub.add_parser('space', help='free space and the largest bags')
     space.add_argument('--dir')
