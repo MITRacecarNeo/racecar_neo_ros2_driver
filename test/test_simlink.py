@@ -52,7 +52,7 @@ class TestListening:
 class TestCarInfo:
     def test_an_uncalibrated_car_keeps_every_key(self, profile):
         info = simlink.car_info('1.2.3', {}, {})
-        assert info['link_interface'] == '1.0' and info['driver_version'] == '1.2.3'
+        assert info['link_interface'] == '1.1' and info['driver_version'] == '1.2.3'
         assert info['services'] == {'autonomy': False, 'mapview': False, 'simlink': False}
         assert info['ports'] == {'bridge': 9090, 'api': 8084}
         assert info['firmware']['source'] is None and info['firmware']['max_speed_mps'] is None

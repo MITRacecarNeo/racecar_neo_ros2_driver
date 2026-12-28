@@ -275,10 +275,12 @@ class TestExtend:
             autonomy.slam_specs(mode, 'amcl', 'room', '', str(CONFIG), resume, '/m/room/room')
 
 
-def test_foxglove_stops_quickly(autonomy):
+def test_programs_that_ignore_sigint_stop_quickly(autonomy):
     specs = autonomy.node_specs('mapping', 'amcl', 'r', '', str(CONFIG), foxglove=True)
-    assert autonomy._stop_timeouts(specs[-1]) == {'sigterm_timeout': '2', 'sigkill_timeout': '2'}
-    assert autonomy._stop_timeouts(specs[0]) == {}
+    short = {'sigterm_timeout': '2', 'sigkill_timeout': '2'}
+    found = {s['name']: autonomy._stop_timeouts(s) for s in specs}
+    assert found.pop('foxglove_bridge') == short and found.pop('slam_toolbox') == short
+    assert found and not any(found.values())
 
 
 def test_foxglove_layout_uses_only_bridged_topics():

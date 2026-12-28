@@ -69,6 +69,8 @@ def test_magnetometer_and_realsense_remaps_are_rotations():
 def test_calibration_poses_follow_each_topics_axes():
     from conftest import load_script
 
+    for name in ('expected', 'progress'):  # calibrate_common imports them by name
+        load_script(name)
     common = load_script('calibrate_common')
     lsm = load_script('calibrate_imu').TARGET
     rs = load_script('calibrate_realsense_imu').TARGET

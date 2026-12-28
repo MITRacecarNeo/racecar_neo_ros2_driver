@@ -1186,9 +1186,14 @@ app opens, after a reboot, and once the app is closed.
 
 - A connected simulator reads the car's topics (`ws://<robot>:9090`,
   rosbridge) and its description and map state
-  (`http://<robot>:8084/api/v1/`). It cannot drive the car, change a setting
-  or read the camera.
-- Anyone on the car's network can read those topics while the switch is on.
+  (`http://<robot>:8084/api/v1/`).
+- It can start, save and stop a map, with a recording of the run, and start
+  and stop a recording. The Mapper says when the simulator does. It cannot
+  start a map while something drives or another map is in use.
+- It can download recordings and saved maps.
+- It cannot drive the car, change a setting, delete anything or see the live
+  camera.
+- Anyone on the car's network can do the same while the switch is on.
 - `racecar simlink on`, `off` and `status` do the same from a terminal.
   `racecar status` has a sim link row.
 
@@ -1203,6 +1208,7 @@ The same steps run from a phone or laptop in the [map viewer](#map-viewer).
 
 ```sh
 racecar map start room_1                    # begin mapping
+racecar map start room_1 --record           # and record the run; the recording ends with it
 racecar map status                          # mode, map, localized, pose
 racecar map save                            # returns when the files are written
 racecar map stop

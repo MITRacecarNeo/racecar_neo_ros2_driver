@@ -221,6 +221,11 @@ password, to anyone on the car's network. The file takes no per-car override:
 its closed lists (publish, services, actions, parameters) are what keeps a
 client from driving the car, and rosbridge reads an empty list as open.
 
+While the link is on, the Mapper (port 8084) also lets a simulator start, save
+and stop a map, start and stop a recording, and download maps and recordings,
+again without a password. Packages for download are kept in `cache/link/`
+under the data root, the newest three; the folder can be deleted at any time.
+
 ## Mapping limits
 
 | | |

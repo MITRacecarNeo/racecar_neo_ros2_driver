@@ -6,7 +6,8 @@ Started by `racecar log start` in its own session with the recording's spec
 as JSON. It takes the record lease, starts the recorder in its session, and
 writes the state once the recorder runs. Every second it writes the status
 record (racecar_log.status_record) and checks the stops: free space under
-the floor, the size or time limit, a recorder that exited. A stop sends the
+the floor, the size or time limit, a recorder that exited, the end of the
+mapping run it records. A stop sends the
 recorder SIGINT, so rosbag2 finalizes the bag. `racecar log stop` signals
 the whole session; both processes get SIGINT.
 
@@ -31,6 +32,29 @@ TICK_SEC = 0.2
 STATUS_SEC = 1.0
 FINALIZE_SEC = 15.0
 KILL_SEC = 5.0
+# A mapping run that stops and starts again within this keeps its recording.
+MAPPING_GRACE_SEC = 15.0
+
+
+class MappingWatch:
+    """Tells when a mapping session has ended: another one began, or the unit stays stopped."""
+
+    def __init__(self, session: str) -> None:
+        import map_control
+
+        self._mc = map_control
+        self._session = session
+        self._stopped_at: float | None = None
+
+    def ended(self, now: float) -> bool:
+        if self._mc.read_mode_file().get('AUTONOMY_SESSION') != self._session:
+            return True
+        if self._mc.unit_running():
+            self._stopped_at = None
+            return False
+        if self._stopped_at is None:
+            self._stopped_at = now
+        return now - self._stopped_at >= MAPPING_GRACE_SEC
 
 
 class Supervisor:
@@ -46,6 +70,8 @@ class Supervisor:
         self.started = time.time()
         self._wrote_meta = False
         self.rates = racecar_log.TopicRates()
+        session = spec.get('mapping_session')
+        self.mapping = MappingWatch(session) if session else None
 
     def on_signal(self, _signum: int, _frame: Any) -> None:
         self.signaled = True
@@ -74,6 +100,8 @@ class Supervisor:
                 'limits': self.spec.get('limits', {}),
                 'notes': self.spec.get('notes', ''),
                 'surface': self.spec.get('surface', ''),
+                'map': self.spec.get('map', ''),
+                'mapping_session': self.spec.get('mapping_session', ''),
                 'started': self.started,
                 'stdout': self.spec['stdout'],
             }
@@ -110,13 +138,17 @@ class Supervisor:
             racecar_log.write_json(racecar_log.status_file(), record)
         except OSError:
             pass
-        self.reason = stop_reason(record, self.spec)
+        # A signal may have set the reason since the loop looked.
+        self.reason = self.reason or stop_reason(record, self.spec)
+        if self.reason is None and self.mapping and self.mapping.ended(time.monotonic()):
+            self.reason = 'map'
 
     def _meta(self, state: dict[str, Any]) -> dict[str, Any]:
         keys = ('owner', 'groups', 'topics', 'exclude', 'storage', 'compression', 'limits')
         meta = {k: state.get(k) for k in keys}
         meta.update(name=self.spec['name'], started=self.started)
         meta.update({k: state.get(k, '') for k in ('notes', 'surface')})
+        meta.update({k: state[k] for k in ('map', 'mapping_session') if state.get(k)})
         return meta
 
     def _finish(self) -> None:

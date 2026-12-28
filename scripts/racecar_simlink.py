@@ -7,8 +7,9 @@ Usage:
     racecar simlink off      disconnect them and close the link
     racecar simlink status   whether the link is on, and how many are connected
 
-A connected simulator reads the car's topics and cannot drive it or change
-it. The link is off after a reboot and whenever the Sim Link app is closed.
+A connected simulator reads the car's topics, downloads recordings and maps,
+and can start, save and stop a map or a recording. It cannot drive the car.
+The link is off after a reboot and whenever the Sim Link app is closed.
 """
 
 from __future__ import annotations

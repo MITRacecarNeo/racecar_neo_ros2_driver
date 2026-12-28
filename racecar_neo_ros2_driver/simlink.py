@@ -22,7 +22,7 @@ import urllib.request
 from . import apps, car_profile, frames
 from .paths import config_dir
 
-LINK_INTERFACE = '1.0'
+LINK_INTERFACE = '1.1'
 BRIDGE_PORT = 9090
 SERVICES = ('autonomy', 'mapview', 'simlink')
 OFF_MESSAGE = 'Sim Link is off'

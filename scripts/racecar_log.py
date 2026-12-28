@@ -62,7 +62,7 @@ def storage_config_file() -> Path:
 TIMESTAMP_FMT = '%Y%m%d_%H%M%S'
 DEFAULT_STORAGE = 'mcap'
 COMPRESSIONS = ('none', 'lz4')
-OWNERS = ('cli', 'capture', 'planner')
+OWNERS = ('cli', 'capture', 'planner', 'mapper', 'simlink')
 SUPERVISOR = Path(__file__).resolve().parent / 'log_supervisor.py'
 START_WAIT_SEC = 10.0
 # Beside the bag's own files: who recorded it, why it ended, notes.
@@ -80,6 +80,7 @@ ENDINGS = {
     'time': 'stopped at the time limit',
     'size': 'stopped at the size limit',
     'recorder': 'recording stopped unexpectedly',
+    'map': 'stopped when mapping ended',
 }
 
 # Image topics dominate the write rate; these are the ones worth warning about.
@@ -548,6 +549,12 @@ def is_calibration(bag: Path, meta: Mapping[str, Any] | None = None) -> bool:
     return meta.get('owner') == 'calibration' or bool(CALIBRATION_NAME.match(Path(bag).name))
 
 
+def started_at(info: Mapping[str, Any], meta: Mapping[str, Any]) -> float | None:
+    """Return when a bag begins (seconds since 1970), None before it is finalized."""
+    ns = (info.get('starting_time') or {}).get('nanoseconds_since_epoch')
+    return ns / 1e9 if ns else meta.get('started')
+
+
 def bag_row(bag: Path, recording: str | None = None) -> dict[str, Any]:
     """Return one bag as `list --json` gives it."""
     from racecar_neo_ros2_driver import mission_data
@@ -560,6 +567,7 @@ def bag_row(bag: Path, recording: str | None = None) -> dict[str, Any]:
     return {
         'name': bag.name,
         'path': str(bag),
+        'start': started_at(info, meta),
         'size_bytes': dir_size(bag),
         'modified': recorded_at(bag)[0],
         'duration_sec': duration / 1e9 if duration is not None else None,
@@ -570,6 +578,7 @@ def bag_row(bag: Path, recording: str | None = None) -> dict[str, Any]:
         'owner': meta.get('owner'),
         'mission': mission,
         'map': meta.get('map'),
+        'mapping_session': None if meta.get('source') else meta.get('mapping_session'),
         'calibration': is_calibration(bag, meta),
         'notes': meta.get('notes', ''),
         'surface': meta.get('surface', ''),
@@ -684,6 +693,8 @@ def start_spec(args: argparse.Namespace) -> tuple[dict[str, Any] | None, str | N
         'notes': args.notes or '',
         'surface': args.surface or '',
         'owner': args.owner,
+        'map': args.map or '',
+        'mapping_session': args.mapping_session or '',
     }, None
 
 
@@ -1524,6 +1535,9 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument('--notes', help='notes saved with the recording')
     start.add_argument('--surface', help='the surface driven on, such as wood floor')
     start.add_argument('--owner', choices=OWNERS, default='cli', help=argparse.SUPPRESS)
+    start.add_argument('--map', help=argparse.SUPPRESS)
+    # The recording stops when this mapping run ends.
+    start.add_argument('--mapping-session', help=argparse.SUPPRESS)
     start.add_argument(
         '--force', action='store_true', help='record even when the rate outruns the disk'
     )

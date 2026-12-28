@@ -110,6 +110,20 @@ class TestPackage:
                                   'mean_rate_hz': pytest.approx(10.169, abs=0.01)}  # fmt: skip
         assert 'surface' not in m
 
+    def test_the_same_recording_packages_to_the_same_bytes(self, bag):
+        import os
+
+        blocks = []
+        first, second = io.BytesIO(), io.BytesIO()
+        br.write_package(bag, first, progress=blocks.append)
+        for path in bag.iterdir():
+            os.utime(path, (1.8e9, 1.8e9))
+        br.write_package(bag, second)
+        assert first.getvalue() == second.getvalue()
+        z = zipfile.ZipFile(first)
+        assert z.testzip() is None and len({i.date_time for i in z.infolist()}) == 1
+        assert sum(blocks) == sum(i.file_size for i in z.infolist() if '/' in i.filename)
+
     def test_notes_and_surface_go_in(self, bag):
         rl.update_recording(bag, notes='wood, two laps', surface='wood floor')
         m = br.manifest(bag, br.summary(bag))

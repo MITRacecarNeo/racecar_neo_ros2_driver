@@ -16,14 +16,13 @@ ROS environment (rosbag2_py, message types).
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 import datetime as dt
 import json
 import math
 from pathlib import Path
 import struct
 import sys
-import time
 from typing import Any, BinaryIO
 import zipfile
 
@@ -39,6 +38,8 @@ SERIES_FILE = 'series.npz'
 MANIFEST_SCHEMA = 'racecar-data-package'
 MANIFEST_VERSION = 1
 TIMELINE_BINS = 200
+COPY_BLOCK = 1024 * 1024
+ZIP_EPOCH = 315532800.0  # 1980-01-01, the earliest a .zip can hold
 SERIES_POINTS = 800
 # Fine enough to replay the run: a point every 5 cm or a quarter second.
 TRACK_STEP_M = 0.05
@@ -537,7 +538,8 @@ def manifest(bag: Path, data: dict[str, Any], firmware_now: str = '') -> dict[st
     out: dict[str, Any] = {
         'schema': MANIFEST_SCHEMA,
         'schema_version': MANIFEST_VERSION,
-        'created': _iso(time.time()).replace('.000Z', 'Z'),
+        # The recording's end, so the same recording packages to the same bytes.
+        'created': _iso(round(data['start'] + data['duration_sec'])).replace('.000Z', 'Z'),
         'recording': {'name': bag.name, 'start': _iso(data['start']),
                       'duration_s': round(data['duration_sec'], 3)},  # fmt: skip
         'car': {'hostname': socket.gethostname(), 'id': car.get('id')},
@@ -569,10 +571,28 @@ def bag_entries(bag: Path) -> list[tuple[Path, str]]:
             if p.is_file() and not p.name.endswith(SERIES_FILE)]  # fmt: skip
 
 
-def write_package(bag: Path, out: BinaryIO, firmware_now: str = '') -> None:
+def package_entries(bag: Path, map_name: str | None) -> list[tuple[Path, str]]:
+    """Return (file, name in the zip) for everything in a package but its manifest."""
+    maps = [(path, f'map/{name}') for name, path in map_files(map_name).items()]
+    return bag_entries(bag) + maps
+
+
+def _zip_time(epoch: float) -> tuple[int, int, int, int, int, int]:
+    when = dt.datetime.fromtimestamp(max(epoch, ZIP_EPOCH), dt.UTC)
+    return when.year, when.month, when.day, when.hour, when.minute, when.second
+
+
+def write_package(
+    bag: Path,
+    out: BinaryIO,
+    firmware_now: str = '',
+    progress: Callable[[int], None] | None = None,
+) -> None:
     """
     Write the bag's data package to `out` as a .zip (stored, not compressed again).
 
+    Every entry carries the recording's start time, so the bytes depend on the
+    contents alone. `progress` gets the size of each block written.
     Raises PackageError for a bag compressed with zstd, which the simulator
     cannot read.
     """
@@ -581,11 +601,16 @@ def write_package(bag: Path, out: BinaryIO, firmware_now: str = '') -> None:
         raise PackageError('zstd recordings cannot be downloaded')
     doc = manifest(bag, data, firmware_now)
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_STORED, allowZip64=True) as zf:
-        zf.writestr('manifest.json', json.dumps(doc, indent=2) + '\n')
-        for path, name in bag_entries(bag):
-            zf.write(path, name)
-        for name, path in map_files(data.get('map')).items():
-            zf.write(path, f'map/{name}')
+        stamp = _zip_time(data['start'])
+        zf.writestr(zipfile.ZipInfo('manifest.json', stamp), json.dumps(doc, indent=2) + '\n')
+        for path, name in package_entries(bag, data.get('map')):
+            info = zipfile.ZipInfo.from_file(path, name)
+            info.date_time = stamp
+            with open(path, 'rb') as src, zf.open(info, 'w') as dst:
+                while block := src.read(COPY_BLOCK):
+                    dst.write(block)
+                    if progress is not None:
+                        progress(len(block))
 
 
 def package_size(bag: Path) -> int:

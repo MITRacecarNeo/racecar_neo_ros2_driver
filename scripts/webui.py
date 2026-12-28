@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import signal
@@ -62,6 +63,8 @@ PAGE_TAGS = (
 FILLED = ('.js',)
 # Larger request bodies are refused; no app takes more than a few KiB.
 MAX_BODY = 65536
+FILE_BLOCK = 256 * 1024
+BYTE_RANGE = re.compile(r'bytes=(\d*)-(\d*)')
 # A spin that returns this often lets a stop request end the loop.
 SPIN_TIMEOUT_SEC = 0.5
 SPIN_LOG_EVERY = 100
@@ -233,6 +236,35 @@ def sibling_origin(origin: str | None, host: str | None, ports: Iterable[int]) -
     return None
 
 
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """
+    Return the (first, last) byte a Range header asks for, or None for the whole file.
+
+    One range is served; several, or a header that does not parse, read as no
+    range. Raises ValueError when the range starts at or past the end.
+    """
+    m = BYTE_RANGE.fullmatch((header or '').strip())
+    if m is None or not (m[1] or m[2]):
+        return None
+    if not m[1]:
+        length = min(int(m[2]), size)
+        if length == 0:
+            raise ValueError('empty range')
+        return size - length, size - 1
+    first = int(m[1])
+    last = min(int(m[2]), size - 1) if m[2] else size - 1
+    if m[2] and int(m[2]) < first:
+        return None
+    if first >= size:
+        raise ValueError('range past the end')
+    return first, last
+
+
+def file_sha256(path: Path) -> str:
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
 class AppHandler(BaseHTTPRequestHandler):
     """
     Request handler base for the car's apps.
@@ -287,6 +319,55 @@ class AppHandler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def send_file(
+        self, path: Path, kind: str, sha256: str = '', download: str | None = None
+    ) -> None:
+        """
+        Send a file in blocks, or the one byte range asked for; OSError when unreadable.
+
+        `sha256` is the whole file's hash, sent as X-Content-SHA256 and the ETag, so a
+        download resumed with If-Range starts over when the file changed.
+        """
+        with open(path, 'rb') as f:
+            size = os.fstat(f.fileno()).st_size
+            headers = {'Accept-Ranges': 'bytes'}
+            if sha256:
+                headers.update({'X-Content-SHA256': sha256, 'ETag': f'"{sha256}"'})
+            if download:
+                headers['Content-Disposition'] = f'attachment; filename="{download}"'
+            asked = self.headers.get('Range')
+            if self.headers.get('If-Range') not in (None, headers.get('ETag')):
+                asked = None
+            try:
+                part = byte_range(asked, size)
+            except ValueError:
+                self.send(416, b'', kind, headers={**headers, 'Content-Range': f'bytes */{size}'})
+                return
+            first, last = part or (0, size - 1)
+            self.send_response(200 if part is None else 206)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(last - first + 1))
+            if part is not None:
+                self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
+            if self.cache:
+                self.send_header('Cache-Control', self.cache)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.end_headers()
+            f.seek(first)
+            left = last - first + 1
+            try:
+                while left > 0:
+                    block = f.read(min(FILE_BLOCK, left))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    left -= len(block)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            if left > 0:  # the client left, or the file shrank
+                self.close_connection = True
 
     def send_json(self, data: Any, code: int = 200, headers: dict[str, str] | None = None) -> None:
         self.send(code, json.dumps(data).encode(), 'application/json', headers=headers)

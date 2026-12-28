@@ -78,6 +78,30 @@ mission_data:
         - /tf
         - /tf_static
         - /map
+    # What a simulator replays of a run (`racecar map start --record`, Sim Link).
+    link:
+      name: Simulator
+      kind: preset
+      mbps: 0.35
+      planner: false
+      topics:
+        - /mux_out
+        - /mux/state
+        - /odom
+        - /odom/integrated
+        - /autonomy/pose
+        - /autonomy/status
+        - /map
+        - /scan
+        - /imu/fused
+        - /encoder/speed
+        - /battery/voltage
+        - /battery/current
+        - /battery/estimate
+        - /pit/firmware
+        - /tf
+        - /tf_static
+        - /racecar/info
     depth:
       name: Depth camera
       kind: sensor

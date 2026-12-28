@@ -251,7 +251,7 @@ class TestPresets:
         spec, problem = rl.start_spec(SimpleNamespace(
             groups=['user_quick'], topics=None, exclude=None, storage=None, compression=None,
             split_size=None, split_time=None, stop_size=None, stop_after=None, notes=None,
-            surface=None, owner='cli'))  # fmt: skip
+            surface=None, owner='cli', map=None, mapping_session=None))  # fmt: skip
         assert problem is None and spec['topics'] == ['/scan']
         assert rl.main(['preset', 'delete', 'Quick']) == 0
         assert rl.main(['preset', 'delete', 'Quick']) == 1

@@ -514,7 +514,7 @@ page `scripts/simlink.html`, CLI `scripts/racecar_simlink.py`.
 ```
 simulator ── ws :9090 ────▶ rosbridge_websocket, rosapi_node   children of simlink_app.py
           │                   config/simlink.yaml: reads listed topics, writes nothing
-          └─ http :8084 ──▶ mapview.py  /api/v1/info, /api/v1/state
+          └─ http :8084 ──▶ mapview.py  /api/v1: state, maps, recordings, commands
 simlink_app.py ── /racecar/info (latched) ──▶ rosbridge
 mux_node ──────── /mux/state (latched) ─────▶ rosbridge
 ```
@@ -529,9 +529,38 @@ mux_node ──────── /mux/state (latched) ─────▶ rosbri
 - `racecar_neo_ros2_driver/simlink.py` builds the description served as
   `/racecar/info` and `/api/v1/info`: speed range from the firmware's report,
   frames, calibration and caps from the car profile. An unknown value is null.
-- `/api/v1/info` always answers; `/api/v1/state` answers 503 while the link is
+- `/api/v1/info` always answers; everything else answers 503 while the link is
   off. The link counts as on while a program listens on port 9090
   (`simlink.listening`, from `/proc/net/tcp`).
+- `scripts/link_api.py` answers `/api/v1` for the Mapper (the Planner's
+  handler, a subclass, does not serve it):
+
+  | Method and path | Use |
+  |---|---|
+  | `GET info` | the car's description |
+  | `GET state` | mode, map, pose, the running or last job, the running recording |
+  | `POST action` | `start` (`name`, `record` "none" or "session"), `save`, `stop` of a mapping run; needs `client` and `confirm: true` |
+  | `POST recording` | `start` (`name`, `notes`, `surface`), `stop`; needs `client` |
+  | `GET recordings`, `GET recordings/<name>/package` | the recordings, newest first, and one as a data package |
+  | `GET maps`, `maps/<name>`, `maps/<name>/files/<file>` | saved maps; `<name>.pgm`, `<name>.yaml`, `meta.yaml`, `last_pose.yaml` |
+
+  A refusal is `{"ok": false, "reason", "message"}`, with the status in
+  `link_api.REASONS`. A simulator never stops what someone at the car uses:
+  a map start is refused while autonomy or anything that drives runs
+  (`racecar map start --if-idle` checks again after the parked checks), and
+  Planner and calibration recordings are left alone. No request drives the
+  car or loads, replaces or deletes a map.
+- Map commands go through the page's own `mapview.Job`, one at a time. The
+  job keeps the client's name, and the Mapper page says when a simulator
+  started one.
+- `scripts/link_package.py` builds packages one at a time in a child at low
+  priority, into `cache/link/` under the data root, and keeps the newest
+  three. Each has a record with its SHA-256 and a key of the files it was
+  built from; a changed key means a new build. `bag_review.write_package`
+  takes its times from the recording, so a rebuild gives the same bytes and
+  an interrupted download can resume.
+- `webui.AppHandler.send_file` sends a file in blocks with single byte
+  ranges, `X-Content-SHA256` and 416 past the end.
 - rosbridge runs on the EventsExecutor: 52% of a core with one client reading
   13 topics, against 92% on the default executor.
 

@@ -4,9 +4,11 @@ Sim Link on port 8093 (/simlink/): connect a simulator to the car.
 
 One switch, off when the app starts. On runs rosbridge and rosapi as child
 processes with config/simlink.yaml, which lets a client read the listed topics
-and change nothing, and publishes /racecar/info. Off stops both and closes
-port 9090. The children belong to racecar-simlink.service, so closing the app,
-Clear apps or a reboot turns the link off.
+and change nothing, and publishes /racecar/info. While it is on the Mapper
+also answers a simulator's requests for maps and recordings (link_api.py).
+Off stops both and closes port 9090. The children belong to
+racecar-simlink.service, so closing the app, Clear apps or a reboot turns the
+link off.
 
 The file takes no per-car override: the lists in it are what keeps a client
 on the network from driving the car.

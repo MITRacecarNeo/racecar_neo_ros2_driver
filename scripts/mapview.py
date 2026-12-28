@@ -13,8 +13,8 @@ ROS. Start, save, stop, load, and keep run `racecar map`
 its output. Set pose publishes /initialpose with the spread `racecar map load`
 uses; Find me calls /autonomy/global_localization.
 
-/api/v1/ is for a simulator, and its shape does not follow the page: info
-always answers, state only while Sim Link is on.
+/api/v1/ is for a simulator, and its shape does not follow the page
+(scripts/link_api.py). Its map commands go through the same Job as the page's.
 
 Run by scripts/racecar-mapview.service. The page is scripts/mapview.html.
 """
@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, urlparse
 
 import features
 import labkit
+import link_api
 import map_control as mc
 import numpy as np
 from racecar_neo_ros2_driver import apps, autonomy as au, frames, simlink
@@ -276,13 +277,18 @@ class Job:
         self.code: int | None = None
         self.running = False
         self.started: float | None = None
+        self.id: str | None = None
+        self.client: str | None = None
 
-    def start(self, argv: list[str]) -> bool:
+    def start(self, argv: list[str], client: str | None = None) -> bool:
+        """Run the command unless one runs; `client` names the simulator that asked."""
         with self._lock:
             if self.running:
                 return False
             self.argv, self.lines, self.code, self.running = argv, [], None, True
-            self.started = time.time()
+            self.started, self.client = time.time(), client
+            # Unique across restarts of the Mapper, which a simulator may outlive.
+            self.id = f'{time.time_ns() // 1_000_000:x}'
         threading.Thread(target=self._run, args=(argv,), daemon=True).start()
         return True
 
@@ -317,18 +323,23 @@ class Job:
                 'running': self.running,
                 'code': self.code,
                 'lines': list(self.lines),
+                'id': self.id,
+                'client': self.client,
             }
 
     def link_state(self) -> dict[str, Any]:
         """Return the running or last job as a simulator reads it."""
         with self._lock:
             done = self.code is not None and not self.running
+            last = self.lines[-1] if self.lines else ''
             return {
+                'id': self.id,
                 'running': self.running,
                 'action': self.argv[0] if self.argv else None,
-                'client': None,
+                'client': self.client,
                 'started': self.started,
                 'result': ('ok' if self.code == 0 else 'failed') if done else None,
+                'message': last.removeprefix(f'{self.name}: '),
             }
 
 
@@ -643,6 +654,8 @@ class Handler(webui.AppHandler):
     viewer: Viewer
     job: Job
     checks: Job
+    # Only the Mapper answers a simulator; the Planner's handler leaves it unset.
+    link: link_api.LinkApi | None = None
     cache = 'no-store'
 
     def do_GET(self) -> None:  # noqa: N802
@@ -666,13 +679,8 @@ class Handler(webui.AppHandler):
                 self._grid(*payload)
         elif url.path == '/api/checks':
             self.send_json({**checks_view(), 'job': self.checks.state()})
-        elif url.path == '/api/v1/info':
-            self.send_json(self.viewer.car_info())
-        elif url.path == '/api/v1/state':
-            if simlink.link_on():
-                self.send_json({**self.viewer.link_state(), 'job': self.job.link_state()})
-            else:
-                self.send_json({'ok': False, 'message': simlink.OFF_MESSAGE}, 503)
+        elif self.link is not None and url.path.startswith(link_api.PREFIX):
+            self.link.get(self, url.path)
         elif url.path == '/api/driving':
             self.send_json({'apps': mc.running_driving_apps()})
         elif url.path == '/api/maps':
@@ -712,6 +720,9 @@ class Handler(webui.AppHandler):
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if self.refuse_cross_site():
+            return
+        if self.link is not None and path.startswith(link_api.PREFIX):
+            self.link.post(self, path)
             return
         try:
             body = self.read_json()
@@ -757,6 +768,7 @@ def main() -> int:
     Handler.viewer = Viewer()
     Handler.job = Job([sys.executable, str(RACECAR_MAP)])
     Handler.checks = Job([sys.executable, str(RACECAR_CHECK)], 'racecar check')
+    Handler.link = link_api.LinkApi(Handler.viewer, Handler.job)
     print(f'mapview: http://0.0.0.0:{PORT}', flush=True)
     webui.serve(PORT, Handler, cleanup=Handler.viewer.shutdown)
     return 0

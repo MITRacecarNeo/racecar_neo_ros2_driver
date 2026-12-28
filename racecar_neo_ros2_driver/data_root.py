@@ -14,7 +14,7 @@ Programs find the root through, in order:
     resolve()               the same rule, worked out here
 
 Layout under the root: bags/, images/, datasets/, maps/, slam_eval/,
-dashboards/, health/.
+dashboards/, health/, cache/ (rebuilt when missing).
 """
 
 from __future__ import annotations

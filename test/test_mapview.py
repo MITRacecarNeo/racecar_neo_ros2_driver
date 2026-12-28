@@ -193,6 +193,22 @@ class TestActions:
         state = job.state()
         assert state['code'] == 3 and state['action'] == 'x'
         assert state['lines'] == ["hello ['x']"]
+        link = job.link_state()
+        assert link['id'] and link['client'] is None and link['result'] == 'failed'
+        assert link['message'] == "hello ['x']"
+
+    def test_job_as_a_simulator_reads_it(self, mv):
+        job = mv.Job([sys.executable, '-c', 'import time; time.sleep(0.3)'])
+        assert set(job.link_state().values()) == {None, False, ''}
+        assert job.start(['save'], 'racecarsim')
+        first = job.link_state()
+        assert first['running'] and first['result'] is None
+        assert (first['action'], first['client']) == ('save', 'racecarsim')
+        deadline = time.monotonic() + 5
+        while job.running and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert job.link_state()['result'] == 'ok' and job.link_state()['id'] == first['id']
+        assert job.start(['stop']) and job.link_state()['id'] != first['id']
 
 
 class FakeViewer:
@@ -251,6 +267,7 @@ def server(mv, root):
     mv.Handler.viewer = FakeViewer()
     mv.Handler.job = BusyJob()
     mv.Handler.checks = BusyJob()
+    mv.Handler.link = mv.link_api.LinkApi(mv.Handler.viewer, mv.Handler.job)
     srv = ThreadingHTTPServer(('127.0.0.1', 0), mv.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv
@@ -328,17 +345,25 @@ class TestHttp:
         res, data = request(server, 'GET', '/api/v1/info')
         assert res.status == 200 and json.loads(data)['services']['simlink'] is False
 
+    def test_only_the_mapper_answers_a_simulator(self, mv, server, monkeypatch):
+        monkeypatch.setattr(mv.Handler, 'link', None)
+        assert request(server, 'GET', '/api/v1/info')[0].status == 404
+        assert request(server, 'POST', '/api/v1/action', {})[0].status == 404
+
     def test_link_state_needs_the_link(self, mv, server, monkeypatch):
         monkeypatch.setattr(mv.simlink, 'link_on', lambda: False)
         res, data = request(server, 'GET', '/api/v1/state')
         assert res.status == 503
-        assert json.loads(data) == {'ok': False, 'message': 'Sim Link is off'}
+        assert json.loads(data) == {
+            'ok': False,
+            'reason': 'link_off',
+            'message': 'Sim Link is off',
+        }
         assert mv.Handler.viewer.touched == 0
         monkeypatch.setattr(mv.simlink, 'link_on', lambda: True)
         res, data = request(server, 'GET', '/api/v1/state')
         state = json.loads(data)
         assert res.status == 200 and state['mode'] == 'mapping'
-        assert set(state['job']) == {'running', 'action', 'client', 'started', 'result'}
 
     def test_unknown_path(self, server):
         assert request(server, 'GET', '/nope')[0].status == 404
@@ -367,7 +392,8 @@ def test_job_result_for_a_simulator(mv):
     assert job.link_state()['action'] is None and job.link_state()['result'] is None
     job.argv, job.running, job.started = ['save'], True, 5.0
     assert job.link_state() == {
-        'running': True, 'action': 'save', 'client': None, 'started': 5.0, 'result': None,
+        'id': None, 'running': True, 'action': 'save', 'client': None, 'started': 5.0,
+        'result': None, 'message': '',
     }  # fmt: skip
     job.running, job.code = False, 0
     assert job.link_state()['result'] == 'ok'
@@ -458,6 +484,10 @@ class TestDriveAndChecks:
         assert json.loads(data)['passed'] is True
         res, data = request(server, 'POST', '/api/checks/run', {})
         assert res.status == 200 and mv.Handler.checks.started == 1
+
+    def test_unit_lets_a_recording_outlive_the_page(self):
+        scripts = Path(__file__).resolve().parent.parent / 'scripts'
+        assert 'KillMode=process' in (scripts / 'racecar-mapview.service').read_text()
 
     def test_page_has_the_gate_and_drive_panel(self):
         page = (Path(__file__).resolve().parent.parent / 'scripts' / 'mapview.html').read_text()

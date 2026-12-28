@@ -480,8 +480,15 @@ function jobTitle(j) {
   }
   return 'Not saved. Press Keep in Maps to save it.';
 }
+// A command from a simulator says so once, as it begins.
+const FROM_SIM = { start: 'starting a map', save: 'saving the map', stop: 'stopping the map' };
+let simJob = null;
 function showJob() {
   const j = state.job || {};
+  if (j.running && j.client && j.id !== simJob) {
+    simJob = j.id;
+    flash(`The simulator is ${FROM_SIM[j.action] || 'changing the map'}.`, 'warn');
+  }
   const el = $('job');
   // Failures and an unsaved stop stay up until the next command.
   const shown = !j.running && (j.code !== 0 || (j.argv && j.argv[0] === 'stop' && unsaved(j)));

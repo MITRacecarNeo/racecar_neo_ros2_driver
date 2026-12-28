@@ -2,7 +2,7 @@
 """
 `racecar map`: build, save, and load maps with SLAM on top of teleop.
 
-    racecar map start NAME [--from SAVED [--pose x,y,yaw]] [--force]
+    racecar map start NAME [--from SAVED [--pose x,y,yaw]] [--force] [--record]
     racecar map save
     racecar map stop
     racecar map resume
@@ -62,6 +62,12 @@ def parser() -> argparse.ArgumentParser:
         help='start without the parked checks (racecar check)',
     )
 
+    s.add_argument(
+        '--record', action='store_true', help='record the run; the recording ends with it'
+    )
+    # Refuses when something runs, rather than stopping it.
+    s.add_argument('--if-idle', action='store_true', help=argparse.SUPPRESS)
+
     sub.add_parser('save', help='save the map being built')
     sub.add_parser('stop', help='stop mapping or localization (a mapping run is autosaved)')
     sub.add_parser('resume', help='start the last mapping or localization run again')
@@ -100,7 +106,7 @@ def run(args: argparse.Namespace) -> int:
         if valid_name(args.name) and not args.skip_checks and not checks_pass():
             print('Mapping not started: a check failed. Repair it, then start again.')
             return 1
-        return mc.start(args.name, args.source, args.pose, args.force)
+        return mc.start(args.name, args.source, args.pose, args.force, args.record, args.if_idle)
     if action == 'load':
         return mc.load(args.name, args.pose, args.search, args.localizer)
     if action == 'recover':

@@ -764,6 +764,81 @@ class TestNamePaths:
         assert b'{{routes}}' not in body and b'"mapview": ["mapper"' in body
 
 
+@pytest.mark.parametrize(
+    'header,want',
+    [
+        (None, None),
+        ('bytes=0-', (0, 9)),
+        ('bytes=4-', (4, 9)),
+        ('bytes=2-5', (2, 5)),
+        ('bytes=2-50', (2, 9)),
+        ('bytes=-3', (7, 9)),
+        ('bytes=-30', (0, 9)),
+        ('bytes=5-2', None),
+        ('bytes=0-1,4-5', None),
+        ('bytes=-', None),
+        ('lines=1-2', None),
+    ],
+)
+def test_byte_range(webui, header, want):
+    assert webui.byte_range(header, 10) == want
+
+
+@pytest.mark.parametrize('header', ['bytes=10-', 'bytes=99-120', 'bytes=-0'])
+def test_byte_range_past_the_end(webui, header):
+    with pytest.raises(ValueError):
+        webui.byte_range(header, 10)
+
+
+def test_send_file_in_ranges(webui, tmp_path, monkeypatch):
+    import hashlib
+    import http.client
+    from http.server import ThreadingHTTPServer
+    import threading
+
+    data = bytes(range(256)) * 40
+    path = tmp_path / 'a.zip'
+    path.write_bytes(data)
+    sha = webui.file_sha256(path)
+    assert sha == hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(webui, 'FILE_BLOCK', 1000)
+
+    class Handler(webui.AppHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_file(path, 'application/zip', sha, download='a.zip')
+
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    # One connection throughout: every answer must leave it ready for the next.
+    conn = http.client.HTTPConnection('127.0.0.1', srv.server_address[1], timeout=5)
+
+    def get(**headers):
+        conn.request('GET', '/', headers={k.replace('_', '-'): v for k, v in headers.items()})
+        res = conn.getresponse()
+        return res, res.read()
+
+    try:
+        res, body = get()
+        assert res.status == 200 and body == data
+        assert res.getheader('X-Content-SHA256') == sha
+        assert res.getheader('Accept-Ranges') == 'bytes'
+        res, body = get(Range='bytes=9000-')
+        assert res.status == 206 and body == data[9000:]
+        assert res.getheader('Content-Range') == f'bytes 9000-{len(data) - 1}/{len(data)}'
+        assert res.getheader('X-Content-SHA256') == sha
+        res, body = get(Range=f'bytes={len(data)}-')
+        assert res.status == 416 and body == b''
+        assert res.getheader('Content-Range') == f'bytes */{len(data)}'
+        res, body = get(Range='bytes=9000-', If_Range=f'"{sha}"')
+        assert res.status == 206
+        res, body = get(Range='bytes=9000-', If_Range='"other"')
+        assert res.status == 200 and body == data
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
 @pytest.mark.parametrize('host', ['10.42.0.1', '192.168.52.200', 'racecar-neo-0.local'])
 def test_port_80_pages_are_same_origin(webui, host):
     # nginx passes Host without a port; the browser's Origin on port 80 has none either.

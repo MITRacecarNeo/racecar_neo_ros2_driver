@@ -31,6 +31,7 @@ def start_args(**over):
         'groups': None, 'topics': None, 'exclude': None, 'storage': None,
         'compression': None, 'split_size': None, 'split_time': None, 'stop_size': None,
         'stop_after': None, 'notes': None, 'surface': None, 'owner': 'cli',
+        'map': None, 'mapping_session': None,
     }  # fmt: skip
     args.update(over)
     return SimpleNamespace(**args)
@@ -170,6 +171,15 @@ class TestTerrainGroup:
         assert topics[:2] == ['/mux_out', '/encoder/speed']
         assert '/imu/lsm9ds1/raw' in topics and '/map' in topics
         assert not [t for t in topics if t.startswith('/camera')]
+
+
+def test_link_group_holds_what_a_simulator_replays():
+    config = mission_data.load_config(ROOT / 'config')
+    assert 'link' not in [g['id'] for g in mission_data.groups_view(config)]
+    topics = mission_data.topics(config, ['link'])
+    assert {'/mux/state', '/odom/integrated', '/autonomy/pose', '/map', '/scan', '/tf',
+            '/tf_static', '/racecar/info'} <= set(topics)  # fmt: skip
+    assert not [t for t in topics if t.startswith('/camera')]
 
 
 def bag_with(tmp_path, name='20261209_100000_run', files=1, meta=None):
@@ -317,6 +327,31 @@ def run_supervisor(tmp_path, **spec_over):
     return proc, bag
 
 
+class TestMappingWatch:
+    @pytest.fixture
+    def watch(self, monkeypatch):
+        mc = load_script('map_control')
+        car = SimpleNamespace(session='s1', running=True)
+        monkeypatch.setattr(mc, 'read_mode_file', lambda: {'AUTONOMY_SESSION': car.session})
+        monkeypatch.setattr(mc, 'unit_running', lambda: car.running)
+        return car, sup.MappingWatch('s1')
+
+    def test_a_short_stop_keeps_the_recording(self, watch):
+        car, w = watch
+        assert not w.ended(0)
+        car.running = False
+        assert not w.ended(1) and not w.ended(15)
+        car.running = True
+        assert not w.ended(16)
+        car.running = False
+        assert not w.ended(17) and not w.ended(31.9) and w.ended(32)
+
+    def test_another_session_ends_it_at_once(self, watch):
+        car, w = watch
+        car.session = 's2'
+        assert w.ended(0)
+
+
 class TestSupervisor:
     def test_stop_finalizes_and_records_why(self, tmp_path, lease_dir):
         proc, bag = run_supervisor(tmp_path)
@@ -346,6 +381,22 @@ class TestSupervisor:
         proc, bag = run_supervisor(tmp_path, min_free=1e18)
         assert proc.wait(timeout=10) == 0
         assert rl.read_recording(bag)['ended_reason'] == 'storage'
+
+    def test_ends_with_its_mapping_run(self, tmp_path, lease_dir, monkeypatch):
+        conf = tmp_path / 'autonomy.conf'
+        conf.write_text('AUTONOMY_SESSION=s1\n')
+        monkeypatch.setenv('RACECAR_AUTONOMY_CONF', str(conf))
+        # Answers `is-active UNIT` for the supervisor.
+        monkeypatch.setenv('RACECAR_SYSTEMCTL', 'echo active')
+        proc, bag = run_supervisor(tmp_path, owner='mapper', map='room', mapping_session='s1')
+        time.sleep(2.5)
+        assert proc.poll() is None and rl.read_state()['mapping_session'] == 's1'
+        conf.write_text('AUTONOMY_SESSION=s2\n')
+        assert proc.wait(timeout=10) == 0
+        meta = rl.read_recording(bag)
+        assert meta['ended_reason'] == 'map' and 'map' in rl.ENDINGS
+        assert (meta['map'], meta['mapping_session']) == ('room', 's1')
+        assert (bag / 'metadata.yaml').read_text() == 'finalized'
 
     def test_refused_while_another_records(self, tmp_path, lease_dir):
         assert record_lease.lease('planner', 'other').take()

@@ -13,6 +13,8 @@ ExecStart=/home/racecar/ros2_ws/src/racecar_neo_ros2_driver/scripts/ros_exec.sh 
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=10
+# Only the server stops with the unit: a mapping run's recording goes on.
+KillMode=process
 Environment=HOME=/home/racecar
 # RACECAR_DATA_DIR, from racecar-data.service.
 EnvironmentFile=-/run/racecar/environment

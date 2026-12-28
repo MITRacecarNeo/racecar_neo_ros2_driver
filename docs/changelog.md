@@ -62,6 +62,13 @@ All notable changes to this project will be documented in this file. The format 
   sim link row in `racecar status`. Setup installs `ros-jazzy-rosbridge-suite`.
 - `/api/v1/info` and `/api/v1/state` on port 8084: the car's description and
   map state for a simulator.
+- Sim Link maps and recordings: while the link is on, a simulator can start,
+  save and stop a map, start and stop a recording, and download saved maps
+  and recordings as data packages (port 8084 `/api/v1`, `scripts/link_api.py`).
+  It is refused while something drives or another map is in use, and the
+  Mapper says when a simulator started something. Downloads resume.
+- `racecar map start NAME --record` records the run; the recording ends when
+  mapping does. New recording group Simulator.
 - `/mux/state`: the source being driven from, the bumpers and the speed caps,
   as JSON on change and twice a second. `/racecar/info`: the car's version,
   frames, calibration and caps, while Sim Link is on.
@@ -85,6 +92,9 @@ All notable changes to this project will be documented in this file. The format 
   the recorder's memory cache is about a second of data instead of 100 MiB.
 - Bags are listed by the time they were recorded, not by their folder's last
   change, and `racecar log analyze` picks the newest the same way.
+- A data package's `created` time is the recording's end, and its files carry
+  the recording's date, so packaging it again gives the same file.
+- A recording started with a map goes on when the Mapper restarts.
 - `racecar log` wording: a refused start names who records, and the mission
   summary counts retries.
 
@@ -94,6 +104,8 @@ All notable changes to this project will be documented in this file. The format 
   recorder refused the pair and quit. The pattern now filters the topics.
 - `racecar log start` says so, with the recorder's reason, when the recorder
   quits at once.
+- Stopping a map could take 15 s: slam_toolbox can hang while it shuts down.
+  It now gets 4 s; the autosave is written before that.
 - The Browser stopped starting after Ubuntu's automatic updates replaced
   Mozilla's Firefox with the snap package, which cannot run in the
   Browser's screen. `racecar setup browser` keeps Firefox out of automatic
