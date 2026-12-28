@@ -197,6 +197,16 @@ def test_health_in_help_and_completion():
     assert 'COMPREPLY=( $(compgen -W "all power link nvme shake poke --seconds --help"' in text
 
 
+def test_simlink_dispatches_to_its_script(tmp_path, monkeypatch):
+    stub = tmp_path / 'simlink.py'
+    stub.write_text('import sys; print("simlink", *sys.argv[1:])\n')
+    monkeypatch.setenv('RACECAR_SIMLINK_SCRIPT', str(stub))
+    assert _run('simlink', 'on').stdout.strip() == 'simlink on'
+    text = TOOL.read_text()
+    assert 'simlink <action>' in text
+    assert 'COMPREPLY=( $(compgen -W "on off status --help"' in text
+
+
 class TestService:
     def test_default_action_is_status(self):
         result = _run('service')

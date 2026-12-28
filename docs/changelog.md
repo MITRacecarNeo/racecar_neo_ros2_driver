@@ -55,6 +55,16 @@ All notable changes to this project will be documented in this file. The format 
   Presets, Sensors and Actuators sections of Data Capture; new groups Depth
   camera, IMU, Odometry, Battery, Lights. Presets of your own are saved from
   Data Capture or `racecar log preset save|delete`, in the car profile.
+- Sim Link (Tools, port 8093): one switch lets a simulator connect to the car,
+  off by default. The simulator reads the car's topics through rosbridge
+  (port 9090) and cannot publish, call a service, send a goal or set a
+  parameter (`config/simlink.yaml`). `racecar simlink on|off|status`, and a
+  sim link row in `racecar status`. Setup installs `ros-jazzy-rosbridge-suite`.
+- `/api/v1/info` and `/api/v1/state` on port 8084: the car's description and
+  map state for a simulator.
+- `/mux/state`: the source being driven from, the bumpers and the speed caps,
+  as JSON on change and twice a second. `/racecar/info`: the car's version,
+  frames, calibration and caps, while Sim Link is on.
 
 ### Changed
 
@@ -64,7 +74,7 @@ All notable changes to this project will be documented in this file. The format 
 - The Planner's Recording badge is replaced by the shared banner; "Not
   recording" stays.
 - 8080 app rows: Tools holds Terminal, Browser, Camera Label, Data
-  Capture and Data Review; Web Teleop, Line Follow and Wall Follow move to a new Dashboards
+  Capture, Data Review and Sim Link; Web Teleop, Line Follow and Wall Follow move to a new Dashboards
   row.
 - `ui/route.js` is versioned by a hash of the app addresses, so a browser
   fetches it again when an app is added; the 8080 launch page could not

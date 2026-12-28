@@ -119,6 +119,7 @@ class TestCli:
             'racecar-camlabel',
             'racecar-capture',
             'racecar-review',
+            'racecar-simlink',
         ]
 
     def test_runs_without_the_package_on_the_path(self, tmp_path):

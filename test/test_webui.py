@@ -138,6 +138,7 @@ PAGES = (
     'terminal.html',
     'capture.html',
     'review.html',
+    'simlink.html',
 )
 
 

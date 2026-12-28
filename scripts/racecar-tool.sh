@@ -1136,6 +1136,10 @@ __RC_CLEANUP_HELP__
             python3 "${RACECAR_NAV_SCRIPT:-$pkg_dir/scripts/racecar_nav.py}" "$@"
             ;;
 
+        simlink)
+            # The simulator link; see scripts/racecar_simlink.py.
+            python3 "${RACECAR_SIMLINK_SCRIPT:-$pkg_dir/scripts/racecar_simlink.py}" "$@"
+            ;;
         health)
             # Hardware checks over time with a saved report; see scripts/health.py.
             python3 "${RACECAR_HEALTH_SCRIPT:-$pkg_dir/scripts/health.py}" "$@"
@@ -1360,6 +1364,7 @@ Commands:
                                               next start or load
                         Poses are in the map frame: meters, meters, radians.
     nav <action>        Drive to a pose on the loaded map with Nav2 (goal, cancel, status).
+    simlink <action>    Connect a simulator to the car (on, off, status).
     log <action>        Record and analyze ROS 2 bags. Actions:
                           start [name]        record; bag is <timestamp>_<name>
                                                 --topics A B    default: all
@@ -1417,7 +1422,7 @@ _racecar_complete() {
     local sub="${COMP_WORDS[1]:-}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "build test source cd teleop launch lint udev watchdog service setup eth wifi desktop library log calibrate profile disk data cleanup map status health handbook check nav help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "build test source cd teleop launch lint udev watchdog service setup eth wifi desktop library log calibrate profile disk data cleanup map status health handbook check nav simlink help" -- "$cur") )
         return
     fi
 
@@ -1469,6 +1474,9 @@ _racecar_complete() {
             ;;
         disk)
             COMPREPLY=( $(compgen -W "status setup format check" -- "$cur") )
+            ;;
+        simlink)
+            COMPREPLY=( $(compgen -W "on off status --help" -- "$cur") )
             ;;
         health)
             COMPREPLY=( $(compgen -W "all power link nvme shake poke --seconds --help" -- "$cur") )

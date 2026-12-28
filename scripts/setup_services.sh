@@ -20,6 +20,7 @@
 #   racecar-terminal.service  terminal app (port 8086), from the 8080 tile
 #   racecar-capture.service   Data Capture (port 8091), from the 8080 tile
 #   racecar-review.service    Data Review (port 8092), from the 8080 tile
+#   racecar-simlink.service   Sim Link (port 8093), from the 8080 tile
 #
 # After install: `sudo systemctl start racecar-teleop` or reboot.
 set -eo pipefail
@@ -46,6 +47,7 @@ INSTALL_ONLY=(
     racecar-planner.service
     racecar-capture.service
     racecar-review.service
+    racecar-simlink.service
 )
 
 changed=0

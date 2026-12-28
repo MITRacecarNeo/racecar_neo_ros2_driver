@@ -490,6 +490,18 @@ def _eth(*addrs):
     return ''.join(f'2: eth0    inet {a} brd 192.168.52.255 scope global eth0\n' for a in addrs)
 
 
+def test_sim_link_row(diag, monkeypatch):
+    link = diag.simlink
+    monkeypatch.setattr(link, 'link_on', lambda: False)
+    assert diag.sim_link_check().detail == 'off'
+    monkeypatch.setattr(link, 'link_on', lambda: True)
+    monkeypatch.setattr(link, 'app_request', lambda: {'on': True, 'clients': 1})
+    row = diag.sim_link_check()
+    assert (row.status, row.detail) == (diag.OK, 'on, 1 simulator connected')
+    monkeypatch.setattr(link, 'app_request', lambda: None)
+    assert diag.sim_link_check().status == diag.WARN
+
+
 V6_DEFAULT = 'default via fe80::1 dev eth0 proto ra metric 100\n'
 
 

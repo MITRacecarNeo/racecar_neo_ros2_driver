@@ -206,6 +206,13 @@ class FakeViewer:
     def touch(self):
         self.touched += 1
 
+    def car_info(self):
+        return {'link_interface': '1.0', 'services': {'simlink': False}}
+
+    def link_state(self):
+        self.touch()
+        return {'mode': 'mapping', 'link_clients': 1}
+
     def snapshot(self, trail_from, trail_id):
         return {'status': {'mode': 'localization'}, 'trail': {'from': trail_from, 'id': trail_id}}
 
@@ -233,6 +240,9 @@ class BusyJob:
 
     def state(self):
         return {'running': False}
+
+    def link_state(self):
+        return {'running': False, 'action': None, 'client': None, 'started': None, 'result': None}
 
 
 @pytest.fixture
@@ -312,9 +322,39 @@ class TestHttp:
         res, _ = request(server, 'POST', '/api/trail/clear', {})
         assert res.status == 200 and mv.Handler.viewer.cleared == 1
 
+    def test_link_info_answers_while_the_link_is_off(self, mv, server, monkeypatch):
+        monkeypatch.setattr(mv.simlink, 'link_on', lambda: False)
+        res, data = request(server, 'GET', '/api/v1/info')
+        assert res.status == 200 and json.loads(data)['services']['simlink'] is False
+
+    def test_link_state_needs_the_link(self, mv, server, monkeypatch):
+        monkeypatch.setattr(mv.simlink, 'link_on', lambda: False)
+        res, data = request(server, 'GET', '/api/v1/state')
+        assert res.status == 503
+        assert json.loads(data) == {'ok': False, 'message': 'Sim Link is off'}
+        assert mv.Handler.viewer.touched == 0
+        monkeypatch.setattr(mv.simlink, 'link_on', lambda: True)
+        res, data = request(server, 'GET', '/api/v1/state')
+        state = json.loads(data)
+        assert res.status == 200 and state['mode'] == 'mapping'
+        assert set(state['job']) == {'running', 'action', 'client', 'started', 'result'}
+
     def test_unknown_path(self, server):
         assert request(server, 'GET', '/nope')[0].status == 404
         assert request(server, 'POST', '/nope', {})[0].status == 404
+
+
+def test_job_result_for_a_simulator(mv):
+    job = mv.Job(['true'])
+    assert job.link_state()['action'] is None and job.link_state()['result'] is None
+    job.argv, job.running, job.started = ['save'], True, 5.0
+    assert job.link_state() == {
+        'running': True, 'action': 'save', 'client': None, 'started': 5.0, 'result': None,
+    }  # fmt: skip
+    job.running, job.code = False, 0
+    assert job.link_state()['result'] == 'ok'
+    job.code = 1
+    assert job.link_state()['result'] == 'failed'
 
 
 def test_viewer_subscribes_only_while_polled(mv, monkeypatch):

@@ -506,6 +506,35 @@ bag (.mcap) ─▶ bag_review.summary ─▶ summary.json ─▶ /api/bag     ma
 On the page one playback time and one time window serve every tab. The
 expanded view is a class on the `#stage` element, so a tab keeps its state.
 
+### Sim Link
+
+`scripts/simlink_app.py` (`racecar-simlink.service`, port 8093, tools group),
+page `scripts/simlink.html`, CLI `scripts/racecar_simlink.py`.
+
+```
+simulator ── ws :9090 ────▶ rosbridge_websocket, rosapi_node   children of simlink_app.py
+          │                   config/simlink.yaml: reads listed topics, writes nothing
+          └─ http :8084 ──▶ mapview.py  /api/v1/info, /api/v1/state
+simlink_app.py ── /racecar/info (latched) ──▶ rosbridge
+mux_node ──────── /mux/state (latched) ─────▶ rosbridge
+```
+
+- `Bridge` starts both programs when the switch turns on and stops them when
+  it turns off. A program that exits is started again, up to five times in a
+  row. As children of the unit they end with the app.
+- `config/simlink.yaml` names a topic, service and action that do not exist
+  in its closed lists: rosbridge takes an empty list as no limit, and
+  `topics_glob` applies to publishing as well. `test/test_simlink_bridge.py`
+  tries every write against it, and against an open bridge.
+- `racecar_neo_ros2_driver/simlink.py` builds the description served as
+  `/racecar/info` and `/api/v1/info`: speed range from the firmware's report,
+  frames, calibration and caps from the car profile. An unknown value is null.
+- `/api/v1/info` always answers; `/api/v1/state` answers 503 while the link is
+  off. The link counts as on while a program listens on port 9090
+  (`simlink.listening`, from `/proc/net/tcp`).
+- rosbridge runs on the EventsExecutor: 52% of a core with one client reading
+  13 topics, against 92% on the default executor.
+
 ### Files app
 
 `scripts/files_app.py` (`racecar-files.service`, port 8089, core group),
@@ -638,6 +667,8 @@ patterns on `/dotmatrix/pixels`.
 | `/mux_out` | `ackermann_msgs/AckermannDriveStamped` | `mux_node` | `throttle_node` |
 | `/mux/override` | `std_msgs/UInt32` | `dashboard.py` | `mux_node` |
 | `/mux/override_active` | `std_msgs/Bool` (latched) | `mux_node` | `dashboard.py`, `dotmatrix_node`, `pit_node` |
+| `/mux/state` | `std_msgs/String` (latched JSON, on change and 2 Hz) | `mux_node` | simulators through rosbridge |
+| `/racecar/info` | `std_msgs/String` (latched JSON) | `simlink_app.py`, while the link is on | simulators through rosbridge |
 | `/motor` | `ackermann_msgs/AckermannDriveStamped` | `throttle_node` | `pit_node` |
 | `/imu/lsm9ds1`, `/imu/lsm9ds1/raw` | `sensor_msgs/Imu` | `pit_node` | `imu_fusion_node`, `calibrate_imu.py` |
 | `/mag`, `/mag/raw` | `sensor_msgs/MagneticField` | `pit_node` | `calibrate_mag.py` |
@@ -1194,6 +1225,7 @@ node's `<name>_config` launch argument.
 | `slam_mapping.yaml`, `slam_localization.yaml` | `slam_toolbox`, `lifecycle_manager_slam` | frames, laser range 0.3 to 12 m, node spacing, loop closure |
 | `amcl.yaml` | `amcl`, `map_server`, `lifecycle_manager_localization` | motion and laser models, particles, beam skipping, update distances |
 | `foxglove.yaml` | `foxglove_bridge` (autonomy launch, when on) | port, topic whitelist, `/initialpose` as the only client topic |
+| `simlink.yaml` | `rosbridge_websocket`, `rosapi_node` (Sim Link) | port, readable topics, closed write lists; no per-car override |
 | `foxglove_layout.json` | Lichtblick, imported by hand (not a node file) | 3D view, status table, pose plot |
 | `battery.yaml` | `battery_guard.py` | capacity, measured curve, cell count, load correction (`r_internal_ohm` above `curve_amps`), floor per cell, warning and shutdown minutes, capacity learning, `shutdown_enabled` |
 | `health.yaml` | `scripts/health.py` (not a node file) | connectors for `racecar health poke`, in prompt order |

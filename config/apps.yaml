@@ -126,6 +126,17 @@ apps:
     startable: true
     desc: Replay, plot and cut recordings
 
+  - id: simlink
+    name: Sim Link
+    icon: link
+    port: 8093
+    path: simlink
+    group: tools
+    unit: racecar-simlink
+    exclusive: false
+    startable: true
+    desc: Connect a simulator to the car
+
   - id: webteleop
     name: Web Teleop
     icon: gamepad

@@ -35,7 +35,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import features  # noqa: E402, I100  sibling script, after the path insert
-from racecar_neo_ros2_driver import drive_lease, units  # noqa: E402
+from racecar_neo_ros2_driver import drive_lease, simlink, units  # noqa: E402
 from racecar_neo_ros2_driver.geometry import yaw_of  # noqa: E402
 from racecar_neo_ros2_driver.term import paint, use_color  # noqa: E402, F401  used by health
 import sysinfo  # noqa: E402
@@ -643,7 +643,19 @@ def check_network() -> list[Check]:
     else:
         out.append(Check(g, 'desktop', OK, f'headless ({default_target})'))
 
+    out.append(sim_link_check())
     return out
+
+
+def sim_link_check() -> Check:
+    g, name = 'network', 'sim link'
+    if not simlink.link_on():
+        return Check(g, name, OK, 'off')
+    state = simlink.app_request()
+    if state is None or not state.get('on'):
+        return Check(g, name, WARN, f'port {simlink.BRIDGE_PORT} open, not by Sim Link')
+    count = state.get('clients')
+    return Check(g, name, OK, f'on, {count} simulator{"" if count == 1 else "s"} connected')
 
 
 # ---------------------------------------------------------------------------

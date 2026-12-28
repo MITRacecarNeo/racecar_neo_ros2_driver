@@ -62,6 +62,7 @@ sudo apt-get install -y \
     ros-jazzy-rqt-common-plugins \
     ros-jazzy-rqt-image-view \
     ros-jazzy-foxglove-bridge \
+    ros-jazzy-rosbridge-suite \
     ros-dev-tools \
     python3-colcon-common-extensions \
     python3-rosdep \

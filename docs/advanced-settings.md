@@ -19,6 +19,7 @@ setting cuts your current connection.
 - [Bootloader EEPROM](#bootloader-eeprom)
 - [Per-car parameters](#per-car-parameters)
 - [Foxglove bridge](#foxglove-bridge)
+- [Simulator link](#simulator-link)
 - [Mapping limits](#mapping-limits)
 - [Speed cap](#speed-cap)
 - [Battery guard](#battery-guard)
@@ -205,6 +206,20 @@ To connect from Lichtblick:
 
 The layout shows a top-down 3D view of the map, scan, particles, and pose
 following the car, a table of `/autonomy/status`, and a plot of the pose.
+
+## Simulator link
+
+| | |
+|---|---|
+| Default | off |
+| Change | `racecar simlink on`, or the switch in Sim Link |
+| Revert | `racecar simlink off`, closing the app, or a reboot |
+| Safe path | any |
+
+rosbridge serves the topics in `config/simlink.yaml` on port 9090, without a
+password, to anyone on the car's network. The file takes no per-car override:
+its closed lists (publish, services, actions, parameters) are what keeps a
+client from driving the car, and rosbridge reads an empty list as open.
 
 ## Mapping limits
 

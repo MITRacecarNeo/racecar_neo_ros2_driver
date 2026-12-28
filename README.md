@@ -30,6 +30,7 @@ This package is the v2 successor to [`racecar-neo-ros2-backend`](https://github.
 - [Files app](#files-app)
 - [Connections page](#connections-page)
 - [Browser app](#browser-app)
+- [Sim Link](#sim-link)
 - [Maps](#maps)
 - [Navigation](#navigation)
   - [Planner](#planner)
@@ -1176,6 +1177,20 @@ waypoints; a single goal is a mission of one.
   Relocalizing. AMCL updates once a second without the car moving.
   Driving the car a little or Set pose helps. The mission continues once the
   car is localized again, with no time limit; Stop ends it.
+
+## Sim Link
+
+The Sim Link tile in Tools opens `http://<robot>/simlink/`, which connects a
+simulator to the car. One switch turns the connection on; it is off when the
+app opens, after a reboot, and once the app is closed.
+
+- A connected simulator reads the car's topics (`ws://<robot>:9090`,
+  rosbridge) and its description and map state
+  (`http://<robot>:8084/api/v1/`). It cannot drive the car, change a setting
+  or read the camera.
+- Anyone on the car's network can read those topics while the switch is on.
+- `racecar simlink on`, `off` and `status` do the same from a terminal.
+  `racecar status` has a sim link row.
 
 ## Maps
 

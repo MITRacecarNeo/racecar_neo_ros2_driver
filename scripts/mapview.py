@@ -13,6 +13,9 @@ ROS. Start, save, stop, load, and keep run `racecar map`
 its output. Set pose publishes /initialpose with the spread `racecar map load`
 uses; Find me calls /autonomy/global_localization.
 
+/api/v1/ is for a simulator, and its shape does not follow the page: info
+always answers, state only while Sim Link is on.
+
 Run by scripts/racecar-mapview.service. The page is scripts/mapview.html.
 """
 
@@ -36,10 +39,11 @@ import features
 import labkit
 import map_control as mc
 import numpy as np
-from racecar_neo_ros2_driver import apps, autonomy as au, frames
+from racecar_neo_ros2_driver import apps, autonomy as au, frames, simlink
 from racecar_neo_ros2_driver.check_words import check_row
 from racecar_neo_ros2_driver.geometry import yaw_of
 from racecar_neo_ros2_driver.maps import map_root, valid_name
+from racecar_neo_ros2_driver.pit_info import parse_info
 import sysinfo
 import webui
 import yaml
@@ -71,6 +75,8 @@ FIND_TIMEOUT_SEC = 5.0
 # Same spread as the start pose of `racecar map load` (config/autonomy.yaml,
 # start_spread_xy_m and start_spread_yaw_deg).
 SET_POSE_SD = (0.25, 10.0)
+# Longest wait for the firmware report and a scan before /api/v1/info answers without them.
+INFO_WAIT_SEC = 1.5
 ACTIONS = ('start', 'save', 'stop', 'load', 'recover')
 
 
@@ -269,12 +275,14 @@ class Job:
         self.lines: list[str] = []
         self.code: int | None = None
         self.running = False
+        self.started: float | None = None
 
     def start(self, argv: list[str]) -> bool:
         with self._lock:
             if self.running:
                 return False
             self.argv, self.lines, self.code, self.running = argv, [], None, True
+            self.started = time.time()
         threading.Thread(target=self._run, args=(argv,), daemon=True).start()
         return True
 
@@ -309,6 +317,18 @@ class Job:
                 'running': self.running,
                 'code': self.code,
                 'lines': list(self.lines),
+            }
+
+    def link_state(self) -> dict[str, Any]:
+        """Return the running or last job as a simulator reads it."""
+        with self._lock:
+            done = self.code is not None and not self.running
+            return {
+                'running': self.running,
+                'action': self.argv[0] if self.argv else None,
+                'client': None,
+                'started': self.started,
+                'result': ('ok' if self.code == 0 else 'failed') if done else None,
             }
 
 
@@ -356,6 +376,9 @@ class Viewer:
         self.map_info: dict[str, Any] | None = None
         self.map_gz = b''
         self.map_version = 0
+        self.firmware: dict[str, str] = {}
+        self.last_scan: Any = None
+        self.link_clients = 0
         self.sys: dict[str, Any] = {}
         self._cpu = CpuMeter()
         self._laser = frames.laser_mount(mc.current_frames())
@@ -387,6 +410,7 @@ class Viewer:
         from racecar_neo_ros2_driver.qos import LATCHED
         from rclpy.qos import qos_profile_sensor_data
         from sensor_msgs.msg import LaserScan
+        from std_msgs.msg import Int32, String
         from std_srvs.srv import Trigger
 
         latched = LATCHED
@@ -396,6 +420,8 @@ class Viewer:
             n.create_subscription(PoseWithCovarianceStamped, '/autonomy/pose', self._on_pose, 10),
             n.create_subscription(OccupancyGrid, '/map', self._on_map, latched),
             n.create_subscription(LaserScan, '/scan', self._on_scan, qos_profile_sensor_data),
+            n.create_subscription(String, '/pit/firmware', self._on_firmware, latched),
+            n.create_subscription(Int32, '/client_count', self._on_clients, latched),
         ]
         self._publisher = n.create_publisher(PoseWithCovarianceStamped, '/initialpose', 10)
         self._client = n.create_client(Trigger, '/autonomy/global_localization')
@@ -411,6 +437,7 @@ class Viewer:
         self._publisher = self._client = None
         self.status, self.pose, self.scan = {}, None, []
         self.map_info, self.map_gz = None, b''
+        self.link_clients = 0
 
     def _watch(self) -> None:
         while True:
@@ -487,6 +514,7 @@ class Viewer:
 
     def _on_scan(self, msg: Any) -> None:
         now = time.monotonic()
+        self.last_scan = msg
         if now - self._scan_at < SCAN_PERIOD_SEC or self.pose is None:
             return
         self._scan_at = now
@@ -495,6 +523,39 @@ class Viewer:
         )
         with self._lock:
             self.scan = points
+
+    def _on_firmware(self, msg: Any) -> None:
+        self.firmware = parse_info(msg.data.encode())
+
+    def _on_clients(self, msg: Any) -> None:
+        self.link_clients = msg.data
+
+    def car_info(self) -> dict[str, Any]:
+        """Return /racecar/info's JSON, after a short wait for the firmware and a scan."""
+        self.touch()
+        deadline = time.monotonic() + INFO_WAIT_SEC
+        while (not self.firmware or self.last_scan is None) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        services = {
+            'autonomy': self.node.count_publishers('/autonomy/status') > 0,
+            'mapview': True,
+            'simlink': simlink.link_on(),
+        }
+        return simlink.car_info(webui.driver_version(), services, self.firmware, self.last_scan)
+
+    def link_state(self) -> dict[str, Any]:
+        """Return the map state a simulator polls."""
+        self.touch()
+        with self._lock:
+            status, pose = dict(self.status), self.pose
+        return {
+            'mode': status.get('mode'),
+            'map': status.get('map') or None,
+            'localized': status.get('localized') == 'true',
+            'pose': None if pose is None else [round(v, 3) for v in pose],
+            'twin': False,
+            'link_clients': self.link_clients,
+        }
 
     def _on_map(self, msg: Any) -> None:
         info = msg.info
@@ -602,6 +663,13 @@ class Handler(webui.AppHandler):
                 self._grid(*payload)
         elif url.path == '/api/checks':
             self.send_json({**checks_view(), 'job': self.checks.state()})
+        elif url.path == '/api/v1/info':
+            self.send_json(self.viewer.car_info())
+        elif url.path == '/api/v1/state':
+            if simlink.link_on():
+                self.send_json({**self.viewer.link_state(), 'job': self.job.link_state()})
+            else:
+                self.send_json({'ok': False, 'message': simlink.OFF_MESSAGE}, 503)
         elif url.path == '/api/driving':
             self.send_json({'apps': mc.running_driving_apps()})
         elif url.path == '/api/maps':

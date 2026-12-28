@@ -1,0 +1,17 @@
+[Unit]
+Description=RACECAR Neo Sim Link (port 8093)
+After=network.target
+
+[Service]
+Type=exec
+User=racecar
+Group=racecar
+ExecStart=/home/racecar/ros2_ws/src/racecar_neo_ros2_driver/scripts/ros_exec.sh python3 /home/racecar/ros2_ws/src/racecar_neo_ros2_driver/scripts/simlink_app.py
+Restart=on-failure
+RestartSec=5
+Environment=HOME=/home/racecar
+Environment=ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+WorkingDirectory=/home/racecar/ros2_ws
+
+[Install]
+WantedBy=multi-user.target

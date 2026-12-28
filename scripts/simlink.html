@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en" data-app="Sim Link">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RACECAR Neo Sim Link</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<script src="ui/bags.js?v={{asset}}"></script>
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
+<style>
+main { max-width: 560px; margin: 0 auto; padding: var(--rcn-space-4); }
+main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
+.switch { position: relative; width: 52px; height: 30px; flex: none; }
+.switch input { opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; position: relative; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: 15px; background: var(--rcn-steel); transition: background 0.15s; }
+.switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--rcn-paper); transition: transform 0.15s; }
+.switch input:checked + span { background: var(--rcn-orange); }
+.switch input:checked + span::after { transform: translateX(22px); }
+.switch input:focus-visible + span { outline: 2px solid var(--rcn-focus); outline-offset: 2px; }
+.switch:has(input:disabled) { opacity: 0.45; }
+.switch input:disabled { cursor: default; }
+.facts { margin-top: var(--rcn-space-4); }
+.facts div { display: flex; justify-content: space-between; gap: var(--rcn-space-4); padding: 6px 0; }
+.facts span { color: var(--rcn-text-muted); }
+.facts b { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.facts .off { opacity: 0.45; }
+.err { color: var(--rcn-crimson); margin-top: var(--rcn-space-2); }
+.err:empty { display: none; }
+</style>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <span class="rcn-title">Sim Link</span>
+  <span class="rcn-spacer"></span>
+</header>
+<main>
+  <section class="rcn-section">
+    <div class="rcn-head"><h2>Simulator connection</h2><label class="switch"><input type="checkbox" role="switch" id="link" aria-label="Simulator connection" disabled><span></span></label></div>
+    <div id="loading" role="progressbar" aria-label="Simulator connection"></div>
+    <div class="err" id="error" role="alert"></div>
+    <div class="facts">
+      <div><span>Car address</span><b id="address"></b></div>
+      <div><span>Simulators connected</span><b id="clients"></b></div>
+      <div><span>Teleop</span><b id="teleop"></b></div>
+      <div><span>Autonomy</span><b id="autonomy"></b></div>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+const { $ } = RcnUi;
+const loading = RcnBags.progressBar($('loading'));
+let busy = false;
+
+$('address').textContent = location.hostname;
+
+function show(state) {
+  $('link').checked = state.on || state.starting;
+  $('link').disabled = busy || state.starting || (!state.teleop && !state.on);
+  loading(busy || state.starting);
+  $('error').textContent = state.message || '';
+  $('clients').textContent = state.on ? state.clients : '-';
+  $('address').parentElement.classList.toggle('off', !state.on);
+  $('clients').parentElement.classList.toggle('off', !state.on);
+  for (const name of ['teleop', 'autonomy']) {
+    $(name).textContent = state[name] ? 'Running' : 'Not running';
+    $(name).parentElement.classList.toggle('off', !state[name]);
+  }
+}
+
+async function poll() {
+  if (!busy && !document.hidden) {
+    try {
+      const state = await (await fetch('api/state')).json();
+      if (!busy) show(state);
+    } catch (err) { /* lost.js covers a closed app */ }
+  }
+  setTimeout(poll, 1000);
+}
+
+$('link').onchange = async () => {
+  const on = $('link').checked;
+  busy = true;
+  $('link').disabled = true;
+  $('error').textContent = '';
+  loading(true);
+  let state = null;
+  try {
+    const reply = await fetch('api/link', { method: 'POST', body: JSON.stringify({ on }) });
+    if (reply.ok) state = await reply.json();
+  } catch (err) { /* the next poll shows the state */ }
+  busy = false;
+  if (state) show(state); else loading(false);
+};
+
+poll();
+</script>
+</body>
+</html>

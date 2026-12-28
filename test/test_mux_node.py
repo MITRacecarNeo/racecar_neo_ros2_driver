@@ -1,10 +1,12 @@
 """Unit tests for mux_node: mode selection, arming, RC authority, arbitration."""
 
+import json
 from types import SimpleNamespace
 
 from racecar_neo_ros2_driver.mux_node import (
     arming_ready,
     joy_is_centered,
+    mux_state,
     MuxMode,
     MuxNode,
     pressed,
@@ -465,3 +467,44 @@ class TestOverrideMode:
         assert mux._override_mode(6.6) is None
         assert mux._override_pub.sent == [True, False]
         assert 'Safety override off' in mux._log.lines
+
+
+class TestStateReport:
+    def test_idle_applies_no_cap(self):
+        state = mux_state(MuxMode.IDLE, (False, False), 0.15, None)
+        assert state['source'] == 'idle' and state['cap']['applied'] is None
+        assert state['cap']['speed'] == 0.15
+
+    def test_the_lowest_cap_applies(self):
+        state = mux_state(MuxMode.GAMEPAD, (True, False), 0.15, 0.02)
+        assert (state['source'], state['lb'], state['rb']) == ('gamepad', True, False)
+        assert state['cap'] == {'sim': None, 'speed': 0.15, 'mapping': 0.02, 'applied': 0.02}
+
+    def test_no_simulator_drives(self):
+        state = mux_state(MuxMode.AUTONOMY, (False, True), None, None)
+        assert state['twin'] is False and state['sim_publishers'] == 0
+        assert state['guard'] == {'active': False, 'range_m': None}
+        assert state['cap']['applied'] is None and state['rc'] is None
+
+    def test_bumpers_read_released_once_the_gamepad_is_stale(self):
+        mux = _Mux()
+        assert MuxNode._bumpers(mux, 5.0) == (False, False)
+        mux.joy(5.0, gp=1, ao=1)
+        assert MuxNode._bumpers(mux, 5.1) == (True, True)
+        assert MuxNode._bumpers(mux, 5.6) == (False, False)
+
+    def test_published_on_change_and_twice_a_second(self):
+        mux = _Mux()
+        sent = []
+        mux._state_pub = SimpleNamespace(publish=lambda m: sent.append(json.loads(m.data)))
+        mux._state, mux._state_at, mux._mapping = {}, 0.0, False
+        mux._speed_cap, mux._mapping_cap = None, 0.02
+        mux._bumpers = lambda now: MuxNode._bumpers(mux, now)
+        for now, mode in ((5.0, MuxMode.IDLE), (5.02, MuxMode.IDLE), (5.04, MuxMode.AUTONOMY),
+                          (5.06, MuxMode.AUTONOMY), (5.55, MuxMode.AUTONOMY)):  # fmt: skip
+            MuxNode._report(mux, mode, now)
+        assert [s['source'] for s in sent] == ['idle', 'autonomy', 'autonomy']
+        assert all(s['stamp'] > 0 for s in sent)
+        mux._mapping = True
+        MuxNode._report(mux, MuxMode.AUTONOMY, 5.6)
+        assert sent[-1]['cap']['applied'] == 0.02
