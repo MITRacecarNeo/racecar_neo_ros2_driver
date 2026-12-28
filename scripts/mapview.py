@@ -544,10 +544,13 @@ class Viewer:
         return simlink.car_info(webui.driver_version(), services, self.firmware, self.last_scan)
 
     def link_state(self) -> dict[str, Any]:
-        """Return the map state a simulator polls."""
+        """Return the map state a simulator polls; mode is None until the first status is in."""
         self.touch()
         with self._lock:
             status, pose = dict(self.status), self.pose
+        if self.node.count_publishers('/autonomy/status') == 0:
+            # The last status outlives the autonomy service that sent it.
+            status, pose = {'mode': 'off'}, None
         return {
             'mode': status.get('mode'),
             'map': status.get('map') or None,

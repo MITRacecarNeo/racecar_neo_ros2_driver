@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 from conftest import load_script
 import numpy as np
@@ -342,6 +343,23 @@ class TestHttp:
     def test_unknown_path(self, server):
         assert request(server, 'GET', '/nope')[0].status == 404
         assert request(server, 'POST', '/nope', {})[0].status == 404
+
+
+def test_link_mode_is_off_without_the_autonomy_service(mv):
+    publishers = 0
+    viewer = mv.Viewer.__new__(mv.Viewer)
+    viewer._lock = threading.Lock()
+    viewer.gate = mv.webui.IdleGate(10.0)
+    viewer.node = SimpleNamespace(count_publishers=lambda _topic: publishers)
+    viewer.link_clients = 1
+    viewer.status, viewer.pose = {'mode': 'mapping', 'map': 'lab', 'localized': 'true'}, (1, 2, 0)
+    state = viewer.link_state()
+    assert (state['mode'], state['map'], state['pose']) == ('off', None, None)
+    assert state['localized'] is False
+    publishers = 1
+    assert viewer.link_state()['mode'] == 'mapping' and viewer.link_state()['map'] == 'lab'
+    viewer.status = {}
+    assert viewer.link_state()['mode'] is None
 
 
 def test_job_result_for_a_simulator(mv):
