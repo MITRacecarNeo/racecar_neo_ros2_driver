@@ -77,7 +77,7 @@ class TestParts:
         assert MODEL_NODES - decks <= set(pa.PARTS) | set(pa.ALIASES) | set(pa.STRUCTURES)
 
     def test_model_file_matches_when_present(self, pa):
-        model = Path('/mnt/nvme/data/models/car') / pa.MODEL_NAME
+        model = Path('/mnt/nvme/data/models/car') / pa.car_model.MODEL_NAME
         if not model.is_file():
             pytest.skip('no model on this machine')
         import struct
@@ -207,9 +207,9 @@ class TestHttp:
 
     def test_model_with_etag(self, pa, server, monkeypatch, tmp_path):
         assert request(server, '/model')[0].status in (200, 404)
-        glb = tmp_path / pa.MODEL_NAME
+        glb = tmp_path / pa.car_model.MODEL_NAME
         glb.write_bytes(b'glTF' + b'\0' * 16)
-        monkeypatch.setattr(pa, 'model_path', lambda: glb)
+        monkeypatch.setattr(pa.car_model, 'model_path', lambda: glb)
         res, data = request(server, '/model')
         assert res.status == 200 and data.startswith(b'glTF')
         tag = res.getheader('ETag')

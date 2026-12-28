@@ -489,7 +489,14 @@ bag (.mcap) ─▶ bag_review.summary ─▶ summary.json ─▶ /api/bag     ma
   open and seeks only on a jump.
 - `/api/body`: roll, pitch, heading, the car's acceleration without gravity,
   and turn rate at up to 20 Hz (`bag_plots.Signals.attitude`). The page draws
-  the body on a 2D canvas.
+  the floor, the acceleration arrow and the turn arc on a 2D canvas.
+- `/api/car.glb`: a small copy of the Car Profile model
+  (`car_model.small_path`): vertices merged per 4 mm and parts per material,
+  15 MB to under 1 MB. It is made on first use, kept beside the model as
+  `*_small1.glb` with the model's date, and made again when that differs.
+  `web/car3d.js` draws it with three.js on a hidden canvas from the 2D
+  drawing's viewpoint, and the page copies it in. Without a model or WebGL
+  the page draws a simple shape.
 - `/api/map.png`: a saved map with its geometry in `X-Map-Info`.
 - `/api/download`: the package, streamed; the connection closes after it.
 - POST `/api/plots`: PNGs the page draws from its charts, saved in the bag's

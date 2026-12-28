@@ -29,7 +29,9 @@ All notable changes to this project will be documented in this file. The format 
   a data package, delete, and a low-storage list of the largest bags. One
   playback bar moves every view to the same moment.
 - Data Review sensors: color and depth camera frames, the lidar from above,
-  and a 3D body driven by the IMU (`scripts/bag_sensors.py`).
+  and the car's 3D model moved by the IMU (`scripts/bag_sensors.py`). The
+  car makes a small copy of the Car Profile model for it on first use
+  (`scripts/car_model.py`).
 - Data Review topics and displays lists: the recording's topics, and every
   view it can show or the topics that view lacks.
 - Data Review expanded view: a tab, plot or sensor fills the window, and a

@@ -11,6 +11,12 @@
 <script src="ui/recording.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
+<script type="importmap">
+{ "imports": {
+  "three": "./ui/vendor/three/three.module.min.js?v={{asset}}",
+  "three/addons/": "./ui/vendor/three/"
+} }
+</script>
 <style>
 main { max-width: 1200px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
@@ -77,6 +83,8 @@ table.counts .n { text-align: right; font-variant-numeric: tabular-nums; white-s
 .tile .view { height: 240px; background: var(--rcn-ink); }
 .tile .view[data-solo] { cursor: zoom-in; }
 .view.turn { cursor: grab; touch-action: none; }
+.tile .view.turn { background: #3a3744; }
+#sview.turn { background: #3a3744; }
 .add { border: 1px dashed var(--rcn-border); color: var(--rcn-text-muted); cursor: pointer; align-items: center; justify-content: center; min-height: 200px; font: 600 15px var(--rcn-font-sans); }
 .add:hover { color: var(--rcn-text); border-color: var(--rcn-accent); }
 .read { position: absolute; left: 8px; bottom: 6px; display: flex; gap: var(--rcn-space-3); font: 600 13px/18px var(--rcn-font-sans); font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -1001,7 +1009,18 @@ body.locked { overflow: hidden; }
     ctx.closePath(); ctx.fill();
   }
 
-  // The IMU body: a car built of simple solids, meters, x forward, y left, z up.
+  // The car's own 3D model, loaded when an IMU body first shows: null until then,
+  // false on a car without a model or in a browser without WebGL.
+  let model3d = null;
+  function loadModel() {
+    if (model3d !== null) return;
+    model3d = 'loading';
+    import('./ui/car3d.js?v={{asset}}').then((m) => m.load('api/car.glb')).catch(() => false).then((car) => {
+      model3d = car;
+      for (const p of panes) if (p.id === 'imu') drawSensor(p);
+    });
+  }
+  // In its place then: a car built of simple solids, meters, x forward, y left, z up.
   const block = (x0, x1, y0, y1, z0, z1, color) => ({ color, pts: [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
     faces: [[3, 2, 1, 0], [4, 5, 6, 7], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]] });
   // A round solid along y (a wheel) or z (the lidar).
@@ -1032,6 +1051,7 @@ body.locked { overflow: hidden; }
     return a.map((v, n) => v + f * (b[n] - v));
   }
   function drawBody(ctx, w, h, p) {
+    loadModel();
     if (!bodyRows) return;
     const at = bodyAt(playT);
     if (!at) {
@@ -1048,7 +1068,7 @@ body.locked { overflow: hidden; }
       return [cy * x2 - sy * y1, sy * x2 + cy * y1, z2];
     };
     const [ca, sa, ce, se] = [Math.cos(view3d.az), Math.sin(view3d.az), Math.cos(view3d.el), Math.sin(view3d.el)];
-    const k = Math.min(w, h * 1.25) / 0.85;
+    const k = Math.min(w, h * 1.25) / 0.75;
     // Screen x and y, and how near the eye a point is.
     const seen = ([x, y, z]) => {
       const u = -sa * x + ca * y, d = ca * x + sa * y;
@@ -1059,7 +1079,11 @@ body.locked { overflow: hidden; }
     ctx.strokeStyle = token('--rcn-steel'); ctx.lineWidth = 1; ctx.beginPath();
     for (let g = -4; g <= 4; g++) { line([g * 0.1, -0.4, floor], [g * 0.1, 0.4, floor]); line([-0.4, g * 0.1, floor], [0.4, g * 0.1, floor]); }
     ctx.stroke();
-    const solids = CAR.map((s) => {
+    if (model3d && model3d.draw) {
+      const car = model3d.draw(w, h, window.devicePixelRatio || 1, k, view3d.az, view3d.el, roll * rad, pitch * rad, yaw * rad);
+      if (car) ctx.drawImage(car, 0, 0, w, h); else model3d = false;
+    }
+    const solids = (model3d === false ? CAR : []).map((s) => {
       const src = s.pts.map(world), pts = src.map(seen);
       return { ...s, src, pts, near: pts.reduce((m, v) => m + v[2], 0) / pts.length };
     }).sort((a, b) => a.near - b.near);

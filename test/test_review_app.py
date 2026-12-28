@@ -83,6 +83,28 @@ def test_the_page_asks_only_for_endpoints_the_server_has():
     assert [p for p in asked if f"'/{p}'" not in code] == []
 
 
+def test_car_model(server, bag_root, monkeypatch):
+    import test_car_model
+
+    monkeypatch.setattr(ra.car_model, 'model_path', lambda: None)
+    assert request(server, 'GET', '/api/car.glb')[0].status == 404
+    source = Path(ra.bag_api.bag_root()) / 'car.glb'
+    source.write_bytes(test_car_model.grid_glb())
+    monkeypatch.setattr(ra.car_model, 'model_path', lambda: source)
+    res, data = request(server, 'GET', '/api/car.glb')
+    assert res.status == 200 and data.startswith(b'glTF')
+    again = {'If-None-Match': res.getheader('ETag')}
+    assert request(server, 'GET', '/api/car.glb', headers=again)[0].status == 304
+
+
+def test_the_3d_car_is_optional():
+    # Loaded by the pane that needs it; the drawn shape stands in when it fails.
+    html = (SCRIPTS / 'review.html').read_text()
+    assert "import('./ui/car3d.js?v={{asset}}')" in html and '.catch(() => false)' in html
+    assert 'model3d === false ? CAR : []' in html
+    assert html.index('type="importmap"') < html.index('ui/charts.js')
+
+
 def test_unit():
     unit = (SCRIPTS / 'racecar-review.service').read_text()
     assert 'review_app.py' in unit and 'EnvironmentFile=-/run/racecar/environment' in unit

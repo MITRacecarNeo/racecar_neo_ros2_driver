@@ -22,7 +22,6 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -37,7 +36,8 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import handbook  # noqa: E402, I100  sibling scripts, after the path insert
+import car_model  # noqa: E402, I100  sibling scripts, after the path insert
+import handbook  # noqa: E402
 import pty_job  # noqa: E402
 from racecar_neo_ros2_driver import apps, car_profile, frames  # noqa: E402
 from racecar_neo_ros2_driver.check_words import (  # noqa: E402, F401
@@ -60,7 +60,6 @@ HEALTH = HERE / 'health.py'
 # Health steps that need a person moving the car: their own buttons, not in Run all.
 GUIDED = ('shake', 'poke')
 CAR_SETUP = HERE / 'car_setup.py'
-MODEL_NAME = 'racecar_neo_v2_high.glb'
 IDLE_SEC = 10.0
 RATE_WINDOW_SEC = 2.0
 ABOUT_TIMEOUT_SEC = 2.0
@@ -170,30 +169,6 @@ NOT_IN_MODEL = (
 )  # fmt: skip
 
 
-def model_path() -> Path | None:
-    from racecar_neo_ros2_driver import data_root
-
-    path = data_root.data_dir('models/car') / MODEL_NAME
-    return path if path.is_file() else None
-
-
-@dataclass
-class ModelFile:
-    path: Path
-    etag: str
-    size: int
-
-
-def model_file() -> ModelFile | None:
-    """Return the model with an ETag from its size and modification time."""
-    path = model_path()
-    if path is None:
-        return None
-    st = path.stat()
-    tag = hashlib.sha1(f'{st.st_size}:{st.st_mtime_ns}'.encode()).hexdigest()[:16]
-    return ModelFile(path, f'"{tag}"', st.st_size)
-
-
 # Parts that read the 8080 battery summary (/api/battery).
 POWER_PARTS = ('battery', 'power_sensor')
 # Handbook pages left out of the menu; their routes still work.
@@ -255,7 +230,7 @@ def car_view(about: dict[str, Any] | None = None) -> dict[str, Any]:
         'record': info.get('record') or {},
         'calibration': calibration_rows(),
         'about': about if about is not None else fetch_about(),
-        'model': model_path() is not None,
+        'model': car_model.model_path() is not None,
     }
 
 
@@ -731,7 +706,7 @@ class Handler(webui.AppHandler):
         if path in ('/', '/index.html'):
             self.page(PAGE)
         elif path == '/model':
-            self._model()
+            car_model.send(self, car_model.file_of(car_model.model_path()))
         elif path == '/api/car':
             self.send_json(car_view())
         elif path == '/api/part':
@@ -835,18 +810,6 @@ class Handler(webui.AppHandler):
 
     def _redirect(self, to: str) -> None:
         self.send(302, b'', 'text/plain', headers={'Location': to})
-
-    def _model(self) -> None:
-        model = model_file()
-        if model is None:
-            self.send(404, b'no model on this car', 'text/plain')
-            return
-        headers = {'ETag': model.etag}
-        if self.headers.get('If-None-Match') == model.etag:
-            self.send(304, b'', 'model/gltf-binary', cache='no-cache', headers=headers)
-            return
-        self.send(200, model.path.read_bytes(), 'model/gltf-binary', cache='no-cache',
-                  headers=headers)  # fmt: skip
 
     def _image(self, name: str) -> None:
         target = (handbook.IMG_DIR / Path(name).name).resolve()

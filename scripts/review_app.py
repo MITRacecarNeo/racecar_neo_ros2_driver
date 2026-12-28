@@ -26,6 +26,7 @@ sys.path.insert(0, str(HERE))
 import bag_api  # noqa: E402, I100  sibling scripts, after the path insert
 import bag_review  # noqa: E402
 import bag_sensors  # noqa: E402
+import car_model  # noqa: E402
 import racecar_log  # noqa: E402
 from racecar_neo_ros2_driver import apps  # noqa: E402
 import webui  # noqa: E402
@@ -113,6 +114,8 @@ class Handler(webui.AppHandler):
             self.page(PAGE)
         elif url.path == '/api/bags':
             self.send_json(self.bags.view())
+        elif url.path == '/api/car.glb':
+            car_model.send(self, car_model.file_of(car_model.small_path()))
         elif url.path == '/api/maps':
             self.send_json({'maps': bag_review.saved_maps()})
         elif url.path in ('/api/frame', '/api/body'):

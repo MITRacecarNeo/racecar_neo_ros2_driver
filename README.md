@@ -989,8 +989,9 @@ a recording for its tabs:
   moves playback there.
 - Plots: tiles you add, remove and pick from a list. Save and Save all give
   PNG images to download or keep in the recording's `plots/` folder.
-- Sensors: color camera, depth camera, lidar from above, and a 3D body that
-  tilts and turns with the IMU (drag it to look around).
+- Sensors: color camera, depth camera, lidar from above, and the car in 3D,
+  tilting and turning with the IMU (drag it to look around). A car without
+  its 3D model, or a browser without WebGL, shows a simple shape.
 - Mission: legs, pauses and result of a Planner mission.
 
 One playback bar (play, scrub, 1x to 8x) moves every tab to the same moment.
