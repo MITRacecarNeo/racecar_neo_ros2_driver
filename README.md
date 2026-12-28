@@ -1196,6 +1196,9 @@ app opens, after a reboot, and once the app is closed.
 - Anyone on the car's network can do the same while the switch is on.
 - `racecar simlink on`, `off` and `status` do the same from a terminal.
   `racecar status` has a sim link row.
+- While a simulator is connected, the car logs the connection once a second:
+  WiFi signal, delays, unsent data and processor load. The newest 20 logs are
+  kept in `dashboards/simlink/` in the [data root](#car-data).
 
 ## Maps
 

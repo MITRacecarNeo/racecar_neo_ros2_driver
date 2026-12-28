@@ -529,6 +529,12 @@ mux_node ──────── /mux/state (latched) ─────▶ rosbri
 - `racecar_neo_ros2_driver/simlink.py` builds the description served as
   `/racecar/info` and `/api/v1/info`: speed range from the firmware's report,
   frames, calibration and caps from the car profile. An unknown value is null.
+- `scripts/link_log.py` writes one CSV row a second while a client is
+  connected, to `dashboards/simlink/link_<date>_<time>.csv` under the data
+  root (newest 20 kept). `unsent_kb`, `resent` and `rtt_ms` come from `ss` on
+  port 9090, the radio columns from `iw`, `sent_kbps` counts everything on
+  that interface. `time_utc` lines up with a client's own log. Late data with
+  `unsent_kb` near 0 waited inside rosbridge or at the client.
 - `/api/v1/info` always answers; everything else answers 503 while the link is
   off. The link counts as on while a program listens on port 9090
   (`simlink.listening`, from `/proc/net/tcp`).

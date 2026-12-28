@@ -60,6 +60,9 @@ All notable changes to this project will be documented in this file. The format 
   (port 9090) and cannot publish, call a service, send a goal or set a
   parameter (`config/simlink.yaml`). `racecar simlink on|off|status`, and a
   sim link row in `racecar status`. Setup installs `ros-jazzy-rosbridge-suite`.
+- Sim Link logs its connection once a second while a simulator is connected
+  (`dashboards/simlink/`): WiFi signal and rates, unsent and resent data, round
+  trip and processor load.
 - `/api/v1/info` and `/api/v1/state` on port 8084: the car's description and
   map state for a simulator.
 - Sim Link maps and recordings: while the link is on, a simulator can start,

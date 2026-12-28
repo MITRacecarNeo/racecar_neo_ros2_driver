@@ -5,7 +5,8 @@ Sim Link on port 8093 (/simlink/): connect a simulator to the car.
 One switch, off when the app starts. On runs rosbridge and rosapi as child
 processes with config/simlink.yaml, which lets a client read the listed topics
 and change nothing, and publishes /racecar/info. While it is on the Mapper
-also answers a simulator's requests for maps and recordings (link_api.py).
+also answers a simulator's requests for maps and recordings (link_api.py),
+and link_log.py records how the connection does.
 Off stops both and closes port 9090. The children belong to
 racecar-simlink.service, so closing the app, Clear apps or a reboot turns the
 link off.
@@ -32,7 +33,8 @@ from urllib.parse import urlparse
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from racecar_neo_ros2_driver import apps, simlink  # noqa: E402, I100  after the path insert
+import link_log  # noqa: E402, I100  after the path insert
+from racecar_neo_ros2_driver import apps, simlink  # noqa: E402
 from racecar_neo_ros2_driver.paths import config_dir  # noqa: E402
 from racecar_neo_ros2_driver.pit_info import parse_info  # noqa: E402
 import webui  # noqa: E402
@@ -88,6 +90,12 @@ class Bridge:
     @property
     def on(self) -> bool:
         return self.wanted and self._listening()
+
+    @property
+    def pid(self) -> int | None:
+        """Rosbridge's process id while the link is on."""
+        procs = self._procs
+        return procs[0][1].pid if self.wanted and procs else None
 
     def start(self) -> None:
         """Start the children and return once the port is open; message says why not."""
@@ -177,6 +185,7 @@ class Link:
         self.firmware: dict[str, str] = {}
         self.scan: Any = None
         self.clients = 0
+        self.log = link_log.LinkLog()
         threading.Thread(target=self._watch, daemon=True).start()
 
     def switch(self, on: bool) -> None:
@@ -195,6 +204,10 @@ class Link:
                 self.sync(now)
             except Exception as exc:  # noqa: BLE001  a bad profile file must not end the watch
                 print(f'simlink: /racecar/info not updated: {exc}', flush=True)
+            try:
+                self.log.tick(self.bridge.wanted, self.bridge.pid)
+            except Exception as exc:  # noqa: BLE001  the log must not end the watch
+                print(f'simlink: no link log row: {exc}', flush=True)
 
     def sync(self, now: float) -> None:
         """Open or close the ROS side to match the link, and refresh /racecar/info."""
