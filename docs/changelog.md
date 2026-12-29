@@ -78,6 +78,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- `racecar library install` and setup install the labs at the tag pinned in
+  `config/student_library.yaml`, not the newest commit on `main`.
 - `racecar log status` shows who records, the file count, and how many of
   the asked topics the recorder subscribed to; while a calibration records it
   says so.

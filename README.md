@@ -297,7 +297,7 @@ racecar map load room_1             # localize on a saved map
 racecar profile                     # this car's settings in ~/.config/racecar
 racecar data                        # where the car's data goes, free space
 racecar disk                        # the NVMe data drive; setup, format, check
-racecar library install             # pinned student library and the labs from main
+racecar library install             # pinned student library and labs
 racecar library --list              # student library folders under ~/jupyter_ws
 racecar help                        # full usage
 ```
@@ -1327,10 +1327,10 @@ start or load; see [docs/advanced-settings.md](docs/advanced-settings.md),
 Setup installs the student library and labs named in `config/student_library.yaml`:
 
 - The library repo at its pinned tag, read-only in `/opt/racecar-neo/library-<tag>/`. Its `library/` folder is linked at `~/jupyter_ws/racecar-neo/library`.
-- The labs repo's `labs/` folder at the tip of `main`, in `~/jupyter_ws/racecar-neo/labs`. Setup installs them only when that folder does not exist.
+- The labs repo's `labs/` folder at its pinned tag, in `~/jupyter_ws/racecar-neo/labs`. Setup installs them only when that folder does not exist.
 
 ```bash
-racecar library install             # pinned library, and fresh labs from main
+racecar library install             # pinned library and labs
 racecar library install --no-labs   # library only; labs stay as they are
 racecar library --status            # selected library, pinned and installed versions
 ```

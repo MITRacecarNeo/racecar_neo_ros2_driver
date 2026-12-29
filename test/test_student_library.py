@@ -1,4 +1,4 @@
-"""scripts/student_library.py: pinned library in /opt, labs from main, backups, selection."""
+"""scripts/student_library.py: pinned library in /opt, pinned labs, backups, selection."""
 
 import argparse
 import importlib.util
@@ -47,9 +47,7 @@ class FakeRun:
                 (dest / 'library' / 'racecar_core.py').write_text('')
         elif args[:2] == ['git', '--git-dir']:
             verb = args[3]
-            if verb == 'describe':
-                out = self.describe + '\n'
-            elif verb == 'rev-parse':
+            if verb == 'rev-parse':
                 out = 'abc1234\n'
             elif verb == 'archive':
                 self.archive = Path(args[args.index('-o') + 1])
@@ -69,7 +67,7 @@ PIN = {
     'library_repo': 'https://github.com/MITRacecarNeo/racecar-neo-library',
     'tag': 'v0.9.3-bot',
     'labs_repo': 'https://github.com/MITRacecarNeo/racecar-neo-outreach-labs',
-    'branch': 'main',
+    'labs_tag': 'v0.9.0-bot',
 }
 
 
@@ -80,7 +78,7 @@ def quiet(_line):
 class TestPin:
     def test_shipped_pin(self, sl):
         pin = sl.load_pin()
-        assert pin['tag'].endswith('-bot') and pin['branch'] == 'main'
+        assert pin['tag'].endswith('-bot') and pin['labs_tag'].endswith('-bot')
         assert pin['library_repo'].endswith('racecar-neo-library')
         assert pin['labs_repo'].endswith('racecar-neo-outreach-labs')
 
@@ -137,7 +135,7 @@ class TestInstall:
         assert len(moved) == 1 and moved[0].name.endswith('racecar-neo-library-untracked')
         assert (moved[0] / 'mine.py').read_text() == 'x'
 
-    def test_existing_labs_move_to_backups_then_main_is_cloned(self, sl, tmp_path):
+    def test_existing_labs_move_to_backups_then_the_pinned_tag_is_installed(self, sl, tmp_path):
         jws, backups = tmp_path / 'jws', tmp_path / 'backups'
         (jws / 'labs' / '.git').mkdir(parents=True)
         (jws / 'labs' / 'grand_prix.py').write_text('student work')
@@ -147,10 +145,17 @@ class TestInstall:
         assert moved[0].name.endswith('racecar-neo-labs-v0.9.0-bot-3-gabc123')
         assert (moved[0] / 'grand_prix.py').read_text() == 'student work'
         assert (jws / 'labs' / 'lab_a').is_dir() and not (jws / 'labs' / 'labs').exists()
-        assert sl.describe(jws / 'labs', run) == 'v0.9.0-bot-3-gabc123'
+        assert sl.describe(jws / 'labs', run) == 'v0.9.0-bot'
+        assert [
+            'git',
+            '--git-dir',
+            str(tmp_path / 'cache'),
+            'rev-parse',
+            'v0.9.0-bot^{commit}',
+        ] in (run.calls)
         assert not (jws / '.labs.new').exists() and not run.archive.exists()
         archive = [c for c in run.calls if 'archive' in c][0]
-        assert archive[-2:] == ['main', 'labs']
+        assert archive[-2:] == ['v0.9.0-bot', 'labs']
 
     def test_second_install_fetches_the_cache(self, sl, tmp_path):
         jws, cache, run = tmp_path / 'jws', tmp_path / 'cache', FakeRun()

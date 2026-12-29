@@ -1322,7 +1322,7 @@ through sudo. `diagnose.check_data_root` gives the `racecar status` row, and
 
 ## Student library
 
-`config/student_library.yaml` pins the library tag and the labs branch.
+`config/student_library.yaml` pins the library and labs tags.
 `scripts/student_library.py` (`racecar library install`, run by
 `setup_jupyter.sh` with `--labs-if-missing`) clones the library as root into
 `/opt/racecar-neo/library-<tag>/`, precompiles it, and points the
