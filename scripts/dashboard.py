@@ -130,7 +130,7 @@ MONITORED = {
     'pit': {'topic': '/imu/lsm9ds1', 'label': 'PIT board', 'supervised': True},
     'throttle': {'topic': '/motor', 'label': 'Throttle', 'supervised': True},
     'mux': {'topic': '/mux_out', 'label': 'Mux', 'supervised': True},
-    'gamepad': {'topic': '/gamepad_drive', 'label': 'Gamepad', 'supervised': True},
+    'gamepad': {'topic': '/gamepad_drive', 'label': 'Controller', 'supervised': True},
     'imu_fusion': {'topic': '/imu/fused', 'label': 'IMU fusion', 'supervised': True},
     'lidar': {'topic': '/scan', 'label': 'RPLIDAR', 'supervised': True},
     'realsense': {'topic': '/camera/color', 'label': 'RealSense D435i', 'supervised': True},

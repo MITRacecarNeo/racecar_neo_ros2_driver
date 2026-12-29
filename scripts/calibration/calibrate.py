@@ -99,7 +99,7 @@ DYNAMICS_KEYS = tuple(
 )
 ODOM_SETUP = (
     'Use a room with walls or furniture nearby.\n'
-    'Clear about 2 meters around the car for driving circles.\n'
+    'Use a clear area of about 3 by 3 meters for driving circles.\n'
     'Clear a straight path of 3 to 5 meters that ends at a wall or furniture.'
 )
 

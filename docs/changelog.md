@@ -98,6 +98,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Handbook: every page rewritten with the browser steps first and the result to
+  look for after each step. The ESC throttle calibration uses the released
+  firmware files, and the dynamics calibration after it is optional.
+- The gamepad is called the controller in the apps and tools.
 - Checks page: the checks by category, each with its result and age; a check
   opens with its last values, how to place the car, and Run. A result from
   before the last restart or calibration is grayed out.

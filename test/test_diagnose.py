@@ -971,4 +971,4 @@ class TestGamepadCheck:
         assert check.status == diag.FAIL and '/dev/input/js*' in check.detail
 
     def test_gamepad_not_matched_by_usb_id(self, diag):
-        assert all(label != 'Gamepad' for _ident, label in diag.USB_DEVICES)
+        assert all(label != 'Controller' for _ident, label in diag.USB_DEVICES)

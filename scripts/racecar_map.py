@@ -45,7 +45,7 @@ def join_pose(argv: list[str]) -> list[str]:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog='racecar map',
-        description='Build, save, and load maps. Start teleop first. Drive with the gamepad.',
+        description='Build, save, and load maps. Start teleop first. Drive with the controller.',
     )
     sub = p.add_subparsers(dest='action', required=True, metavar='ACTION')
 

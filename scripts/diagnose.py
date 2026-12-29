@@ -114,7 +114,7 @@ SENSOR_TOPICS = [
     TopicSpec('/rc/channels', 'FlySky RC', 200.0, PIT_FLOOR_FRAC),
     # Capped by edgetpu_node's inference_rate_hz, not by the camera.
     TopicSpec('/edgetpu/inference', 'Coral inference', 15.0),
-    TopicSpec('/joy', 'Gamepad', 16.0),
+    TopicSpec('/joy', 'Controller', 16.0),
 ]
 
 # The six topics decoded from the shared Teensy telemetry frame.
@@ -493,14 +493,14 @@ def realsense_library_check(library: str, camera: str) -> Check:
 def gamepad_check(nodes: list[str]) -> Check:
     """Report the first joystick device and its name; any USB ID counts."""
     if not nodes:
-        return Check('devices', 'Gamepad', FAIL, 'no /dev/input/js* (plug in the receiver)')
+        return Check('devices', 'Controller', FAIL, 'no /dev/input/js* (plug in the receiver)')
     name = ''
     try:
         dev = Path(nodes[0]).name
         name = (Path('/sys/class/input') / dev / 'device' / 'name').read_text().strip()
     except OSError:
         pass
-    return Check('devices', 'Gamepad', OK, f'{nodes[0]} {name}'.strip())
+    return Check('devices', 'Controller', OK, f'{nodes[0]} {name}'.strip())
 
 
 def service_check(unit: str, state: dict[str, str] | None) -> Check:

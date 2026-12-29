@@ -242,7 +242,7 @@ class TestHttp:
         res, data = request(server, '/handbook/installation')
         assert res.status == 200 and b'api/handbook/' in data
         page = json.loads(request(server, '/api/handbook/health')[1])
-        assert page['title'] == 'Health checks'
+        assert page['title'] == 'Health Checks'
         assert request(server, '/handbook/nope')[0].status == 404
         assert request(server, '/handbook')[0].status == 302
 

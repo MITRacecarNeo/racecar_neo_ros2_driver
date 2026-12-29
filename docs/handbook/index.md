@@ -1,10 +1,9 @@
-# RACECAR Neo handbook
+# RACECAR Neo Handbook
 
-This handbook sets up a new RACECAR Neo car and keeps it healthy. Follow the
-pages in order on a new car. Each step says how to place the car, what to
-run, what a pass looks like, and where to go when it fails.
+This handbook covers the setup, checks and calibration of the RACECAR Neo.
+On a new car, follow the pages in order.
 
-## Power safety {#power-safety}
+## Power Safety {#power-safety}
 
 - Never leave the car on battery when nobody is with it.
 - After any shutdown, turn off the power switch.
@@ -14,32 +13,36 @@ run, what a pass looks like, and where to go when it fails.
 
 1. [Installation](installation.md): the operating system, the driver, and the
    guided car setup.
-2. [Health checks](health.md): the checks that show every part of the car
-   works.
-3. [Calibration](calibration.md): the ESC, the sensors, and the car's
-   measurements.
-4. [Upgrade](upgrade.md): an existing car onto a new driver release.
+2. [Health Checks](health.md): status, sensor, driving, power and wiring
+   checks.
+3. [Calibration](calibration.md): ESC setup, sensor and driving calibration,
+   and the car record.
+4. [Upgrade](upgrade.md): a new driver release on a car that is already set up.
 
-Problems not covered here are in the
-[troubleshooting guide](../troubleshooting.md).
+For other problems, see the [troubleshooting guide](../troubleshooting.md).
 
-## Setup order
+## Setup Order
+
+Before the guided setup:
+
+1. [Install the operating system](installation.md#os-image).
+2. [Install the driver](installation.md#driver-install).
+3. [Fit the hardware](installation.md#hardware-fitting).
+
+The guided setup has 13 steps, numbered as on the Setup page:
 
 | Step | Task | Page |
 | ---- | ---- | ---- |
-| 1 | Operating system on the SD card | [Installation](installation.md#os-image) |
-| 2 | Driver install | [Installation](installation.md#driver-install) |
-| 3 | Hardware fitting | [Installation](installation.md#hardware-fitting) |
-| 4 | Hardware connection check | [Installation](installation.md#hardware) |
-| 5 | NVMe data drive | [Installation](installation.md#nvme) |
-| 6 | Car identity | [Installation](installation.md#identity) |
-| 7 | Access point | [Installation](installation.md#access_point) |
-| 8 | Reboot | [Installation](installation.md#reboot) |
-| 9 | Teensy firmware | [Installation](installation.md#firmware) |
-| 10 | Student library and camera firmware | [Installation](installation.md#extras) |
-| 11 | ESC setup | [Calibration](calibration.md#esc-program-settings), then [Installation](installation.md#esc) |
-| 12 | Car geometry | [Installation](installation.md#measurements) |
-| 13 | Car record | [Installation](installation.md#record) |
-| 14 | Car calibration | [Installation](installation.md#calibration), then [Calibration](calibration.md#sensor-calibration) |
-| 15 | Hardware health check | [Health checks](health.md#health-run) |
-| 16 | Profile backup | [Installation](installation.md#finish) |
+| 1 | Hardware connection check | [Installation](installation.md#hardware) |
+| 2 | NVMe data drive | [Installation](installation.md#nvme) |
+| 3 | Car identity | [Installation](installation.md#identity) |
+| 4 | Access point | [Installation](installation.md#access_point) |
+| 5 | Reboot | [Installation](installation.md#reboot) |
+| 6 | Teensy firmware | [Installation](installation.md#firmware) |
+| 7 | Student library and camera firmware | [Installation](installation.md#extras) |
+| 8 | ESC setup | [Calibration](calibration.md#esc-program-settings), then [Installation](installation.md#esc) |
+| 9 | Car geometry | [Installation](installation.md#measurements) |
+| 10 | Car record | [Installation](installation.md#record) |
+| 11 | Car calibration | [Installation](installation.md#calibration), then [Calibration](calibration.md#sensor-calibration) |
+| 12 | Hardware health check | [Health Checks](health.md#health-run) |
+| 13 | Profile backup | [Installation](installation.md#finish) |

@@ -254,7 +254,7 @@
       const stop = poller(id, 200, (d) => {
         live = !!d && d.source === 'autonomy' && !d.refused;
         note.textContent = !d || d.source === null ? 'No reading'
-          : d.refused || (d.source === 'autonomy' ? '' : d.source === 'gamepad' ? 'Release LB on the gamepad.' : 'Hold RB on the gamepad to turn the wheels.');
+          : d.refused || (d.source === 'autonomy' ? '' : d.source === 'gamepad' ? 'Release LB on the controller.' : 'Hold RB on the controller to turn the wheels.');
         paint();
       });
       return () => { letGo(); window.removeEventListener('blur', letGo); stop(); };

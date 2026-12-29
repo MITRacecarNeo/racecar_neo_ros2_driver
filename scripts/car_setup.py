@@ -469,7 +469,7 @@ def run_identity(car: Car) -> int:
 
 def run_hardware(car: Car) -> int:
     print('Turn the car off before you fit a part.')
-    print('If the gamepad fails, unplug its receiver and plug it back in.')
+    print('If the controller is missing, unplug its receiver and plug it back in.')
     return shell('status', '--quick', '--section', 'devices')
 
 

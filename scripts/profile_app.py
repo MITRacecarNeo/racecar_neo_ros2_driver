@@ -661,7 +661,7 @@ CALIBRATIONS = {
     'lidar': Calibration(
         'Sensors', 'Lidar', 'radar',
         'RPLIDAR yaw relative to the direction the car drives.',
-        '3 m straight',
+        '2 m straight',
     ),
     'camera': Calibration(
         'Sensors', 'Camera Mount', 'camera',
