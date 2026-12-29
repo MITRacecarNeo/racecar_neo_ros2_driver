@@ -2,10 +2,10 @@
 """
 Car Profile app on port 8088: the car's own page.
 
-The home page shows the 3D model of the car; a click on a part shows what it
-is, its live rate, its calibration and its place on the car. The sidebar
-leads to the handbook (docs/handbook/, rendered by handbook.py) and the
-setup, calibration and checks pages.
+The home page shows the 3D model of the car; a click on a part shows its live
+readings or a control for it (part_live.py), and its rates, calibration and
+place on the car. The sidebar leads to the setup, calibration and checks
+pages and the handbook (docs/handbook/, rendered by handbook.py).
 
 The model is not in the driver: it is read from models/car/ under the data
 root, so a car without it shows the part list without the 3D view.
@@ -38,6 +38,7 @@ sys.path.insert(0, str(HERE))
 
 import car_model  # noqa: E402, I100  sibling scripts, after the path insert
 import handbook  # noqa: E402
+import part_live  # noqa: E402
 import pty_job  # noqa: E402
 from racecar_neo_ros2_driver import apps, car_profile, frames  # noqa: E402
 from racecar_neo_ros2_driver.check_words import (  # noqa: E402, F401
@@ -88,17 +89,17 @@ PARTS: dict[str, Part] = {
     'lidar': Part(
         'Lidar',
         'top',
-        'RPLIDAR 2D laser scanner. It measures the distance to walls around the car.',
+        'RPLIDAR 2D laser scanner. Measures distances to objects around the car.',
         ('/scan',),
         ('lidar',),
         'laser_',
     ),
-    'dot_matrix': Part('Dot matrix', 'top', 'LED dot matrix display.'),
-    'led_strip': Part('LED strip', 'top', 'Light band around the car, 84 LEDs.'),
+    'dot_matrix': Part('Dot matrix', 'top', '8x24 dot matrix display.'),
+    'led_strip': Part('LED strip', 'top', 'RGB LED strip around the car.'),
     'realsense_camera': Part(
         'RealSense camera',
         'middle',
-        'Intel RealSense D435i: color, depth, and its own IMU.',
+        'Intel RealSense D435i camera. Has color, depth, and IMU sensors.',
         ('/camera/color', '/camera/depth', '/imu/realsense'),
         ('realsense', 'camera'),
         'camera_',
@@ -106,40 +107,47 @@ PARTS: dict[str, Part] = {
     'imu': Part(
         'IMU',
         'middle',
-        'LSM9DS1 board: accelerometer, gyroscope and magnetometer.',
-        ('/imu/lsm9ds1', '/mag'),
+        'LSM9DS1 9-axis IMU, fused with the D435i IMU. Accelerometer, gyroscope, and '
+        'magnetometer.',
+        ('/imu/fused', '/imu/lsm9ds1', '/mag'),
         ('imu', 'mag'),
         'imu_',
     ),
     'raspberry_pi': Part(
-        'Raspberry Pi 5', 'middle', 'The car computer. It runs ROS and every page the car serves.'
+        'Raspberry Pi 5',
+        'middle',
+        'The main computer on the car that runs ROS2 and the dashboard.',
     ),
     'teensy_pcb': Part(
-        'NEO-PIT board',
+        'NEO-PIT PCB',
         'middle',
-        'Teensy board for the motor, steering, IMU and displays.',
+        'The companion computer (Teensy 4.1) that runs the motors, steering, IMU, and displays.',
         ('/encoder/speed', '/battery/voltage', '/battery/current'),
     ),
     'battery': Part(
-        'Battery', 'middle', 'Powers the car.', ('/battery/state',), record=('battery',)
+        'Battery',
+        'middle',
+        'Gens Ace 5000 mAh 2S LiPo battery.',
+        ('/battery/state',),
+        record=('battery',),
     ),
     'power_sensor': Part(
         'Power sensor',
         'middle',
-        'Measures the battery voltage and current.',
+        'INA226. Measures the battery voltage and current.',
         ('/battery/voltage', '/battery/current'),
     ),
     'esc': Part(
         'ESC',
         'bottom',
-        'Electronic speed controller. It drives the motor.',
+        'Hobbywing 10BL60 electronic speed controller that drives the motor.',
         ('/motor',),
         record=('esc_model', 'esc_program', 'esc_calibration_date'),
     ),
     'motor': Part(
         'Motor',
         'bottom',
-        'Brushless drive motor with a wheel encoder.',
+        'LCE019 2845 sensored brushless motor that drives the wheels.',
         ('/encoder/speed',),
         ('odom', 'dynamics'),
         record=('motor', 'pinion', 'spur'),
@@ -147,12 +155,12 @@ PARTS: dict[str, Part] = {
     'steering_servo': Part(
         'Steering servo',
         'bottom',
-        'Servo that turns the front wheels.',
+        'Servo that turns the front two wheels.',
         ('/mux_out',),
         ('steering',),
         record=('servo',),
     ),
-    'wheels': Part('Wheels', 'bottom', 'Four wheels, Ackermann steering.', ('/odom',), ('odom',)),
+    'wheels': Part('Wheels', 'bottom', '', ('/odom',), ('odom',)),
 }
 # Wheel nodes open the wheels part.
 ALIASES = {f'wheel_{w}': 'wheels' for w in ('fl', 'fr', 'rl', 'rr')}
@@ -163,11 +171,19 @@ STRUCTURES = {
 }
 # Parts the model does not show.
 NOT_IN_MODEL = (
-    {'id': 'coral', 'label': 'Coral Edge TPU', 'what': 'M.2 accelerator for camera detections.',
-     'topics': ['/edgetpu/inference']},
-    {'id': 'encoder', 'label': 'Wheel encoder', 'what': 'Counts motor turns for the speed.',
-     'topics': ['/encoder/speed']},
-)  # fmt: skip
+    {
+        'id': 'coral',
+        'label': 'Coral Edge TPU',
+        'what': 'M.2 accelerator that enables advanced state predictions from sensors.',
+        'topics': ['/edgetpu/inference'],
+    },
+    {
+        'id': 'encoder',
+        'label': 'Wheel encoder',
+        'what': 'Counts motor turns and converts them into linear speed.',
+        'topics': ['/encoder/speed'],
+    },
+)
 
 
 # Parts that read the 8080 battery summary (/api/battery).
@@ -708,6 +724,7 @@ def checks_argv(names: list[str], run_all: bool, guided: str) -> list[str]:
 
 class Handler(webui.AppHandler):
     live: Live | None = None
+    views: part_live.PartLive | None = None
     job = pty_job.PtyJob()
     cache = 'no-store'
 
@@ -721,12 +738,20 @@ class Handler(webui.AppHandler):
             self.page(PAGE)
         elif path == '/model':
             car_model.send(self, car_model.file_of(car_model.model_path()))
+        elif path == '/api/car.glb':
+            car_model.send(self, car_model.file_of(car_model.small_path()))
+        elif path == '/api/live':
+            self._live(q.get('id', ''), q.get('since', '0'))
+        elif path in ('/api/live/color.jpg', '/api/live/depth.jpg'):
+            self._picture(Path(path).stem)
         elif path == '/api/car':
             self.send_json(car_view())
         elif path == '/api/part':
             self._part(q.get('id', ''))
         elif path == '/api/parts':
             self.send_json({'parts': {k: p.label for k, p in PARTS.items()},
+                            'decks': {k: p.deck for k, p in PARTS.items()},
+                            'views': {k: v[0] for k, v in part_live.VIEWS.items()},
                             'aliases': ALIASES,
                             'structures': {k: v[0] for k, v in STRUCTURES.items()},
                             'extra': list(NOT_IN_MODEL)})  # fmt: skip
@@ -773,7 +798,13 @@ class Handler(webui.AppHandler):
             return
         try:
             body = self.read_json()
-            if path == '/api/setup/run':
+            if path == '/api/live/control':
+                if self.views is None:
+                    self.send_json({'ok': False}, 503)
+                    return
+                self.views.control(str(body.get('what', '')), body.get('value'))
+                self.send_json({'ok': True})
+            elif path == '/api/setup/run':
                 step = str(body.get('step', ''))
                 argv = setup_argv(step, dict(body.get('values') or {}))
                 if not self.job.start(argv, step):
@@ -834,6 +865,25 @@ class Handler(webui.AppHandler):
         else:
             self.send(200, target.read_bytes(), 'image/png', cache=webui.CACHE_CONTROL)
 
+    def _live(self, part: str, since: str) -> None:
+        try:
+            start = float(since)
+        except ValueError:
+            start = 0.0
+        if part not in part_live.VIEWS:
+            self.send(404, b'no such view', 'text/plain')
+        elif self.views is None:
+            self.send(503, b'not ready', 'text/plain')
+        else:
+            self.send_json(self.views.state(part, start))
+
+    def _picture(self, name: str) -> None:
+        data = self.views.picture(name) if self.views is not None else None
+        if data is None:
+            self.send(503, b'no frame', 'text/plain')
+        else:
+            self.send(200, data, 'image/jpeg', cache='no-store')
+
     def _part(self, node: str) -> None:
         car = car_view()
         try:
@@ -858,10 +908,14 @@ def main() -> int:
 
     rclpy.init()
     Handler.live = Live()
+    Handler.views = part_live.PartLive(Handler.live.node)
     print(f'profile: http://0.0.0.0:{port()}', flush=True)
-    webui.serve(
-        port(), Handler, spin=webui.ros_spinner(Handler.live.node), cleanup=Handler.live.shutdown
-    )
+
+    def cleanup() -> None:
+        Handler.views.shutdown()
+        Handler.live.shutdown()
+
+    webui.serve(port(), Handler, spin=webui.ros_spinner(Handler.live.node), cleanup=cleanup)
     return 0
 
 

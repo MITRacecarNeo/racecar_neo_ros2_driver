@@ -74,6 +74,12 @@ All notable changes to this project will be documented in this file. The format 
   Mapper says when a simulator started something. Downloads resume.
 - `racecar map start NAME --record` records the run; the recording ends when
   mapping does. New recording group Simulator.
+- Car Profile, Car page: a click on a part shows its live view beside the
+  car: the lidar scan with rays to the closest point and every 45 degrees, the color and depth cameras, the car's attitude with
+  acceleration, rotation and compass, CPU, memory and temperature, battery
+  voltage and current, wheel speed and the ESC command. The LED strip, the
+  dot matrix and the steering servo are controls (`scripts/part_live.py`,
+  `scripts/web/part_views.js`). Every steering command carries speed 0.
 - `/mux/state`: the source being driven from, the bumpers and the speed caps,
   as JSON on change and twice a second. `/racecar/info`: the car's version,
   frames, calibration and caps, while Sim Link is on.
@@ -82,6 +88,11 @@ All notable changes to this project will be documented in this file. The format 
 
 - `racecar library install` and setup install the labs at the tag pinned in
   `config/student_library.yaml`, not the newest commit on `main`.
+- Car Profile, Car page: parts are picked on the 3D car or from one list by
+  deck, and their descriptions name the exact part. A part's topics,
+  calibration and position are under Details.
+- Car Profile menu: the Handbook is last, and its pages are listed only while
+  it is open.
 - Car Profile: one box width on Setup, Calibration and Checks, buttons level
   across a row, short step names, and values in columns with their units. The
   Vehicle dynamics and firmware tables open on a press.

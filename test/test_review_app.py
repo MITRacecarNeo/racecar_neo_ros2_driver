@@ -100,8 +100,9 @@ def test_car_model(server, bag_root, monkeypatch):
 def test_the_3d_car_is_optional():
     # Loaded by the pane that needs it; the drawn shape stands in when it fails.
     html = (SCRIPTS / 'review.html').read_text()
-    assert "import('./ui/car3d.js?v={{asset}}')" in html and '.catch(() => false)' in html
-    assert 'model3d === false ? CAR : []' in html
+    body = (SCRIPTS / 'web' / 'body3d.js').read_text()
+    assert "import('./car3d.js?v={{asset}}')" in body and '.catch(() => false)' in body
+    assert 'model === false ? CAR : []' in body and 'ui/body3d.js' in html
     assert html.index('type="importmap"') < html.index('ui/charts.js')
 
 

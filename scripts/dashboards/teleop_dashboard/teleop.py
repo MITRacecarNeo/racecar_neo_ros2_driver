@@ -75,7 +75,15 @@ PORT = apps.port('webteleop')
 BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
-import labkit  # noqa: E402, I100
+from displays import (  # noqa: E402, I100
+    DISPLAY_HOLD_S,
+    led_bytes,
+    led_colors,
+    LED_RESEND_S,
+    matrix_pixels,
+    MATRIX_RESEND_S,
+)
+import labkit  # noqa: E402
 import webui  # noqa: E402
 
 PUBLISH_RATE_HZ = 15.0  # /drive rate, independent of the browser
@@ -95,13 +103,6 @@ DET_TIMEOUT_S = 1.5
 
 # Sensor charts: the last SENSE_S seconds at the publish rate.
 SENSE_S = 10.0
-MATRIX_ROWS, MATRIX_COLS = 8, 24
-NUM_LEDS = 84
-# Re-send periods inside the driver's timeouts (dot matrix pixels 5 s, text
-# 6 s, LED frame 0.5 s), and how long a frame is held after the page stops.
-MATRIX_RESEND_S = 1.0
-LED_RESEND_S = 0.2
-DISPLAY_HOLD_S = 3.0
 
 _lock = threading.Lock()
 _marks = labkit.Marks()
@@ -171,20 +172,6 @@ def heading_deg(mag: list[float]) -> float:
     dashboard.
     """
     return math.degrees(math.atan2(-mag[1], mag[0]))
-
-
-def matrix_pixels(values: Any) -> list[int]:
-    """192 values (0/1, row-major) from whatever the page sent."""
-    flat = [1 if v else 0 for v in list(values)[: MATRIX_ROWS * MATRIX_COLS]]
-    return flat + [0] * (MATRIX_ROWS * MATRIX_COLS - len(flat))
-
-
-def led_bytes(colors: Any) -> bytes:
-    """NUM_LEDS x RGB as the 252 bytes pit_node expects, clamped to 0..255."""
-    out: list[int] = []
-    for c in list(colors)[:NUM_LEDS]:
-        out.extend(max(0, min(255, int(v))) for v in (list(c) + [0, 0, 0])[:3])
-    return bytes(out + [0] * (NUM_LEDS * 3 - len(out)))
 
 
 def set_display(kind: str, value: Any) -> None:
@@ -316,8 +303,7 @@ class TeleopNode(Node):
             state['matrix'] = matrix_pixels(frame.data)
         leds = _raw.get('leds')
         if leds is not None and time.monotonic() - leds[1] < 1.0:
-            data = bytes(self._decode('leds', UInt8MultiArray).data)
-            state['leds'] = [list(data[i:][:3]) for i in range(0, min(len(data), NUM_LEDS * 3), 3)]
+            state['leds'] = led_colors(bytes(self._decode('leds', UInt8MultiArray).data))
         else:
             state['leds'] = []
         return state

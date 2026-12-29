@@ -594,6 +594,8 @@ leads to the other pages.
 car.yaml, params/, frames ──▶ /api/car, /api/part ◀── PARTS (model node -> part)
 docs/handbook/*.md ──▶ handbook.render ──▶ /api/handbook/<page> ──▶ /handbook/<page>
 Live node: a part's topics subscribed while polled, IdleGate closes 10 s after
+topics ──▶ part_live.PartLive ──▶ /api/live?id= , /api/live/<color|depth>.jpg ──▶ web/part_views.js
+/led/pixels, /dotmatrix/*, /drive (speed 0) ◀── PartLive ◀── POST /api/live/control
 ```
 
 `PARTS` maps the model's node names (sim export: three decks, named parts) to
@@ -601,6 +603,17 @@ topics, `racecar calibrate` steps, `frames.yaml` prefixes and car record keys.
 The RealSense rates come from `/diagnostics`, the board's firmware from
 `/pit/firmware`; the rest are counted from arrivals over 2 s. The model is
 not in the driver; a car without it shows the part list only.
+
+`scripts/part_live.py` holds the live views. `VIEWS` maps a part to its view
+and the feeds it reads; a feed's subscription closes 3 s after the last
+request. Camera pictures come from `overview.Overview`, encoded at the page's
+rate. The LED strip and the dot matrix keep what the page sent while the page
+shows that part (`scripts/displays.py`, shared with Web Teleop).
+`SteerControl` publishes `/drive` with speed 0 only, holds the drive lease
+only while the page steers, and straightens the wheels when the page lets go
+or is silent for 0.5 s; the mux forwards it only while RB is held or the
+safety override is on. The 3D body
+in the IMU view is `web/body3d.js`, shared with Data Review.
 
 A new app is one entry, its unit, and for 8080 start and stop its unit in
 `scripts/polkit/49-racecar-dashboards.rules`; `test/test_apps.py` checks that

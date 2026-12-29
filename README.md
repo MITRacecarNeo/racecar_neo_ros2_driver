@@ -1062,10 +1062,14 @@ images, and a download button for any file. It changes nothing.
 ## Car Profile app
 
 `racecar-profile.service` serves the car's own page on port 8088 from boot:
-`http://<robot>:8088`. The home page shows the car in 3D. Tap a part to see
-what it is, its live data rate and message type, its calibration values, its
-position from `frames.yaml`, and its car record entry; the deck buttons hide
-the top, middle or bottom deck. The menu leads to the
+`http://<robot>:8088`. The home page shows the car in 3D. Tap a part, or pick
+it from the list, to see what it is and its live view: the lidar scan, the
+cameras, the car's attitude, the computer's load, the battery, or the wheel
+speed. The LED strip, the dot matrix and the steering servo can be controlled
+there; the motor cannot. Hold RB on the gamepad to let the page turn the
+wheels. Details lists the part's topics and rates, calibration values,
+position from `frames.yaml`, and car record entry. The deck buttons hide the
+top, middle or bottom deck. The menu leads to the
 [handbook](docs/handbook/index.md) pages. The 8080 Core group has its tile.
 
 The Setup page (`/setup`) runs the `racecar setup car` steps from a

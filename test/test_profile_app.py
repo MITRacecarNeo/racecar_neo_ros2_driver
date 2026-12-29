@@ -197,6 +197,36 @@ class TestHttp:
         assert board['firmware']['fw.git'] == '0e94b5d'
         assert request(server, '/api/part?id=nope')[0].status == 404
 
+    def test_live_view_and_control(self, pa, server):
+        class Views:
+            sent = []
+
+            def state(self, part, since):
+                return {'part': part, 'since': since}
+
+            def picture(self, name):
+                return b'jpg' if name == 'color' else None
+
+            def control(self, what, value):
+                self.sent.append((what, value))
+
+        assert request(server, '/api/live?id=lidar')[0].status == 503
+        pa.Handler.views = Views()
+        try:
+            res, data = request(server, '/api/live?id=lidar&since=2.5')
+            assert json.loads(data) == {'part': 'lidar', 'since': 2.5}
+            assert request(server, '/api/live?id=teensy_pcb')[0].status == 404
+            color = request(server, '/api/live/color.jpg')[0]
+            assert color.getheader('Content-Type') == 'image/jpeg'
+            assert request(server, '/api/live/depth.jpg')[0].status == 503
+            body = {'what': 'steer', 'value': 0.5}
+            assert post(server, '/api/live/control', body)[0].status == 200
+            own = Views.sent[:]
+            assert post(server, '/api/live/control', body, origin=False)[0].status == 403
+            assert Views.sent == own == [('steer', 0.5)]
+        finally:
+            pa.Handler.views = None
+
     def test_power_sensor_part(self, pa, server, monkeypatch):
         battery = {'battery': {'volts': 7.5, 'amps': 1.0, 'stale': False}}
         monkeypatch.setattr(pa, 'fetch_home', lambda path, port_=None: battery)
