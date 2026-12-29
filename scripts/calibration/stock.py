@@ -17,7 +17,16 @@ import yaml
 
 STOCK = Path(__file__).resolve().parents[2] / 'config' / 'calibration_stock.yaml'
 # Profile files that hold ROS parameters, and the node that reads them.
-NODES = {'odom': 'pit_node', 'throttle': 'throttle_node', 'steering_table': '/**'}
+NODES = {
+    'lsm9ds1_cal': 'pit_node',
+    'lsm9ds1_mag_cal': 'pit_node',
+    'realsense_cal': 'imu_fusion_node',
+    'odom': 'pit_node',
+    'throttle': 'throttle_node',
+    'steering_table': '/**',
+}
+# Files whose other parameters stay when some are written.
+SHARED = ('odom', 'throttle')
 
 
 @cache
@@ -34,11 +43,16 @@ def values(step: str) -> dict[str, Any]:
 def apply(step: str) -> list[Path]:
     """Write a step's stock values into the car profile; return the files written."""
     stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    header = f'# Stock calibration values, {stamp}.\n'
+    return write(table().get(step, {}), f'# Stock calibration values, {stamp}.\n')
+
+
+def write(parts: dict[str, dict[str, Any]], header: str) -> list[Path]:
+    """Write profile file -> values into the car profile; return the files written."""
     written = []
-    for name, part in table().get(step, {}).items():
+    for name, part in parts.items():
         if name in NODES:
-            written.append(car_profile.write_params(name, NODES[name], part, header, merge=True))
+            merge = name in SHARED
+            written.append(car_profile.write_params(name, NODES[name], part, header, merge))
         else:
             written.append(car_profile.write_values(name, part, header))
     return written

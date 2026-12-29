@@ -44,18 +44,28 @@ td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL {
 details { margin-top: var(--rcn-space-3); }
 details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 .group { font-size: 20px; line-height: 28px; margin: var(--rcn-space-6) 0 0; }
-.group:first-child { margin-top: 0; }
+.group:first-of-type { margin-top: 0; }
+#tiles { position: relative; }
+.corner { position: absolute; top: -4px; right: 0; }
 .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--rcn-space-5, 20px) var(--rcn-space-4); margin-top: var(--rcn-space-4); }
 .app { display: flex; flex-direction: column; align-items: center; gap: var(--rcn-space-1); color: var(--rcn-text); text-decoration: none; text-align: center; }
 .app .glyph { width: 76px; height: 76px; border-radius: 20px; background: var(--rcn-surface); display: grid; place-items: center; color: var(--rcn-orange); border: 3px solid var(--rcn-steel); }
 .app .glyph > .rcn-icon { width: 36px; height: 36px; }
 .app:hover .glyph, .app:focus-visible .glyph { border-color: var(--rcn-orange); background: var(--rcn-steel); }
-.app.valid .glyph { border-color: #6fd08c; } .app.failed .glyph, .app.open .glyph { border-color: var(--rcn-led-red); } .app.unchecked .glyph { border-color: var(--rcn-gold); }
+.app.valid .glyph, .app.stock-valid .glyph { border-color: #6fd08c; } .app.failed .glyph, .app.open .glyph { border-color: var(--rcn-led-red); } .app.unchecked .glyph { border-color: var(--rcn-gold); }
 .app .name { font: 600 15px/20px var(--rcn-font-sans); margin-top: var(--rcn-space-1); }
 .state { font: 600 13px/18px var(--rcn-font-sans); }
-.state.valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); } .state.stock { color: var(--rcn-text-muted); }
+.state.valid, .state.stock-valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); } .state.stock { color: var(--rcn-text-muted); }
 #back { display: inline-flex; align-items: center; gap: var(--rcn-space-1); font-weight: 600; margin-bottom: var(--rcn-space-3); }
-#detail h2 { font-size: 22px; line-height: 30px; margin: 0; }
+#values h3 { font-size: 17px; line-height: 24px; margin: var(--rcn-space-5, 20px) 0 0; }
+#values table.vals td { overflow-wrap: anywhere; }
+#values .steering { max-width: 480px; }
+#preview:not(:empty) { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-4); margin-top: var(--rcn-space-4); }
+#preview label { display: flex; align-items: center; gap: var(--rcn-space-2); font-weight: 700; margin-top: var(--rcn-space-4); }
+#preview input { width: 20px; height: 20px; accent-color: var(--rcn-accent); }
+#files .row { display: flex; gap: var(--rcn-space-2); justify-content: flex-end; }
+#files td { vertical-align: middle; }
+#detail h2, #values h2, #preview h2 { font-size: 22px; line-height: 30px; margin: 0; }
 #detail p { margin: var(--rcn-space-2) 0 0; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-4); }
 .actions .apart { margin-left: auto; }
@@ -84,6 +94,19 @@ details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
     <details><summary>Output</summary><pre class="rcn-code" id="out"></pre></details>
   </section>
   <section id="detail" hidden></section>
+  <section id="values" hidden>
+    <h2>All values</h2>
+    <div class="actions">
+      <button class="rcn-btn quiet" id="save">Save on the car</button>
+      <a class="rcn-btn quiet" href="api/calibration/file" download>Download</a>
+      <button class="rcn-btn quiet" id="pick">Load from this computer</button>
+      <input type="file" id="file" accept=".yaml,.yml" hidden>
+    </div>
+    <p class="state failed" id="fileproblem"></p>
+    <div id="preview"></div>
+    <div id="files"></div>
+    <div id="all"></div>
+  </section>
   <div id="tiles"></div>
 </main>
 <script>
@@ -92,9 +115,12 @@ RcnProfileNav.mount('calibration');
 const $ = (id) => document.getElementById(id);
 const { keyLabel, keyValue, num: fmt, cap } = RcnUi;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const WORD = { valid: 'Calibrated', stock: 'Stock values', failed: 'Check failed', unchecked: 'Not checked', open: 'Not calibrated' };
+const WORD = { valid: 'Calibrated', stock: 'Stock values', 'stock-valid': 'Stock values', failed: 'Check failed', unchecked: 'Not checked', open: 'Not calibrated' };
 const icon = (name) => RcnUi.icon(name);
-const chosen = new URLSearchParams(location.search).get('step');
+const query = new URLSearchParams(location.search);
+let chosen = query.get('step');
+const listing = query.get('view') === 'values';
+const onStock = (s) => s.state.startsWith('stock');
 const COLORS = ['#f49a4b', '#5fb3ff', '#6fd08c', '#e3e3eb', '#ff6b8b', '#c9a0ff'];
 // rad/s, spread of the gyro over 0.5 s: a car at rest reads 0.004 to 0.03.
 const STILL_LIMIT = 0.05;
@@ -107,7 +133,7 @@ function post(path, body) {
 
 function renderTiles() {
   const groups = [...new Set(view.steps.map((s) => s.group))];
-  $('tiles').innerHTML = groups.map((g) => `<h2 class="group">${esc(g)}</h2><div class="apps">${
+  $('tiles').innerHTML = `<div class="corner"><a class="rcn-btn quiet small" href="calibration?view=values">All values</a></div>` + groups.map((g) => `<h2 class="group">${esc(g)}</h2><div class="apps">${
     view.steps.filter((s) => s.group === g).map((s) => `<a class="app ${s.state}" href="calibration?step=${s.key}">
       <span class="glyph">${icon(s.icon)}</span><span class="name">${esc(s.label)}</span>
       <span class="state ${s.state}">${WORD[s.state]}</span></a>`).join('')}</div>`).join('');
@@ -116,16 +142,16 @@ function renderTiles() {
 function renderDetail(s) {
   const show = (k, v) => (v === null || v === undefined ? '-' : esc(keyValue(k, v)));
   const rows = s.values.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${show(v.key, v.car)}</td>${s.stock ? `<td>${show(v.key, v.stock)}</td>` : ''}</tr>`).join('');
-  const times = [s.time && `${s.state === 'stock' ? 'Set' : 'Calibrated'} ${s.time}`, s.checked && `Checked ${s.checked}`].filter(Boolean);
+  const times = [s.time && `${onStock(s) ? 'Set' : 'Calibrated'} ${s.time}`, s.checked && `Checked ${s.checked}`].filter(Boolean);
   const off = running || !view.teleop ? 'disabled' : '';
   const curves = s.curves && s.curves.length
-    ? `<div class="plots">${plotSvg({ title: 'Curvature by steering command', x: 'Command', y: 'Curvature (1/m)', series: s.state === 'stock' ? s.curves.slice(-1) : s.curves })}</div>` : '';
+    ? `<div class="plots">${plotSvg({ title: 'Curvature by steering command', x: 'Command', y: 'Curvature (1/m)', series: onStock(s) ? s.curves.slice(-1) : s.curves })}</div>` : '';
   $('detail').innerHTML = `<h2>${esc(s.label)}</h2><div class="state ${s.state}">${WORD[s.state]}</div>
     <p>${esc(s.what)}</p>${s.space ? `<p class="rcn-small">Space: ${esc(s.space)}</p>` : ''}
     ${times.map((t) => `<p class="rcn-small">${esc(t)}</p>`).join('')}
     <div class="actions"><button class="rcn-btn primary" data-mode="calibrate" ${off}>Calibrate</button>
       ${s.check ? `<button class="rcn-btn quiet" data-mode="check" ${off || (s.state === 'open' ? 'disabled' : '')}>Check</button>` : ''}
-      ${s.stock ? `<button class="rcn-btn quiet apart" data-mode="stock" ${running || s.state === 'stock' ? 'disabled' : ''}>Use stock values</button>` : ''}</div>
+      ${s.stock ? `<button class="rcn-btn quiet apart" data-mode="stock" ${running || onStock(s) ? 'disabled' : ''}>Use stock values</button>` : ''}</div>
     ${view.teleop ? '' : '<p class="state failed">Teleop is not running.</p>'}
     ${rows ? `<table class="vals"><tr><th>Value</th><th>This car</th>${s.stock ? '<th>Stock</th>' : ''}</tr>${rows}</table>` : ''}${curves}`;
   for (const b of $('detail').querySelectorAll('[data-mode]')) {
@@ -138,24 +164,26 @@ function renderDetail(s) {
 
 function render() {
   const s = view.steps.find((x) => x.key === (running ? running.split(':')[1] : chosen));
-  $('tiles').hidden = !!s;
+  $('values').hidden = !listing || !!running;
+  $('tiles').hidden = !!s || !!running || listing;
   $('detail').hidden = !s || !!running;
-  $('back').hidden = !s || !!running;
+  $('back').hidden = !(s || listing) || !!running;
+  if (listing) { if (!running) renderValues(); return; }
   if (s) renderDetail(s); else renderTiles();
 }
 
 async function load() {
   view = await fetch('api/calibration').then((r) => r.json());
-  running = view.job.running && /^(calibrate|check|stock):/.test(view.job.label) ? view.job.label : null;
+  running = view.job.running && /^(calibrate|check|stock|load):/.test(view.job.label) ? view.job.label : null;
   render();
   if (running && !timer) { showStep(running); poll(); }
 }
 
-const DOING = { calibrate: 'Calibrating', check: 'Checking', stock: 'Setting stock values' };
+const DOING = { calibrate: 'Calibrating', check: 'Checking', stock: 'Setting stock values', load: 'Loading' };
 function showStep(label) {
   const [mode, key] = label.split(':');
   const s = view.steps.find((x) => x.key === key);
-  $('ctitle').textContent = `${DOING[mode]}: ${s ? s.label : key}`;
+  $('ctitle').textContent = `${DOING[mode]}: ${s ? s.label : 'Values'}`;
   $('center').className = 'run';
   document.querySelector('#center details').open = false;
   for (const id of ['stage', 'instruction', 'meters', 'answers', 'outcome', 'results', 'plots', 'out']) $(id).textContent = '';
@@ -167,13 +195,98 @@ function showStep(label) {
 async function start(key, mode) {
   const r = await post('api/calibration/run', { step: key, mode });
   if (!r.ok) { alert(r.message || 'Could not start.'); return; }
-  since = 0; psince = 0; events = [];
+  chosen = key;
   history.replaceState(null, '', `calibration?step=${key}`);
-  running = `${mode}:${key}`;
+  follow(`${mode}:${key}`);
+}
+
+function follow(label) {
+  since = 0; psince = 0; events = [];
+  running = label;
   showStep(running);
   render();
   poll();
 }
+
+// -- all values --
+
+const shown = (k, v) => (v === null || v === undefined ? '-' : esc(keyValue(k, v)));
+const TABLE = 'steering_table.';
+
+// The steering table's lists read as rows, one per command.
+function steeringRows(values, field) {
+  const col = (name) => (values.find((v) => v.key === TABLE + name) || {})[field] || [];
+  const [cmd, fwd, rev] = ['command', 'curvature_per_m', 'curvature_per_m_reverse'].map(col);
+  if (!Array.isArray(cmd) || !cmd.length) return '';
+  return `<table class="vals steering"><tr><th>Steering command</th><th>Curvature forward (1/m)</th><th>Curvature reverse (1/m)</th></tr>${
+    cmd.map((c, i) => `<tr><td>${esc(fmt(c))}</td><td>${esc(fmt(fwd[i]))}</td><td>${esc(fmt(rev[i]))}</td></tr>`).join('')}</table>`;
+}
+
+async function renderValues() {
+  const data = await fetch('api/calibration/values').then((r) => r.json());
+  $('all').innerHTML = data.steps.map((s) => {
+    const rows = s.values.filter((v) => !v.key.startsWith(TABLE));
+    const table = rows.length ? `<table class="vals"><tr><th>Value</th><th>This car</th>${s.stock ? '<th>Stock</th>' : ''}</tr>${
+      rows.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${shown(v.key, v.car)}</td>${s.stock ? `<td>${shown(v.key, v.stock)}</td>` : ''}</tr>`).join('')}</table>`
+      : '<div class="state open">Not calibrated</div>';
+    return `<h3>${esc(s.label)}</h3>${table}${s.key === 'steering' ? steeringRows(s.values, 'car') : ''}`;
+  }).join('');
+  $('files').innerHTML = data.files.length ? `<h3>Saved on the car</h3><table class="vals">${data.files.map((f) => `<tr><td>${esc(f.name)}</td>
+    <td><div class="row"><a class="rcn-btn quiet small" href="api/calibration/file?name=${encodeURIComponent(f.name)}" download>Download</a>
+    <button class="rcn-btn quiet small" data-file="${esc(f.name)}">Load</button></div></td></tr>`).join('')}</table>` : '';
+  for (const b of $('files').querySelectorAll('[data-file]')) b.addEventListener('click', () => preview({ name: b.dataset.file }));
+}
+
+const WHY = (p, word) => `${keyLabel(p.key)}: ${p.limits ? `${word} ${keyValue(p.key, p.limits[0])} to ${keyValue(p.key, p.limits[1])}` : p.why}`;
+
+async function preview(source) {
+  $('fileproblem').textContent = '';
+  $('preview').innerHTML = '';
+  const r = await post('api/calibration/read', source).catch(() => ({ message: 'The file could not be read.' }));
+  if (!r.ok) { $('fileproblem').textContent = r.message; return; }
+  const from = [source.name || source.file, r.car, r.saved].filter(Boolean).join(', ');
+  $('preview').innerHTML = `<h2>Load values</h2><p class="rcn-small">${esc(from)}</p>${r.steps.map((s) => {
+    const bad = s.problems.length;
+    const rows = s.values.filter((v) => !v.key.startsWith(TABLE));
+    return `<label><input type="checkbox" value="${s.key}" ${bad || !s.changed ? 'disabled' : s.chosen ? 'checked' : ''}>${esc(s.label)}</label>
+      ${bad ? s.problems.map((p) => `<div class="state failed">${esc(WHY(p, 'must be'))}</div>`).join('') : s.changed ? '' : '<div class="state stock">No change</div>'}
+      ${s.warnings.map((p) => `<div class="state unchecked">${esc(WHY(p, 'usually'))}</div>`).join('')}
+      ${bad || !s.changed ? '' : `${rows.length ? `<table class="vals"><tr><th>Value</th><th>File</th><th>This car</th></tr>${
+        rows.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${shown(v.key, v.file)}</td><td>${shown(v.key, v.car)}</td></tr>`).join('')}</table>` : ''}
+        ${steeringRows(s.values, 'file')}`}`;
+  }).join('')}
+    ${r.unknown.length ? `<p class="state unchecked">Not calibration values: ${esc(r.unknown.join(', '))}</p>` : ''}
+    <div class="actions"><button class="rcn-btn primary" id="load">Load</button><button class="rcn-btn quiet" id="cancel">Cancel</button></div>`;
+  const picked = () => [...$('preview').querySelectorAll('input:checked')].map((i) => i.value);
+  const ready = () => { $('load').disabled = !picked().length; };
+  $('preview').addEventListener('change', ready);
+  ready();
+  $('cancel').addEventListener('click', () => { $('preview').innerHTML = ''; });
+  $('load').addEventListener('click', async () => {
+    $('load').disabled = true;
+    const done = await post('api/calibration/load', { ...source, steps: picked() });
+    if (!done.ok) { $('fileproblem').textContent = done.message; ready(); return; }
+    $('preview').innerHTML = '';
+    follow('load:values');
+  });
+  $('preview').scrollIntoView({ block: 'nearest' });
+}
+
+$('save').addEventListener('click', async () => {
+  $('save').disabled = true;
+  const r = await post('api/calibration/save').catch(() => ({ message: 'Not saved.' }));
+  $('save').disabled = false;
+  $('fileproblem').textContent = r.ok ? '' : r.message;
+  if (r.ok) renderValues();
+});
+$('pick').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  if (file.size > 32768) { $('preview').innerHTML = ''; $('fileproblem').textContent = 'The file is too large.'; return; }
+  preview({ file: file.name, text: await file.text() });
+});
 
 // The buttons a prompt offers: 'Press Enter to run, s to skip, and q to stop: '.
 // Stop has its own button.
@@ -357,6 +470,7 @@ async function poll() {
   if (choice || !job.running) $('stage').textContent = '';
   if (job.running) { timer = setTimeout(poll, 300); return; }
   timer = null;
+  if (running === 'load:values') $('ctitle').textContent = job.code === 0 ? 'Values loaded' : 'Values not loaded';
   running = null;
   if (!events.some((e) => e.kind === 'outcome')) {
     $('outcome').className = job.code === 0 ? 'pass' : 'fail';

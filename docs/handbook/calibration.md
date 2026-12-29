@@ -124,6 +124,8 @@ racecar calibrate             # every step but dynamics, in order
 racecar calibrate imu lidar   # chosen steps only
 racecar calibrate check       # each calibration against the live sensors
 racecar calibrate stock       # use the stock values
+racecar calibrate save        # save every value to one file
+racecar calibrate load FILE   # load values from a file
 ```
 
 The Calibration page of the Car Profile app runs one step at a time from a
@@ -156,6 +158,19 @@ teleop restart. Then run
 
 Drive with the gamepad. Hold RB while a step drives the car. Releasing RB
 stops the car.
+
+### Saved values {#saved-values}
+
+1. Open the Calibration page and press All values.
+2. Press Save on the car, or press Download to keep the file on your computer.
+3. To load a file, press Load beside a saved file, or press Load from this
+   computer.
+4. Compare the file's values with the car's. Clear the box of each step you do
+   not want.
+5. Press Load.
+6. Run the check of each loaded step.
+
+IMU and magnetometer values belong to one car. Do not load another car's.
 
 ### Calibration check {#calibration-check}
 

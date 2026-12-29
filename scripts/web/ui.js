@@ -39,6 +39,7 @@
     'accelerometer.bias': 'Accelerometer bias (m/s\u00b2)',
     'gyroscope.bias': 'Gyro bias (rad/s)',
     'magnetometer.hard_iron_bias': 'Hard-iron bias (\u00b5T)',
+    'magnetometer.soft_iron_matrix.data': 'Soft-iron matrix',
     realsense_accel_bias: 'Accelerometer bias (m/s\u00b2)',
     realsense_accel_scale: 'Accelerometer scale',
     realsense_gyro_bias: 'Gyro bias (rad/s)',

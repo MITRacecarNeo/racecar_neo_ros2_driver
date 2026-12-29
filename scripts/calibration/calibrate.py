@@ -7,7 +7,8 @@ own prompts, then shows old and new values and offers to restart teleop so
 the nodes load them. `racecar calibrate status` lists each calibration's state without ROS.
 `racecar calibrate check` runs each tool's --check against the live sensors,
 the last step of car prep: calibrate, restart teleop, check. `racecar calibrate
-stock` writes the stock values (stock.py) in place of a calibration.
+stock` writes the stock values (stock.py) in place of a calibration. `save` and
+`load` keep every value in one file (values_file.py).
 
 The tools write the car profile (params/<name>.yaml under ~/.config/racecar,
 racecar_neo_ros2_driver.car_profile), outside the driver folder; launch reads
@@ -49,6 +50,7 @@ from calibrate_common import (  # noqa: E402, I100
 )
 import progress  # noqa: E402
 import stock  # noqa: E402
+import values_file  # noqa: E402
 
 TELEOP_UNIT = units.TELEOP
 CAL_STATE_KEY = 'calibration'
@@ -693,6 +695,62 @@ def stock_steps(names: list[str], yes: bool) -> int:
     return 0 if not teleop_active() or restart_teleop() else 1
 
 
+def save_values(target: list[str]) -> int:
+    """Write every calibration value of this car to one file."""
+    try:
+        print(f'Wrote {values_file.save(Path(target[0]).expanduser() if target else None)}')
+    except OSError as exc:
+        print(f'Not saved: {exc}')
+        return 1
+    return 0
+
+
+def problem_text(problem: dict[str, Any]) -> str:
+    limits = problem.get('limits')
+    return problem['key'] + (
+        f' outside {limits[0]:g} to {limits[1]:g}' if limits else f': {problem["why"]}'
+    )
+
+
+def load_values(path: Path, names: list[str], yes: bool) -> int:
+    """Load the named steps, or every changed step, from a calibration file."""
+    try:
+        loaded = values_file.read(path.read_text())
+    except (OSError, ValueError) as exc:
+        print(f'Not loaded: {exc}')
+        return 1
+    missing = [n for n in names if n not in loaded.steps]
+    if missing:
+        print(f'Not in the file: {", ".join(missing)}.')
+        return 2
+    for step, problems in loaded.problems.items():
+        if not names or step in names:
+            print(f'{step} cannot be loaded: {"; ".join(map(problem_text, problems))}')
+    if any(n in loaded.problems for n in names):
+        return 1
+    chosen = [
+        s
+        for s in values_file.changed(loaded)
+        if s not in loaded.problems and (not names or s in names)
+    ]
+    if not chosen:
+        print('No values to change.')
+        return 1 if loaded.problems else 0
+    for step in chosen:
+        for warning in loaded.warnings.get(step, []):
+            print(f'WARN  {step}: {problem_text(warning)}')
+    if not yes and ask(f'Load {", ".join(chosen)} from {path.name}? [y/N] ') != 'y':
+        return 1
+    for written in values_file.write(loaded, chosen):
+        print(f'Wrote {written}')
+    by_key = {s.key: s for s in STEPS}
+    for step in chosen:
+        # A step without a check has nothing left to verify.
+        result = 'LOADED' if by_key[step].check else 'PASS'
+        record_result(step, result, f'loaded from {path.name}', 'file')
+    return 0 if not teleop_active() or restart_teleop() else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog='racecar calibrate',
@@ -704,7 +762,7 @@ def main(argv: list[str] | None = None) -> int:
         'steps',
         nargs='*',
         metavar='step',
-        help='status; check [steps]; stock [steps]; '
+        help='status; check [steps]; stock [steps]; save [file]; load file [steps]; '
         f'or steps to run in order ({", ".join(STEP_KEYS)}); '
         f'default: all but {", ".join(OPTIONAL_KEYS)}',
     )
@@ -713,7 +771,7 @@ def main(argv: list[str] | None = None) -> int:
         action='store_true',
         help='one step: calibrate, restart teleop, check',
     )
-    parser.add_argument('--yes', action='store_true', help='stock: do not ask first')
+    parser.add_argument('--yes', action='store_true', help='stock, load: do not ask first')
     args = parser.parse_args(argv)
 
     config_dir = source_config_dir(Path(__file__))
@@ -725,6 +783,14 @@ def main(argv: list[str] | None = None) -> int:
         print('\n'.join(status_lines(config_dir, color=use_color())))
         return 0
 
+    if args.steps[:1] == ['save']:
+        return save_values(args.steps[1:2])
+    source = None
+    if args.steps[:1] == ['load']:
+        if len(args.steps) < 2:
+            parser.error('load needs a file')
+        source = Path(args.steps[1]).expanduser()
+        args.steps = args.steps[2:]
     checking = bool(args.steps) and args.steps[0] == 'check'
     stocking = bool(args.steps) and args.steps[0] == 'stock'
     if checking or stocking:
@@ -734,6 +800,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_usage(sys.stderr)
         print(f'unknown step: {", ".join(unknown)}', file=sys.stderr)
         return 2
+    if source is not None:
+        return load_values(source, args.steps, args.yes)
     if stocking:
         return stock_steps(args.steps, args.yes)
     chosen = select_steps(args.steps)

@@ -1391,6 +1391,8 @@ racecar calibrate             # every step but dynamics, in order, one guided se
 racecar calibrate imu lidar   # chosen steps only
 racecar calibrate check       # verify each calibration against the live sensors
 racecar calibrate stock       # use the stock values; name steps to set only those
+racecar calibrate save        # every value in one file, under the data root's calibration/
+racecar calibrate load FILE   # load values from a file; name steps to load only those
 racecar calibrate imu --verify  # one step: calibrate, restart teleop, check
 ```
 
@@ -1414,6 +1416,17 @@ and answer with its buttons. The panel shows the stage, the time and samples lef
 the car is while an IMU pose records, each value against its expected range,
 the check, and a plot of the run. A tile turns green once its calibration is
 checked. A new write to one step does not change the state of another.
+Stock values turn green too once their check passes; `dynamics` has no check
+and turns green at once.
+
+All values lists every stored value beside the stock ones, saves them on the
+car, downloads them, and loads a file from the car or the browser's computer.
+A file can be a saved one, the stock table, or a file from the profile's
+`params/` or `history/`. Before anything is written, the page shows each step's
+values beside the car's. It refuses a step with a missing or unreadable value
+or one outside `config/calibration_expected.yaml`. Another car's IMU and
+magnetometer values start unselected. A loaded step reads "Not checked" until
+its check passes.
 
 Car prep is three commands: `racecar calibrate`, a teleop restart (offered at
 the end), then `racecar calibrate check`. At each check's prompt, Enter runs

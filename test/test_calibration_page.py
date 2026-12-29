@@ -295,10 +295,15 @@ class TestPage:
     def test_stock_tile(self, pa):
         result = {'result': 'STOCK', 'time': '2026-11-19 10:00', 'values': 'aa'}
         assert pa.tile_state('stock', '', result, 'aa') == 'stock'
+        assert pa.tile_state('stock', '', {**result, 'result': 'PASS'}, 'aa') == 'stock-valid'
+        assert pa.checked_at('x', result) == ''
+        # Vehicle dynamics has no check to pass.
+        assert pa.tile_state('stock', '', result, 'aa', check=False) == 'stock-valid'
         assert pa.tile_state('stock', '', {**result, 'result': 'FAIL'}, 'aa') == 'failed'
 
     def test_every_step_is_on_the_page(self, pa):
-        assert list(pa.CALIBRATIONS) == pa.load_calibrate().STEP_KEYS
+        assert set(pa.CALIBRATIONS) == set(pa.load_calibrate().STEP_KEYS)
+        assert list(pa.CALIBRATIONS)[:2] == ['imu', 'realsense']
         icons = (ROOT / 'scripts' / 'web' / 'icons.svg').read_text()
         for about in pa.CALIBRATIONS.values():
             assert f'id="{about.icon}"' in icons

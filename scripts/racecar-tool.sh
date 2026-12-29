@@ -1321,6 +1321,10 @@ Commands:
                         calibration against the live sensors.
                         `racecar calibrate stock [steps]` uses the stock
                         values.
+                        `racecar calibrate save [file]` writes every value
+                        to one file.
+                        `racecar calibrate load file [steps]` loads values
+                        from a file.
                         To prepare a car: calibrate. Restart teleop. Run the
                         check.
     data [path]         Where the car's data goes (the data root): the NVMe at

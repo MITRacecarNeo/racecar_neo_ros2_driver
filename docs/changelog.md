@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- All values on the Calibration page: every calibration value beside the stock
+  ones, saved on the car or downloaded, and loaded from a file on the car or
+  the computer (`racecar calibrate save`, `racecar calibrate load FILE`). A
+  file is checked before anything is written.
 - `racecar calibrate stock [steps]`, and Use stock values on the Calibration
   page: one table of stock values for every car
   (`config/calibration_stock.yaml`).
@@ -91,6 +95,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Calibration tiles on stock values turn green once their check passes, or at
+  once for a step without a check.
 - Calibration page: icon tiles by group, and a page per step with the car's
   values beside the stock ones.
 - Steering calibration drives 13 runs instead of 17 and analyzes each in about

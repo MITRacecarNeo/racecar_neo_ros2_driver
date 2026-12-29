@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -639,14 +640,14 @@ CALIBRATIONS = {
         'Sensors', 'LSM9DS1 IMU', 'axes',
         'LSM9DS1 accelerometer bias and scale, and gyroscope bias.',
     ),
+    'realsense': Calibration(
+        'Sensors', 'D435i IMU', 'axes',
+        'RealSense D435i accelerometer bias and scale, and gyroscope bias.',
+    ),
     'mag': Calibration(
         'Sensors', 'Magnetometer', 'compass',
         'LSM9DS1 magnetometer bias from the metal and magnets on the car.',
         'Room to turn the car, away from large metal structures',
-    ),
-    'realsense': Calibration(
-        'Sensors', 'D435i IMU', 'axes',
-        'RealSense D435i accelerometer bias and scale, and gyroscope bias.',
     ),
     'lidar': Calibration(
         'Sensors', 'Lidar', 'radar',
@@ -676,14 +677,21 @@ CALIBRATIONS = {
 }  # fmt: skip
 
 
-def tile_state(state: str, stamp: str, result: dict[str, Any] | None, values: str = '') -> str:
+def tile_state(
+    state: str,
+    stamp: str,
+    result: dict[str, Any] | None,
+    values: str = '',
+    check: bool = True,
+) -> str:
     """
     Return a calibration tile's state.
 
     valid: calibrated and its check passed with the stored values; failed: the
-    last check of them failed; unchecked: calibrated with no check since;
-    stock: the stock values; open: not calibrated on this car. `values` is the
-    stored values' fingerprint; a result without one is dated by its time.
+    last check of them failed; unchecked: calibrated or loaded with no check
+    since; stock: the stock values; stock-valid: the stock values, and their
+    check passed or the step has none; open: not calibrated on this car. `values` is the stored
+    values' fingerprint; a result without one is dated by its time.
     """
     if state == 'default':
         return 'open'
@@ -692,16 +700,15 @@ def tile_state(state: str, stamp: str, result: dict[str, Any] | None, values: st
     current = kept == values if kept else str(result.get('time', '')) >= stamp
     if current and result.get('result') == 'FAIL':
         return 'failed'
+    passed = current and result.get('result') in ('PASS', 'WARN')
     if state == 'stock':
-        return 'stock'
-    if not current:
-        return 'unchecked'
-    return 'valid' if result.get('result') in ('PASS', 'WARN') else 'failed'
+        return 'stock-valid' if passed or not check else 'stock'
+    return 'valid' if passed else 'unchecked'
 
 
 def checked_at(check: str, result: dict[str, Any] | None) -> str:
-    """Return when a step was last checked; setting stock values is no check."""
-    if not check or not result or result.get('result') == 'STOCK':
+    """Return when a step was last checked; values set from stock or a file are no check."""
+    if not check or not result or result.get('result') not in ('PASS', 'WARN', 'FAIL'):
         return ''
     return str(result.get('time', ''))
 
@@ -719,7 +726,7 @@ def calibration_view() -> dict[str, Any]:
         steps.append({
             'key': key, 'group': about.group, 'label': about.label, 'icon': about.icon,
             'what': about.what, 'space': about.space,
-            'state': tile_state(state, detail, result, cal.fingerprint(key)),
+            'state': tile_state(state, detail, result, cal.fingerprint(key), bool(step.check)),
             'time': detail if state != 'default' else '',
             'checked': checked_at(step.check, result),
             'check': bool(step.check), 'stock': bool(given),
@@ -727,7 +734,87 @@ def calibration_view() -> dict[str, Any]:
                        for k in step.keys if k in now or k in given],
             'curves': steering_curves(given) if key == 'steering' else None,
         })  # fmt: skip
+    order = list(CALIBRATIONS)
+    steps.sort(key=lambda s: order.index(s['key']))
     return {'steps': steps, 'teleop': cal.teleop_active()}
+
+
+def load_values_file() -> Any:
+    load_calibrate()
+    import values_file
+
+    return values_file
+
+
+def values_view() -> dict[str, Any]:
+    """Return every stored calibration value beside the stock ones, and the saved files."""
+    vf = load_values_file()
+    now = vf.current()
+    steps = []
+    for key, about in CALIBRATIONS.items():
+        car, given = vf.flat(now.get(key, {})), vf.stock.values(key)
+        steps.append({
+            'key': key, 'label': about.label, 'stock': bool(given),
+            'values': [{'key': k, 'car': car.get(k), 'stock': given.get(k)}
+                       for k in vf.key_files()[key] if k in car or k in given],
+        })  # fmt: skip
+    files = [{'name': p.name,
+              'time': datetime.fromtimestamp(p.stat().st_mtime).strftime('%Y-%m-%d %H:%M')}
+             for p in vf.saved()]  # fmt: skip
+    return {'steps': steps, 'files': files}
+
+
+def saved_values(name: str) -> str:
+    """Return a saved calibration file's text; ValueError when there is none by that name."""
+    for path in load_values_file().saved():
+        if path.name == name:
+            try:
+                return path.read_text()
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ValueError('The file cannot be read.') from exc
+    raise ValueError('No such file.')
+
+
+def file_text(body: dict[str, Any]) -> str:
+    """Return the calibration file a request names (on the car) or carries (from the browser)."""
+    return saved_values(str(body['name'])) if body.get('name') else str(body.get('text', ''))
+
+
+def loaded_view(text: str) -> dict[str, Any]:
+    """Return what a calibration file would change, step by step."""
+    vf = load_values_file()
+    loaded = vf.read(text)
+    now, changed = vf.current(), vf.changed(loaded)
+    other = bool(loaded.car) and loaded.car != vf.car_name()
+    steps = []
+    for key, about in CALIBRATIONS.items():
+        if key not in loaded.steps:
+            continue
+        car = vf.flat(now.get(key, {}))
+        # Sensor offsets differ from chip to chip, so another car's stay off.
+        steps.append({
+            'key': key, 'label': about.label, 'changed': key in changed,
+            'chosen': not (other and not vf.stock.values(key)),
+            'values': [{'key': k, 'file': v, 'car': car.get(k)}
+                       for k, v in vf.flat(loaded.steps[key]).items()],
+            'problems': loaded.problems.get(key, []),
+            'warnings': loaded.warnings.get(key, []),
+        })  # fmt: skip
+    return {'car': loaded.car, 'saved': loaded.saved, 'steps': steps, 'unknown': loaded.unknown}
+
+
+def load_argv(text: str, name: str, steps: list[str]) -> list[str]:
+    """Return the command that loads the chosen steps, once the file proves usable."""
+    vf = load_values_file()
+    loaded = vf.read(text)
+    if not steps or any(s not in loaded.steps or s in loaded.problems for s in steps):
+        raise ValueError('These values cannot be loaded.')
+    safe = re.sub(r'[^A-Za-z0-9._-]+', '-', Path(name).name).lstrip('.-') or 'values.yaml'
+    folder = progress_path().parent / 'racecar-cal-load'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / safe[-80:]
+    path.write_text(text)
+    return [sys.executable, str(CALIBRATE), 'load', str(path), *steps, '--yes']
 
 
 def steering_curves(given: dict[str, Any]) -> list[dict[str, Any]]:
@@ -846,6 +933,10 @@ class Handler(webui.AppHandler):
             self.page(CALIBRATION_PAGE)
         elif path == '/api/calibration':
             self.send_json({**calibration_view(), 'job': self.job.state(int(q.get('since', 0)))})
+        elif path == '/api/calibration/values':
+            self.send_json(values_view())
+        elif path == '/api/calibration/file':
+            self._values_file(q.get('name', ''))
         elif path == '/api/calibration/progress':
             self.send_json(read_progress(int(q.get('since', 0))))
         elif path == '/checks':
@@ -874,6 +965,18 @@ class Handler(webui.AppHandler):
         else:
             self.send(404, b'not found', 'text/plain')
 
+    def _values_file(self, name: str) -> None:
+        """Send a saved calibration file, or this car's values now, as a download."""
+        try:
+            text = saved_values(name) if name else load_values_file().text()
+        except ValueError:
+            self.send(404, b'no such file', 'text/plain')
+            return
+        name = name or load_values_file().file_name()
+        name = re.sub(r'[^A-Za-z0-9._ -]', '_', name)
+        headers = {'Content-Disposition': f'attachment; filename="{name}"'}
+        self.send(200, text.encode(), 'application/yaml', headers=headers)
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if not webui.same_origin(self.headers.get('Origin'), self.headers.get('Host')):
@@ -893,6 +996,23 @@ class Handler(webui.AppHandler):
                 if not self.job.start(argv, step):
                     self.send_json({'ok': False, 'message': 'Another step is running.'}, 409)
                     return
+                self.send_json({'ok': True})
+            elif path == '/api/calibration/save':
+                try:
+                    self.send_json({'ok': True, 'name': load_values_file().save().name})
+                except OSError as exc:
+                    self.send_json({'ok': False, 'message': f'Not saved: {exc.strerror}.'}, 500)
+            elif path == '/api/calibration/read':
+                self.send_json({'ok': True, **loaded_view(file_text(body))})
+            elif path == '/api/calibration/load':
+                name = str(body.get('name') or body.get('file') or '')
+                steps = [str(s) for s in body.get('steps') or []]
+                if self.job.running:
+                    self.send_json({'ok': False, 'message': 'Another step is running.'}, 409)
+                    return
+                argv = load_argv(file_text(body), name, steps)
+                progress_path().write_text('')
+                self.job.start(argv, 'load:values')
                 self.send_json({'ok': True})
             elif path == '/api/calibration/run':
                 step, mode = str(body.get('step', '')), str(body.get('mode', 'calibrate'))
