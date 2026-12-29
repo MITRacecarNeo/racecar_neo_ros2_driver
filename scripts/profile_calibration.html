@@ -13,13 +13,16 @@
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
-main { max-width: 1200px; margin: 0 auto; padding: var(--rcn-space-4); }
+main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 #center { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-lg);
           padding: var(--rcn-space-4); margin-bottom: var(--rcn-space-4); }
+#center:not(.pass, .fail, .run) { display: none; }
 #center.pass { border-color: #6fd08c; } #center.fail { border-color: var(--rcn-led-red); }
 #center h2 { font-size: 22px; line-height: 30px; margin: 0; }
 #stage { color: var(--rcn-text-muted); font-weight: 600; margin-top: var(--rcn-space-1); }
+#center .row { margin-top: var(--rcn-space-3); }
+#center .row:has(> #stop[hidden]), #center > div:empty { display: none; }
 #instruction { margin-top: var(--rcn-space-3); white-space: pre-wrap; font-weight: 600; }
 .meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
 .meter .bar { height: 12px; border-radius: 6px; background: var(--rcn-code-bg); overflow: hidden; margin-top: 4px; }
@@ -30,24 +33,27 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 #outcome { margin-top: var(--rcn-space-3); font-weight: 700; font-size: 18px; }
 #outcome.pass { color: #6fd08c; } #outcome.fail { color: var(--rcn-led-red); }
 table.vals { border-collapse: collapse; width: 100%; margin-top: var(--rcn-space-3); font-size: 14px; }
-table.vals th, table.vals td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--rcn-border); vertical-align: top; }
+table.vals th, table.vals td { text-align: left; line-height: 20px; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--rcn-border); vertical-align: top; }
+table.vals th:last-child, table.vals td:last-child { text-align: right; padding-right: 0; }
 td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL { color: var(--rcn-led-red); }
-.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
+.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
 .plot { background: var(--rcn-code-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2); }
 .plot h3 { font: 600 14px/20px var(--rcn-font-sans); margin: 0 0 4px; }
 .plot svg { width: 100%; height: auto; display: block; }
 .plot .legend { display: flex; flex-wrap: wrap; gap: var(--rcn-space-3); font-size: 12px; }
 details { margin-top: var(--rcn-space-3); }
 details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--rcn-space-3); }
-.tile { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--rcn-space-3); }
+.tile { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3);
+        display: flex; flex-direction: column; }
 .tile.valid { border-color: #6fd08c; } .tile.failed { border-color: var(--rcn-led-red); }
 .tile .top { display: flex; justify-content: space-between; gap: var(--rcn-space-2); align-items: baseline; }
 .tile .name { font-weight: 700; }
 .tile .state { font: 700 13px/18px var(--rcn-font-mono); white-space: nowrap; }
 .state.valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); }
-.tile .detail { color: var(--rcn-text-muted); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
-.tile .row { display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-2); flex-wrap: wrap; }
+.tile .detail { color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; margin-top: var(--rcn-space-1); }
+.tile .val { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--rcn-space-3); font-variant-numeric: tabular-nums; }
+.tile .row { display: flex; gap: var(--rcn-space-2); margin-top: auto; padding-top: var(--rcn-space-3); flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -81,7 +87,7 @@ details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 'use strict';
 RcnProfileNav.mount('calibration');
 const $ = (id) => document.getElementById(id);
-const { keyLabel, cap } = RcnUi;
+const { keyLabel, keyValue, num: fmt, cap } = RcnUi;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const WORD = { valid: '[ OK ]', failed: '[FAIL]', unchecked: '[ -- ]', open: '[OPEN]' };
 const TIP = { valid: 'Calibrated and checked', failed: 'The last check failed', unchecked: 'Not checked since it was calibrated', open: 'Not calibrated on this car' };
@@ -94,19 +100,15 @@ function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     .then((r) => r.json().then((d) => ({ ok: r.ok, ...d })));
 }
-function fmt(v) {
-  if (Array.isArray(v)) return v.map(fmt).join(', ');
-  if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) < 0.001 && v !== 0 ? v.toExponential(2) : v.toPrecision(4).replace(/\.?0+$/, '');
-  return String(v ?? '-');
-}
 
 function renderTiles() {
   $('tiles').innerHTML = view.steps.map((s) => {
-    const vals = Object.entries(s.values).map(([k, v]) => `${esc(keyLabel(k))} ${esc(fmt(v))}`).join('<br>');
+    const vals = Object.entries(s.values).map(([k, v]) => 
+      `<div class="val"><span>${esc(keyLabel(k))}</span><span>${esc(keyValue(k, v))}</span></div>`).join('');
     const busy = !!running;
     return `<div class="tile ${s.state}"><div class="top"><span class="name">${esc(s.label)}</span>
       <span class="state ${s.state}" title="${TIP[s.state]}">${WORD[s.state]}</span></div>
-      <div class="detail">${s.state === 'open' ? esc(cap(s.detail)) : `Calibrated ${esc(s.detail)}`}${s.result ? `<br>Check ${esc(s.result.result)} ${esc(s.result.time)}` : ''}</div>
+      <div class="detail">${s.state === 'open' ? esc(cap(s.detail)) : `Calibrated ${esc(s.detail)}`}${s.result && s.result.detail !== 'written' ? `<br>${esc(cap(s.result.detail))} ${esc(s.result.time)}` : ''}</div>
       ${vals ? `<div class="detail">${vals}</div>` : ''}
       <div class="row"><button class="rcn-btn primary small" data-run="${s.key}" ${busy ? 'disabled' : ''}>Calibrate</button>
       ${s.check ? `<button class="rcn-btn quiet small" data-check="${s.key}" ${busy ? 'disabled' : ''}>Check</button>` : ''}</div></div>`;
@@ -126,7 +128,8 @@ function showStep(label) {
   const [mode, key] = label.split(':');
   const s = view.steps.find((x) => x.key === key);
   $('ctitle').textContent = `${mode === 'check' ? 'Checking' : 'Calibrating'}: ${s ? s.label : key}`;
-  $('center').className = '';
+  $('center').className = 'run';
+  document.querySelector('#center details').open = false;
   for (const id of ['stage', 'instruction', 'meters', 'outcome', 'results', 'plots', 'out']) $(id).textContent = '';
   $('outcome').className = '';
 }
@@ -141,6 +144,8 @@ async function start(key, mode) {
   $('center').scrollIntoView({ behavior: 'smooth' });
   poll();
 }
+
+const deg = (s) => String(s ?? '').replace(/(\d) deg\b/g, '$1\u00b0');
 
 function meter(label, value, max, cls, text) {
   const pct = Math.max(0, Math.min(100, (100 * value) / max));
@@ -166,13 +171,13 @@ function renderResults() {
   let html = '';
   if (results.length) {
     html += '<table class="vals"><tr><th>Value</th><th>Measured</th><th>Expected</th><th>Between runs</th><th></th></tr>'
-      + results.map((r) => `<tr><td>${esc(keyLabel(r.key))}</td><td>${esc(fmt(r.value))}</td>
-        <td>${r.warn ? `${fmt(r.warn[0])} to ${fmt(r.warn[1])}` : '-'}</td><td>${r.spread ? `+/- ${fmt(r.spread)}` : '-'}</td>
+      + results.map((r) => `<tr><td>${esc(keyLabel(r.key))}</td><td>${esc(keyValue(r.key, r.value))}</td>
+        <td>${r.warn ? `${keyValue(r.key, r.warn[0])} to ${keyValue(r.key, r.warn[1])}` : '-'}</td><td>${r.spread ? `+/- ${keyValue(r.key, r.spread)}` : '-'}</td>
         <td class="${r.verdict}">${r.verdict}</td></tr>`).join('') + '</table>';
   }
   if (outcome && outcome.criteria && outcome.criteria.length) {
     html += '<table class="vals"><tr><th>Check</th><th>Measured</th><th>Limit</th><th></th></tr>'
-      + outcome.criteria.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.measured)}</td><td>${esc(c.limit)}</td>
+      + outcome.criteria.map((c) => `<tr><td>${esc(cap(c.name))}</td><td>${esc(deg(c.measured))}</td><td>${esc(deg(c.limit))}</td>
         <td class="${c.status}">${esc(c.status)}</td></tr>`).join('') + '</table>';
   }
   $('results').innerHTML = html;
@@ -181,7 +186,7 @@ function renderResults() {
     $('center').className = pass ? 'pass' : 'fail';
     $('outcome').className = pass ? 'pass' : 'fail';
     // The tile shows a pass; only a failure has words.
-    $('outcome').textContent = pass ? '' : `Calibration failed: ${outcome.reason}.`;
+    $('outcome').textContent = pass ? '' : `${cap(outcome.reason)}.`;
   }
 }
 
@@ -204,11 +209,15 @@ function plotSvg(p) {
   const X = (v) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
   const Y = (v) => H - B - ((v - y0) / (y1 - y0)) * (H - T - B);
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(p.title)}">`;
+  const places = (a, b) => Math.max(0, Math.min(6, 2 - Math.floor(Math.log10(b - a))));
+  const tick = (v, n) => v.toFixed(n).replace(/^-(0(\.0*)?)$/, '$1');
+  const yp = places(y0, y1), xp = places(x0, x1);
   for (let i = 0; i <= 4; i++) {
+    const anchor = i === 0 ? 'start' : i === 4 ? 'end' : 'middle';
     const yv = y0 + ((y1 - y0) * i) / 4, xv = x0 + ((x1 - x0) * i) / 4;
     svg += `<line x1="${L}" x2="${W - R}" y1="${Y(yv)}" y2="${Y(yv)}" stroke="#505166" stroke-width="0.5"/>`;
-    svg += `<text x="${L - 4}" y="${Y(yv) + 4}" fill="#e3e3eb" font-size="10" text-anchor="end">${esc(fmt(yv))}</text>`;
-    svg += `<text x="${X(xv)}" y="${H - B + 14}" fill="#e3e3eb" font-size="10" text-anchor="middle">${esc(fmt(xv))}</text>`;
+    svg += `<text x="${L - 4}" y="${Y(yv) + 4}" fill="#e3e3eb" font-size="10" text-anchor="end">${tick(yv, yp)}</text>`;
+    svg += `<text x="${X(xv)}" y="${H - B + 14}" fill="#e3e3eb" font-size="10" text-anchor="${anchor}">${tick(xv, xp)}</text>`;
   }
   svg += `<text x="${(L + W - R) / 2}" y="${H - 4}" fill="#e3e3eb" font-size="11" text-anchor="middle">${esc(p.x)}</text>`;
   svg += `<text x="11" y="${(T + H - B) / 2}" fill="#e3e3eb" font-size="11" text-anchor="middle" transform="rotate(-90 11 ${(T + H - B) / 2})">${esc(p.y)}</text>`;
@@ -225,8 +234,8 @@ function plotSvg(p) {
     }
   });
   svg += '</svg>';
-  const legend = p.series.map((s, i) => `<span style="color:${COLORS[i % COLORS.length]}">&#9679; ${esc(s.name)}</span>`)
-    .concat((p.lines || []).map((l) => `<span style="color:#ffb84a">- - ${esc(l.name)} ${esc(fmt(l.y))}</span>`)).join('');
+  const legend = p.series.map((s, i) => `<span style="color:${COLORS[i % COLORS.length]}">&#9679; ${esc(cap(s.name))}</span>`)
+    .concat((p.lines || []).map((l) => `<span style="color:#ffb84a">- - ${esc(cap(l.name))} ${esc(fmt(l.y))}</span>`)).join('');
   return `<div class="plot"><h3>${esc(p.title)}</h3>${svg}<div class="legend">${legend}</div></div>`;
 }
 

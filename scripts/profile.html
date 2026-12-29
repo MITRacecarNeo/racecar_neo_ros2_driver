@@ -44,7 +44,9 @@ body.panel-hidden #panel, body.panel-hidden #grip { display: none; }
 #panel td:first-child { padding-right: var(--rcn-space-3); }
 #panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #panel td.ok, #panel td.bad { white-space: nowrap; }
-#panel .rcn-btn { margin-top: var(--rcn-space-3); }
+#panel #back { margin-top: var(--rcn-space-3); }
+#panel summary { cursor: pointer; font-size: 14px; }
+#panel code { font-size: 13px; overflow-wrap: anywhere; }
 .parts { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-2); }
 .ok { color: #6fd08c; } .bad { color: var(--rcn-led-red); }
 @media (max-width: 760px) {
@@ -125,15 +127,29 @@ let selected = null, timer = null;
 const highlighted = [];
 
 function fmt(v) {
-  if (v === null || v === undefined || v === '') return '-';
-  if (Array.isArray(v)) return v.map(fmt).join(', ');
-  if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1) : v.toPrecision(4).replace(/\.?0+$/, '');
-  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k} ${fmt(x)}`).join(', ');
-  return String(v);
+  if (v && typeof v === 'object' && !Array.isArray(v)) return Object.entries(v).map(([k, x]) => `${k} ${fmt(x)}`).join(', ');
+  return num(v);
 }
-const { keyLabel, cap: word } = window.RcnUi;
+const { keyLabel, keyValue, num, cap: word } = window.RcnUi;
+const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
 function rows(obj) {
-  return '<table>' + Object.entries(obj).map(([k, v]) => `<tr><td>${esc(keyLabel(k))}</td><td>${esc(fmt(v))}</td></tr>`).join('') + '</table>';
+  return '<table>' + Object.entries(obj).map(([k, v]) =>
+    `<tr><td>${esc(keyLabel(k))}</td><td>${esc(isMap(v) ? fmt(v) : keyValue(k, v))}</td></tr>`).join('') + '</table>';
+}
+
+// A long table opens on a press; the choice stays while the panel refreshes.
+const LONG = 8, opened = new Set();
+function values(name, obj) {
+  const n = Object.keys(obj).length;
+  if (n <= LONG) return rows(obj);
+  return `<details data-list="${esc(name)}"${opened.has(name) ? ' open' : ''}><summary>${n} values</summary>${rows(obj)}</details>`;
+}
+// The firmware's main facts, then every key as the firmware names it.
+const FIRMWARE = { 'fw.version': 'Version', 'fw.label': 'Label', 'fw.git': 'Commit', 'cal.source': 'Speed constants' };
+function firmwareRows(fw) {
+  const main = Object.entries(FIRMWARE).filter(([k]) => fw[k]).map(([k, label]) => [label, fw[k]]);
+  return rows(Object.fromEntries(main)) + `<details data-list="firmware"${opened.has('firmware') ? ' open' : ''}><summary>${Object.keys(fw).length} values</summary><table>`
+    + Object.entries(fw).map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('') + '</table></details>';
 }
 
 function carPanel() {
@@ -146,7 +162,7 @@ function carPanel() {
     + names.extra.map((p) => `<button class="rcn-btn quiet small" data-part="${p.id}">${esc(p.label)}</button>`).join('');
   $('panel').innerHTML = `<h2>${esc(car.name || 'This car')}</h2>
     ${rows({ Hostname: car.hostname, Nickname: car.nickname, 'Car number': car.id,
-             'Access point': car.ap.ssid, 'Car address': car.ap.ip,
+             'Access point': car.ap.ssid, 'Access point address': car.ap.ip,
              Driver: car.about.driver, Firmware: car.about.firmware })}
     <h3>Calibration</h3><table>${cal}</table>
     <h3>Parts</h3>
@@ -165,11 +181,11 @@ function partPanel(p) {
   for (const c of p.calibration) {
     const said = c.state === 'calibrated' ? `Calibrated ${c.detail}` : word(c.detail || c.state);
     html += `<h3>${esc(c.label)}</h3><div class="rcn-small ${c.state === 'calibrated' ? 'ok' : 'bad'}">${esc(said)}</div>`;
-    if (Object.keys(c.values).length) html += rows(c.values);
+    if (Object.keys(c.values).length) html += values(c.key, c.values);
   }
   if (Object.keys(p.frames).length) html += '<h3>Position on the car</h3>' + rows(p.frames);
   if (Object.keys(p.record).length) html += '<h3>Car record</h3>' + rows(p.record);
-  if (p.firmware && Object.keys(p.firmware).length) html += '<h3>Firmware</h3>' + rows(p.firmware);
+  if (p.firmware && Object.keys(p.firmware).length) html += '<h3>Firmware</h3>' + firmwareRows(p.firmware);
   if (p.power && Object.keys(p.power).length) html += '<h3>Power</h3>' + rows(p.power);
   else if (p.power) html += '<h3>Power</h3><div class="rcn-small rcn-muted">No reading</div>';
   if (p.system) {
@@ -179,6 +195,9 @@ function partPanel(p) {
   }
   html += '<button class="rcn-btn quiet small" id="back">Back to the car</button>';
   $('panel').innerHTML = html;
+  for (const d of $('panel').querySelectorAll('details')) {
+    d.addEventListener('toggle', () => { if (d.open) opened.add(d.dataset.list); else opened.delete(d.dataset.list); });
+  }
   $('back').addEventListener('click', () => select(null));
 }
 
@@ -200,19 +219,24 @@ function select(id) {
 
 // ---- 3D view ----
 const stage = $('stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// A browser without WebGL shows the details alone.
+let renderer = null;
+try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { /* start() says so */ }
+const canvas = renderer ? renderer.domElement : document.createElement('canvas');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(getComputedStyle(document.body).getPropertyValue('--rcn-code-bg').trim() || '#232228');
 const camera = new THREE.PerspectiveCamera(40, 1, 0.02, 5);
 camera.position.set(0.55, 0.45, 0.55);
-const controls = new OrbitControls(camera, renderer.domElement);
+const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.minDistance = 0.1;
 controls.maxDistance = 2.5;
-renderer.toneMapping = THREE.NeutralToneMapping;
-// Metal parts reflect their surroundings; with none they render near black.
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+if (renderer) {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  // Metal parts reflect their surroundings; with none they render near black.
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+}
 scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 0.8));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(1, 2, 1.5);
@@ -220,6 +244,7 @@ scene.add(sun);
 let root = null;
 
 function resize() {
+  if (!renderer) return;
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / Math.max(h, 1);
@@ -258,10 +283,10 @@ function highlight(id) {
 
 const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
 let down = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
-renderer.domElement.addEventListener('pointerup', (e) => {
+canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', (e) => {
   if (!down || !root || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-  const rect = renderer.domElement.getBoundingClientRect();
+  const rect = canvas.getBoundingClientRect();
   pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   ray.setFromCamera(pointer, camera);
   const hit = ray.intersectObject(root, true).find((h) => h.object.visible && visibleChain(h.object));
@@ -295,7 +320,11 @@ async function start() {
     $('loading').textContent = 'No car model on this car.';
     return;
   }
-  stage.prepend(renderer.domElement);
+  if (!renderer) {
+    $('loading').textContent = 'This browser cannot show the 3D model.';
+    return;
+  }
+  stage.prepend(canvas);
   resize();
   new GLTFLoader().load('model', (gltf) => {
     root = gltf.scene;

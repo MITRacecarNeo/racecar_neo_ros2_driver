@@ -3,6 +3,10 @@
 Every car in the fleet uses the same ESC program settings and the same ESC
 throttle calibration.
 
+Set up the ESC on a new car, after replacing the ESC, and after an ESC
+factory reset. Do these in order: the program settings, the throttle
+calibration, then the dynamics.
+
 ## Contents
 
 - [ESC program settings](#esc-program-settings)
@@ -11,10 +15,6 @@ throttle calibration.
 - [Dynamics after an ESC calibration](#dynamics-after-an-esc-calibration)
 - [Per-car speed constants](#per-car-speed-constants)
 - [Car record](#car-record)
-
-Set up the ESC on a new car, after replacing the ESC, and after an ESC
-factory reset. Do these in order: the program settings, the throttle
-calibration, then the dynamics.
 
 ## ESC program settings
 

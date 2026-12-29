@@ -104,6 +104,9 @@ class TestParts:
         assert view['topics'] == [{'topic': '/scan', 'hz': 7.2}]
         assert pa.part_view('wheel_fl', car, {})['id'] == 'wheels'
         assert pa.part_view('top_structure', car, {})['label'] == 'Top deck'
+        car['frames']['footprint_front_x_mm'] = 3.0
+        assert pa.part_view('top_structure', car, {})['frames'] == {}
+        assert pa.part_view('bottom_structure', car, {})['frames'] == {'footprint_front_x_mm': 3.0}
         with pytest.raises(KeyError):
             pa.part_view('nothing', car, {})
 
@@ -128,6 +131,14 @@ class TestRates:
         assert rates.hz('/scan') == pytest.approx(10.0, abs=0.6)
         now[0] = 10.0
         assert rates.hz('/scan') is None
+
+    def test_a_burst_is_no_rate(self, pa):
+        now = [0.0]
+        rates = pa.Rates(lambda: now[0])
+        for i in range(5):
+            now[0] = i * 0.0003
+            rates.add('/encoder/speed')
+        assert rates.hz('/encoder/speed') is None
 
 
 class TestHandbookRoutes:
@@ -335,9 +346,24 @@ class TestPageWording:
         )
 
     def test_calibration_label(self, pa):
-        assert pa.calibration_label('LSM9DS1 accel bias and scale, gyro bias') == (
-            'LSM9DS1 accelerometer bias and scale, gyro bias'
-        )
+        assert pa.calibration_label('realsense') == 'RealSense IMU'
+        assert pa.calibration_label('camera') == 'Camera mount'
+
+    @pytest.mark.parametrize(
+        'key, detail, shown',
+        [
+            (
+                'identity',
+                'racecar-neo (Bill), number 0, racecar-neo-0',
+                'racecar-neo (Bill), number 0',
+            ),
+            ('finish', '/mnt/nvme/data/profile-backups/1_profile.tar.gz', '1_profile.tar.gz'),
+            ('finish', 'not made', 'not made'),
+            ('nvme', '/mnt/nvme/data', '/mnt/nvme/data'),
+        ],
+    )
+    def test_step_detail(self, pa, key, detail, shown):
+        assert pa.step_detail(key, detail) == shown
 
     @pytest.mark.parametrize(
         'detail, shown',

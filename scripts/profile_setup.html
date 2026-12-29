@@ -17,13 +17,13 @@ main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 .summary { margin-bottom: var(--rcn-space-4); }
 .group h2 { font-size: 18px; line-height: 26px; margin: var(--rcn-space-6) 0 var(--rcn-space-2); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--rcn-space-3); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--rcn-space-3); }
 .tile { text-align: left; background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md);
         padding: var(--rcn-space-3); color: var(--rcn-text); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: var(--rcn-space-1); }
 .tile:hover { border-color: var(--rcn-accent); }
-.tile .top { display: flex; justify-content: space-between; align-items: center; gap: var(--rcn-space-2); }
+.tile .top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--rcn-space-2); }
 .tile .name { font-weight: 700; }
-.tile .detail { color: var(--rcn-text-muted); font-size: 14px; overflow-wrap: anywhere; }
+.tile .detail { color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .mark { font: 700 13px/18px var(--rcn-font-mono); white-space: nowrap; }
 .mark.done { color: #6fd08c; } .mark.open { color: var(--rcn-led-red); } .mark.run { color: var(--rcn-gold); }
 .sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: center; justify-content: center; z-index: 30; padding: var(--rcn-space-3); }
@@ -35,6 +35,8 @@ body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: non
 .sheet .note { margin: var(--rcn-space-2) 0; }
 .sheet label { display: block; margin: var(--rcn-space-2) 0 var(--rcn-space-1); font-weight: 600; }
 .sheet .rcn-input { width: 100%; }
+.sheet .rcn-input:disabled { opacity: 0.45; }
+.row:has(> #stop[hidden]) { display: none; }
 .row { display: flex; gap: var(--rcn-space-2); flex-wrap: wrap; margin-top: var(--rcn-space-3); align-items: center; }
 #out { display: none; margin-top: var(--rcn-space-3); max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 #out.show { display: block; }
@@ -42,6 +44,9 @@ body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: non
 #promptrow.show { display: flex; }
 #promptrow .rcn-input { flex: 1; min-width: 160px; }
 #status { margin-top: var(--rcn-space-2); font-weight: 600; }
+#status:empty { display: none; }
+.sheet input[type="checkbox"] { margin-left: 0; }
+@media (max-width: 480px) { #actions .rcn-btn { font-size: 14px; line-height: 20px; padding: 8px 10px; } }
 </style>
 </head>
 <body>
@@ -70,7 +75,7 @@ body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: non
   <div class="row" id="promptrow">
     <span id="ptext"></span>
     <input class="rcn-input" id="pinput" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button class="rcn-btn primary small" id="psend">Send</button>
+    <button class="rcn-btn primary" id="psend">Send</button>
   </div>
   <div class="row"><button class="rcn-btn danger small" id="stop" hidden>Stop</button></div>
   <div id="status"></div>
@@ -85,13 +90,15 @@ const DROPS = {
   access_point: "Restart the car's WiFi?",
   reboot: 'Restart the car?',
 };
+// Steps whose detail starts with the car's name.
+const NAMED = new Set(['identity', 'access_point']);
 // Steps whose popup only saves answers.
 const FORMS = new Set(['identity', 'esc', 'measurements', 'record']);
 const NOTES = {
   hardware: 'Turn the car off before you fit a part. If the gamepad is missing, unplug its receiver and plug it back in.',
   firmware: 'Connect the Teensy USB cable to the Pi.',
   esc: 'Set up the ESC as the handbook shows. Then enter its values.',
-  measurements: 'Keep the stock geometry for a car built to the fleet design. Otherwise enter your measurements in millimeters.',
+  measurements: 'Keep the stock geometry for a car built to the fleet design. Otherwise enter your measurements.',
   record: 'The fleet parts are filled in. Change any that differ on this car.',
 };
 const GUIDE = { esc: 'handbook/calibration#esc-program-settings' };
@@ -112,7 +119,7 @@ function render() {
     + g.steps.map((s) => {
       const [cls, word] = s.key === running ? ['run', '[RUN ]'] : s.done ? ['done', '[DONE]'] : ['open', '[OPEN]'];
       return `<button class="tile" data-key="${s.key}"><span class="top"><span class="name">${esc(s.title)}</span>`
-        + `<span class="mark ${cls}">${word}</span></span><span class="detail">${esc(s.detail || '')}</span></button>`;
+        + `<span class="mark ${cls}">${word}</span></span><span class="detail">${esc(s.done && NAMED.has(s.key) ? s.detail : RcnUi.cap(s.detail || ''))}</span></button>`;
     }).join('') + '</div></section>').join('');
   for (const t of document.querySelectorAll('.tile')) t.addEventListener('click', () => openStep(t.dataset.key));
 }
@@ -141,6 +148,13 @@ function openStep(key) {
     return `<label for="${id}">${esc(f.label)}</label><input class="rcn-input" id="${id}" data-key="${f.key}"
       ${f.kind === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.value)}">`;
   }).join('');
+  // Stock geometry: the measurements apply only with the box off.
+  const stock = $('f-stock');
+  if (stock) {
+    const gray = () => { for (const i of $('sform').querySelectorAll('.rcn-input')) i.disabled = stock.checked; };
+    stock.addEventListener('change', gray);
+    gray();
+  }
   $('run').textContent = key === 'reboot' ? 'Reboot' : FORMS.has(key) ? 'Save' : 'Run';
   $('out').textContent = '';
   $('out').classList.remove('show');

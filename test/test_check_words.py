@@ -15,6 +15,7 @@ from racecar_neo_ros2_driver import check_words as cw
             'Keep the car still. Then calibrate the IMU and odometry.',
         ),
         ('Restart teleop', 'Restart teleop'),
+        ('Run: racecar health nvme', ''),
         ('', ''),
     ],
 )
@@ -31,6 +32,7 @@ def test_repairs(repair, shown):
         ('last check failed: steering', 'Last check failed: steering'),
         ('every step calibrated', 'Every step calibrated'),
         ('9.810 m/s^2 (+0.0%)', '9.810 m/s² (+0.0%)'),
+        ('0 mm, 0.01 deg', '0 mm, 0.01°'),
     ],
 )
 def test_details(detail, shown):

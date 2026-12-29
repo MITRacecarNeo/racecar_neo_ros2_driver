@@ -1,11 +1,16 @@
 """Shared dashboard assets: scripts/webui.py and scripts/web/."""
 
+import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 from xml.etree import ElementTree
 
 from conftest import load_script
 import pytest
+
+WEB = Path(__file__).resolve().parent.parent / 'scripts' / 'web'
 
 
 @pytest.fixture(scope='module')
@@ -844,3 +849,33 @@ def test_port_80_pages_are_same_origin(webui, host):
     # nginx passes Host without a port; the browser's Origin on port 80 has none either.
     assert webui.same_origin(f'http://{host}', host)
     assert not webui.same_origin('http://other.local', host)
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is not installed')
+def test_file_keys_and_numbers_as_shown():
+    source = (WEB / 'ui.js').read_text()
+    cases = {
+        "keyLabel('steady_speed_mps_rev025')": 'Steady speed at -0.25 (m/s)',
+        "keyLabel('rise_90_s_10')": 'Rise to 90% at 1 (s)',
+        "keyLabel('turn_radius_mm_left')": 'Turn radius left (mm)',
+        "keyLabel('servo_lock_to_lock_s')": 'Servo lock to lock (s)',
+        "keyLabel('laser_yaw_deg')": 'Yaw (\u00b0)',
+        "keyLabel('esc_model')": 'ESC model',
+        "keyLabel('realsense_accel_scale')": 'Accelerometer scale',
+        "keyValue('magnetometer.hard_iron_bias', [-4.794e-05, 1.19e-05])": '-47.9, 11.9',
+        "keyValue('realsense_accel_scale', [1.0014932, 0.0730])": '1.001, 0.073',
+        'num(122)': '122',
+        'num(2400.04)': '2400',
+        'num(0)': '0',
+        'num(null)': '-',
+    }
+    script = (
+        'globalThis.window = {}; globalThis.document = {};\n'
+        + source
+        + '\nconst { keyLabel, keyValue, num } = window.RcnUi;\n'
+        + 'console.log(JSON.stringify(['
+        + ', '.join(cases)
+        + ']));'
+    )
+    out = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == list(cases.values())

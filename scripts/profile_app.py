@@ -44,6 +44,7 @@ from racecar_neo_ros2_driver.check_words import (  # noqa: E402, F401
     check_detail,
     check_row,
     checks_last,
+    STEP_NAMES,
 )
 from racecar_neo_ros2_driver.paths import config_dir  # noqa: E402
 import sysinfo  # noqa: E402
@@ -61,7 +62,9 @@ HEALTH = HERE / 'health.py'
 GUIDED = ('shake', 'poke')
 CAR_SETUP = HERE / 'car_setup.py'
 IDLE_SEC = 10.0
+TILE_VALUES = 6
 RATE_WINDOW_SEC = 2.0
+RATE_MIN_SPAN_SEC = 0.5  # a burst just after subscribing is not a rate
 ABOUT_TIMEOUT_SEC = 2.0
 
 
@@ -90,7 +93,7 @@ PARTS: dict[str, Part] = {
         ('lidar',),
         'laser_',
     ),
-    'dot_matrix': Part('Dot matrix', 'top', 'LED dot matrix display on the top deck.'),
+    'dot_matrix': Part('Dot matrix', 'top', 'LED dot matrix display.'),
     'led_strip': Part('LED strip', 'top', 'Light band around the car, 84 LEDs.'),
     'realsense_camera': Part(
         'RealSense camera',
@@ -149,9 +152,7 @@ PARTS: dict[str, Part] = {
         ('steering',),
         record=('servo',),
     ),
-    'wheels': Part(
-        'Wheels', 'bottom', 'Four wheels, Ackermann steering.', ('/odom',), ('odom',)
-    ),
+    'wheels': Part('Wheels', 'bottom', 'Four wheels, Ackermann steering.', ('/odom',), ('odom',)),
 }
 # Wheel nodes open the wheels part.
 ALIASES = {f'wheel_{w}': 'wheels' for w in ('fl', 'fr', 'rl', 'rr')}
@@ -210,7 +211,7 @@ def calibration_rows() -> list[dict[str, Any]]:
     for step, (key, state, detail) in zip(
         calibrate.STEPS, calibrate.status_rows(config_dir()), strict=True
     ):
-        rows.append({'key': key, 'label': calibration_label(step.label), 'state': state,
+        rows.append({'key': key, 'label': calibration_label(key), 'state': state,
                      'detail': detail,
                      'values': calibrate.step_values(step)})  # fmt: skip
     return rows
@@ -255,7 +256,9 @@ def part_view(
     part = PARTS.get(node)
     if part is None and node in STRUCTURES:
         label, deck = STRUCTURES[node]
-        part = Part(label, deck, 'Frame and body parts.', frames='*')
+        part = Part(
+            label, deck, 'Frame and body parts.', frames='footprint_' if deck == 'bottom' else ''
+        )
     if part is None:
         extra = next((p for p in NOT_IN_MODEL if p['id'] == node), None)
         if extra is None:
@@ -269,9 +272,7 @@ def part_view(
         'topics': [{'topic': t, 'hz': rates.get(t)} for t in part.topics],
         'calibration': [r for r in car['calibration'] if r['key'] in part.calibration],
         'frames': {
-            k: v
-            for k, v in car['frames'].items()
-            if part.frames == '*' or (part.frames and k.startswith(part.frames))
+            k: v for k, v in car['frames'].items() if part.frames and k.startswith(part.frames)
         },
         'record': {k: car['record'].get(k, '') for k in part.record},
     }
@@ -330,7 +331,7 @@ class Rates:
         with self._lock:
             cutoff = self.now() - RATE_WINDOW_SEC
             stamps = [s for s in self._arrivals.get(topic, ()) if s >= cutoff]
-        if len(stamps) < 2 or stamps[-1] <= stamps[0]:
+        if len(stamps) < 2 or stamps[-1] - stamps[0] < RATE_MIN_SPAN_SEC:
             return None
         return (len(stamps) - 1) / (stamps[-1] - stamps[0])
 
@@ -537,8 +538,19 @@ def field_label(label: str) -> str:
     return re.sub(r' \((board )?label\)$', '', label)
 
 
-def calibration_label(label: str) -> str:
-    return label.replace('accel bias', 'accelerometer bias')
+def calibration_label(key: str) -> str:
+    """Return a calibration step's name on the pages, as the check repairs name it."""
+    name = STEP_NAMES.get(key, key)
+    return name[:1].upper() + name[1:]
+
+
+def step_detail(key: str, detail: str) -> str:
+    """Return a setup step's detail for its tile, short enough for one line."""
+    if key == 'identity':
+        return re.sub(rf', {load_car_setup().HOSTNAME_BASE}-\d+$', '', detail)
+    if key == 'finish' and detail.startswith('/'):
+        return Path(detail).name
+    return detail
 
 
 def setup_view() -> dict[str, Any]:
@@ -554,7 +566,8 @@ def setup_view() -> dict[str, Any]:
             done, by, detail = cs.evaluate(car, step)
             fields = [{**f, 'label': field_label(f['label'])} for f in cs.step_fields(car, key)]
             steps.append({
-                'key': key, 'title': step.title, 'done': done, 'by': by, 'detail': detail,
+                'key': key, 'title': step.title, 'done': done, 'by': by,
+                'detail': step_detail(key, detail),
                 'time': cs.STEP_TIME.get(key, ''), 'fields': fields,
             })  # fmt: skip
         groups.append({'title': title, 'steps': steps})
@@ -618,14 +631,15 @@ def calibration_view() -> dict[str, Any]:
     steps = []
     for step, (key, state, detail) in zip(cal.STEPS, cal.status_rows(config_dir()), strict=True):
         result = results.get(key)
-        # Long lists (the steering table) stay off the tile.
+        # Long lists (the steering table) and long tables (the dynamics) stay off the tile.
         values = {
             k: v
             for k, v in cal.step_values(step).items()
             if not isinstance(v, list) or len(v) <= 3
         }
+        values = values if len(values) <= TILE_VALUES else {}
         steps.append({
-            'key': key, 'label': calibration_label(step.label),
+            'key': key, 'label': calibration_label(key),
             'state': tile_state(state, detail, result),
             'detail': detail, 'result': result, 'check': bool(step.check),
             'optional': step.optional, 'position': step.position, 'values': values,

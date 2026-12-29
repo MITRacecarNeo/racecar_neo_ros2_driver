@@ -20,19 +20,20 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 #summary { font-weight: 700; }
 #summary.OK { color: #6fd08c; } #summary.WARN { color: var(--rcn-gold); } #summary.FAIL { color: var(--rcn-led-red); }
 h2 { font-size: 18px; line-height: 26px; margin: var(--rcn-space-6) 0 var(--rcn-space-2); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--rcn-space-3); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--rcn-space-3); }
 .card { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); }
 .card.OK { border-color: #6fd08c; } .card.WARN { border-color: var(--rcn-gold); } .card.FAIL { border-color: var(--rcn-led-red); }
 .card .head { display: flex; justify-content: space-between; align-items: center; gap: var(--rcn-space-2); }
 .card .name { font-weight: 700; }
-.card .desc { color: var(--rcn-text-muted); font-size: 13px; margin: 2px 0 var(--rcn-space-2); }
-.r { display: grid; grid-template-columns: 56px 1fr; gap: 4px var(--rcn-space-2); font-size: 14px; margin-top: 4px; }
+.card .desc { color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; margin: var(--rcn-space-1) 0 var(--rcn-space-2); }
+.r { display: grid; grid-template-columns: 56px 1fr; gap: 0 var(--rcn-space-2); font-size: 14px; line-height: 20px; margin-top: var(--rcn-space-1); }
 .mark { font: 700 13px/20px var(--rcn-font-mono); white-space: nowrap; }
 .mark.OK { color: #6fd08c; } .mark.WARN { color: var(--rcn-gold); } .mark.FAIL { color: var(--rcn-led-red); }
 .r .repair { grid-column: 2; color: var(--rcn-text-muted); }
 .r .repair a { color: var(--rcn-link); }
-#job { display: none; background: var(--rcn-surface); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); margin-bottom: var(--rcn-space-4); }
+#job { display: none; background: var(--rcn-surface); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); margin: var(--rcn-space-4) 0; }
 #job.show { display: block; }
+#job #stop { margin-top: var(--rcn-space-3); }
 #job pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; margin-top: var(--rcn-space-2); }
 .answers { display: none; gap: var(--rcn-space-2); flex-wrap: wrap; margin-top: var(--rcn-space-2); align-items: center; }
 .answers.show { display: flex; }
@@ -55,9 +56,9 @@ h2 { font-size: 18px; line-height: 26px; margin: var(--rcn-space-6) 0 var(--rcn-
     <b id="jobtitle"></b>
     <div class="answers" id="answers">
       <span id="ptext"></span>
-      <button class="rcn-btn primary small" data-answer="">Enter</button>
+      <button class="rcn-btn primary" data-answer="">Enter</button>
       <input class="rcn-input" id="answer" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="rcn-btn quiet small" id="send">Send</button>
+      <button class="rcn-btn quiet" id="send">Send</button>
     </div>
     <pre class="rcn-code" id="out"></pre>
     <button class="rcn-btn danger small" id="stop">Stop</button>
@@ -76,16 +77,16 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const MARK = { OK: '[ OK ]', WARN: '[WARN]', FAIL: '[FAIL]' };
 const INFO = {
-  calibration: ['Calibration', 'Every required sensor calibrated, and no failed check.'],
+  calibration: ['Calibration', 'Every required sensor calibrated, no failed check.'],
   imu: ['IMU at rest', 'Gyro and gravity with the car still. About 5 seconds.'],
-  odometry: ['Odometry still', 'The car does not move or turn while parked. About 5 seconds.'],
-  lidar: ['Lidar', 'Scan rate and the share of valid distances. About 5 seconds.'],
-  rates: ['Sensor rates', 'The board, IMU and camera streams at their rates. About 5 seconds.'],
+  odometry: ['Odometry still', 'No movement while parked. About 5 seconds.'],
+  lidar: ['Lidar', 'Scan rate and valid distances. About 5 seconds.'],
+  rates: ['Sensor rates', 'Board, IMU and camera rates. About 5 seconds.'],
   teleop: ['Teleop', 'The driver stack is running.'],
   battery: ['Battery', 'Charge above the warning level.'],
-  power: ['Power', 'The 5 V supply and the battery for 30 seconds.'],
-  link: ['Board link', 'The link to the NEO-PIT board for 30 seconds.'],
-  nvme: ['Data drive', 'The NVMe drive: mount, speed and errors. About 20 seconds.'],
+  power: ['Power', 'The 5 V supply and the battery. About 30 seconds.'],
+  link: ['Board link', 'The link to the NEO-PIT board. About 30 seconds.'],
+  nvme: ['Data drive', 'Mount, speed and errors. About 20 seconds.'],
   shake: ['Shake', 'Hold the car with the wheels off the ground. Shake it along each axis when asked, then tap the top deck. About 1 minute.'],
   poke: ['Poke', 'Put the car on a stand with the top deck off. Press and wiggle each connector when asked. About 2 minutes.'],
 };
@@ -99,7 +100,7 @@ function post(path, body) {
 function card(name, rows, runBody) {
   const [title, desc] = INFO[name];
   const status = rows.length ? rows.reduce((w, r) => (['OK', 'WARN', 'FAIL'].indexOf(r.status) > ['OK', 'WARN', 'FAIL'].indexOf(w) ? r.status : w), 'OK') : '';
-  const body = rows.map((r) => `<div class="r"><span class="mark ${r.status}">${MARK[r.status]}</span><span>${esc(r.name)}: ${esc(r.detail)}</span>`
+  const body = rows.map((r) => `<div class="r"><span class="mark ${r.status}">${MARK[r.status]}</span><span>${r.name === title ? '' : `${esc(r.name)}: `}${esc(r.detail)}</span>`
     + (r.repair ? `<span class="repair">${r.link ? `<a href="${esc(r.link)}">${esc(r.repair)}</a>` : esc(r.repair)}</span>` : '') + '</div>').join('');
   return `<div class="card ${status}"><div class="head"><span class="name">${esc(title)}</span>
     <button class="rcn-btn quiet small" data-run='${esc(JSON.stringify(runBody))}'>Run</button></div>
@@ -136,7 +137,9 @@ async function run(body) {
 }
 
 function watch(title) {
-  $('jobtitle').textContent = title.replace(/^check:/, '');
+  const names = title.replace(/^check:/, '').split(',');
+  $('jobtitle').textContent = names.map((n) => (n === 'all' ? 'All checks' : INFO[n] ? INFO[n][0] : n)).join(', ');
+  $('stop').hidden = false;
   $('job').classList.add('show');
   poll();
 }
@@ -154,6 +157,7 @@ async function poll() {
   if (job.prompt) $('ptext').textContent = job.prompt.text.trim();
   if (job.running) { timer = setTimeout(poll, 400); return; }
   timer = null;
+  $('stop').hidden = true;
   // The result rows show how it went.
   load();
 }

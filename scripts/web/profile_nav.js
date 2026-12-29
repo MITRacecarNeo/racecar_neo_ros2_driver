@@ -53,6 +53,7 @@
       .pnav .children a { font-weight: 500; padding-left: 44px; }
       @media (min-width: 900px) {
         body.pnav-open { padding-right: 240px; }
+        body.pnav-open > .rcn-footer { right: 240px; }
         body.pnav-open .pnav-close { display: none; }
       }`;
     document.head.append(style);

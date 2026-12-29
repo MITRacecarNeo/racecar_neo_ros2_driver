@@ -53,6 +53,7 @@ def check_detail(detail: str) -> str:
     if m:
         detail = f'{m.group(1)}: {_steps(m.group(2))}'
     detail = PLURAL.sub(_plural, detail).replace('m/s^2', 'm/s²')
+    detail = re.sub(r'(\d) deg\b', '\\1°', detail)
     return detail[:1].upper() + detail[1:] if detail[:1].islower() else detail
 
 
@@ -60,6 +61,8 @@ def check_repair(repair: str) -> str:
     """Return a repair as the page shows it: the step's name, no shell command."""
     if repair in REPAIRS:
         return REPAIRS[repair]
+    if repair.startswith('Run: racecar health '):
+        return ''  # the tile has its own Run button
     m = re.fullmatch(r'Calibrate (\w+)( again)?', repair)
     if m:
         step = STEP_NAMES.get(m.group(1), m.group(1))

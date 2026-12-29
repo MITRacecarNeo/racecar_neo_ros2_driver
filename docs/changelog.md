@@ -80,6 +80,9 @@ All notable changes to this project will be documented in this file. The format 
 
 - `racecar library install` and setup install the labs at the tag pinned in
   `config/student_library.yaml`, not the newest commit on `main`.
+- Car Profile: one box width on Setup, Calibration and Checks, buttons level
+  across a row, short step names, and values in columns with their units. The
+  Vehicle dynamics and firmware tables open on a press.
 - `racecar log status` shows who records, the file count, and how many of
   the asked topics the recorder subscribed to; while a calibration records it
   says so.
@@ -105,6 +108,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- Car Profile: the empty box on Calibration is gone, the plots fit a phone,
+  Stop leaves Checks when the run ends, the measurements gray out with stock
+  geometry, and the details show in a browser without WebGL.
+- Car Profile: a topic's first rate reading could be thousands of Hz.
 - `racecar log start` with both `--exclude` and topics or groups: the
   recorder refused the pair and quit. The pattern now filters the topics.
 - `racecar log start` says so, with the recorder's reason, when the recorder
