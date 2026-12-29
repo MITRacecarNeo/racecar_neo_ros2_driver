@@ -168,7 +168,7 @@ class TestTerrainGroup:
         assert 'terrain' in config['groups']
         assert 'terrain' not in [g['id'] for g in mission_data.groups_view(config)]
         topics = mission_data.topics(config, ['terrain'])
-        assert topics[:2] == ['/mux_out', '/encoder/speed']
+        assert topics[:3] == ['/mux_out', '/motor', '/encoder/speed']
         assert '/imu/lsm9ds1/raw' in topics and '/map' in topics
         assert not [t for t in topics if t.startswith('/camera')]
 

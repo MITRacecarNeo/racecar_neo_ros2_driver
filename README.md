@@ -968,9 +968,10 @@ of `racecar log`.
   choice as a preset of your own; the cross beside it deletes it. The same
   presets work with `racecar log start --groups` (`racecar log groups`
   lists them, `racecar log preset save|delete` manages them).
-- Name and Recording Notes are saved with the recording
-  (`racecar log start --notes`; `--surface` names the surface driven on). Options holds the storage, compression, file splits, a stop
-  time or size, and an exclude pattern.
+- Name, Floor and Recording Notes are saved with the recording (`--surface`
+  and `--notes` in `racecar log start`). Floor and Recording Notes can be
+  changed while it records. Options holds the storage, compression, file
+  splits, a stop time or size, and an exclude pattern.
 - While a bag records, from any source, the page shows its time, size, rate,
   free space, time left before the storage limit, files, and the messages and
   rate of each topic. Stop ends it.

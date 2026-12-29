@@ -86,6 +86,9 @@ table.counts tr.none td { opacity: 0.45; }
       </div>
       <div class="msg err" id="preseterror" role="alert"></div>
     </details>
+    <h3>Floor</h3>
+    <input class="rcn-input" id="floor" list="floors" maxlength="60" placeholder="Such as carpet" autocomplete="off" aria-label="Floor">
+    <datalist id="floors"><option value="carpet"><option value="wood floor"><option value="tile"><option value="concrete"></datalist>
     <h3>Recording Notes</h3>
     <textarea class="rcn-input" id="notes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
     <details id="options">
@@ -120,6 +123,8 @@ table.counts tr.none td { opacity: 0.45; }
     </div>
     <div class="tiles" id="tiles"></div>
     <div id="livenotes">
+      <h3>Floor</h3>
+      <input class="rcn-input" id="lfloor" list="floors" maxlength="60" placeholder="Such as carpet" autocomplete="off" aria-label="Floor">
       <h3>Recording Notes</h3>
       <textarea class="rcn-input" id="lnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
     </div>
@@ -243,6 +248,7 @@ function renderLive() {
     + `<td>${esc(c.topic)}</td><td class="n">${c.messages}</td>`
     + `<td class="n">${c.hz === null || c.hz === undefined ? '' : c.hz.toFixed(1)}</td></tr>`).join(''));
   if (document.activeElement !== $('lnotes')) $('lnotes').value = r.notes || '';
+  if (document.activeElement !== $('lfloor')) $('lfloor').value = r.surface || '';
 }
 
 function render() {
@@ -331,7 +337,7 @@ $('start').onclick = async () => {
   const covered = new Set(groups().filter((g) => groupsPicked.has(g.id)).flatMap((g) => g.topics));
   const body = {
     name: $('name').value, groups: ids, topics: [...picked].filter((t) => !covered.has(t)),
-    notes: $('notes').value,
+    notes: $('notes').value, surface: $('floor').value,
     storage: $('storage').value, compression: $('compression').value, exclude: $('exclude').value,
     split_size: num('splitsize') ? `${num('splitsize')}mb` : '',
     split_time: num('splittime') ? `${num('splittime')}m` : '',
@@ -340,7 +346,8 @@ $('start').onclick = async () => {
   };
   try {
     const res = await post('api/start', body);
-    if (!res.ok) $('error').textContent = res.message;
+    // The next recording may be on another floor.
+    if (res.ok) $('floor').value = ''; else $('error').textContent = res.message;
   } catch (err) {
     $('error').textContent = 'Could not start';
   }
@@ -369,6 +376,7 @@ $('stop').onclick = async () => {
 };
 
 $('lnotes').addEventListener('change', () => post('api/note', { notes: $('lnotes').value }).catch(() => {}));
+$('lfloor').addEventListener('change', () => post('api/note', { surface: $('lfloor').value }).catch(() => {}));
 
 poll();
 setInterval(poll, 1000);

@@ -14,6 +14,8 @@ All notable changes to this project will be documented in this file. The format 
   which stops it under 2 GB free and at `--stop-size` or `--stop-after`.
 - `racecar log start` options: `--groups` (topic groups, `terrain` added),
   `--compression lz4`, `--split-size`, `--split-time`, `--notes`, `--surface`.
+- Data Capture has a Floor field, saved as the recording's surface.
+- The Terrain group records `/motor`, the command after the speed cap and trim.
 - `racecar log groups`, `note`, `delete`, `space`, and `list --json`.
 - `recording.json` in each bag: who recorded it, groups, topics, notes,
   surface, and why it ended.
