@@ -63,7 +63,6 @@ HEALTH = HERE / 'health.py'
 GUIDED = ('shake', 'poke')
 CAR_SETUP = HERE / 'car_setup.py'
 IDLE_SEC = 10.0
-TILE_VALUES = 6
 RATE_WINDOW_SEC = 2.0
 RATE_MIN_SPAN_SEC = 0.5  # a burst just after subscribing is not a rate
 ABOUT_TIMEOUT_SEC = 2.0
@@ -624,19 +623,87 @@ def progress_path() -> Path:
     return folder / 'racecar-cal-progress.jsonl'
 
 
-def tile_state(state: str, stamp: str, result: dict[str, Any] | None) -> str:
+@dataclass(frozen=True)
+class Calibration:
+    """What the Calibration page says about one step."""
+
+    group: str
+    label: str
+    icon: str
+    what: str
+    space: str = ''
+
+
+CALIBRATIONS = {
+    'imu': Calibration(
+        'Sensors', 'LSM9DS1 IMU', 'axes',
+        'LSM9DS1 accelerometer bias and scale, and gyroscope bias.',
+    ),
+    'mag': Calibration(
+        'Sensors', 'Magnetometer', 'compass',
+        'LSM9DS1 magnetometer bias from the metal and magnets on the car.',
+        'Room to turn the car, away from large metal structures',
+    ),
+    'realsense': Calibration(
+        'Sensors', 'D435i IMU', 'axes',
+        'RealSense D435i accelerometer bias and scale, and gyroscope bias.',
+    ),
+    'lidar': Calibration(
+        'Sensors', 'Lidar', 'radar',
+        'RPLIDAR yaw relative to the direction the car drives.',
+        '3 m straight',
+    ),
+    'camera': Calibration(
+        'Sensors', 'Camera Mount', 'camera',
+        'RealSense D435i pitch, roll, and height above the floor.',
+        '2 m clear ahead, flat floor',
+    ),
+    'odom': Calibration(
+        'Driving', 'Odometry', 'gauge',
+        'Speed and yaw rate scales, measured against the lidar.',
+        '3 by 3 m, with a wall 3 to 5 m away',
+    ),
+    'steering': Calibration(
+        'Driving', 'Steering', 'steering',
+        'Steering servo trim, and the path curvature at each steering command.',
+        '3 by 3 m',
+    ),
+    'dynamics': Calibration(
+        'Optional', 'Vehicle Dynamics', 'pulse',
+        'Speed, stopping, and turning response for the simulator.',
+        '4 m straight, and 2.3 by 1.6 m for circles',
+    ),
+}  # fmt: skip
+
+
+def tile_state(state: str, stamp: str, result: dict[str, Any] | None, values: str = '') -> str:
     """
     Return a calibration tile's state.
 
-    valid: calibrated and its check passed after the last write; failed: the
-    last check after it failed; unchecked: calibrated with no check since;
-    open: not calibrated on this car.
+    valid: calibrated and its check passed with the stored values; failed: the
+    last check of them failed; unchecked: calibrated with no check since;
+    stock: the stock values; open: not calibrated on this car. `values` is the
+    stored values' fingerprint; a result without one is dated by its time.
     """
-    if state != 'calibrated':
+    if state == 'default':
         return 'open'
-    if not result or str(result.get('time', '')) < stamp:
+    result = result or {}
+    kept = result.get('values')
+    current = kept == values if kept else str(result.get('time', '')) >= stamp
+    if current and result.get('result') == 'FAIL':
+        return 'failed'
+    if state == 'stock':
+        return 'stock'
+    if not current:
         return 'unchecked'
     return 'valid' if result.get('result') in ('PASS', 'WARN') else 'failed'
+
+
+def checked_at(check: str, result: dict[str, Any] | None) -> str:
+    """Return when a step was last checked; setting stock values is no check."""
+    if not check or not result or result.get('result') == 'STOCK':
+        return ''
+    return str(result.get('time', ''))
 
 
 def calibration_view() -> dict[str, Any]:
@@ -647,20 +714,32 @@ def calibration_view() -> dict[str, Any]:
     steps = []
     for step, (key, state, detail) in zip(cal.STEPS, cal.status_rows(config_dir()), strict=True):
         result = results.get(key)
-        # Long lists (the steering table) and long tables (the dynamics) stay off the tile.
-        values = {
-            k: v
-            for k, v in cal.step_values(step).items()
-            if not isinstance(v, list) or len(v) <= 3
-        }
-        values = values if len(values) <= TILE_VALUES else {}
+        about = CALIBRATIONS[key]
+        now, given = cal.step_values(step), cal.stock.values(key)
         steps.append({
-            'key': key, 'label': calibration_label(key),
-            'state': tile_state(state, detail, result),
-            'detail': detail, 'result': result, 'check': bool(step.check),
-            'optional': step.optional, 'position': step.position, 'values': values,
+            'key': key, 'group': about.group, 'label': about.label, 'icon': about.icon,
+            'what': about.what, 'space': about.space,
+            'state': tile_state(state, detail, result, cal.fingerprint(key)),
+            'time': detail if state != 'default' else '',
+            'checked': checked_at(step.check, result),
+            'check': bool(step.check), 'stock': bool(given),
+            'values': [{'key': k, 'car': now.get(k), 'stock': given.get(k)}
+                       for k in step.keys if k in now or k in given],
+            'curves': steering_curves(given) if key == 'steering' else None,
         })  # fmt: skip
-    return {'steps': steps}
+    return {'steps': steps, 'teleop': cal.teleop_active()}
+
+
+def steering_curves(given: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the steering table in use and the stock one, as plot series."""
+    cal = load_calibrate()
+    car = cal.read_values(car_profile.param_path('steering_table'))
+    x, y = 'steering_table.command', 'steering_table.curvature_per_m'
+    return [
+        {'name': name, 'points': [list(p) for p in zip(table[x], table[y], strict=True)]}
+        for name, table in (('this car', car), ('stock', given))
+        if x in table and y in table
+    ]
 
 
 def calibration_argv(step: str, mode: str) -> list[str]:
@@ -671,6 +750,10 @@ def calibration_argv(step: str, mode: str) -> list[str]:
         if not next(s for s in cal.STEPS if s.key == step).check:
             raise ValueError(f'{step} has no check')
         return [sys.executable, str(CALIBRATE), 'check', step]
+    if mode == 'stock':
+        if not cal.stock.values(step):
+            raise ValueError(f'{step} has no stock values')
+        return [sys.executable, str(CALIBRATE), 'stock', step, '--yes']
     if mode != 'calibrate':
         raise ValueError(f'no mode {mode!r}')
     return [sys.executable, str(CALIBRATE), step, '--verify']

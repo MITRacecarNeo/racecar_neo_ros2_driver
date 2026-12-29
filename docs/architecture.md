@@ -1376,7 +1376,11 @@ keeps any other keys already in it.
 
 The tools live in `scripts/calibration/`; `calibrate.py` (behind `racecar
 calibrate`) runs them in order (`dynamics` only when named), reports old and
-new values, and offers a teleop restart. The IMU tools fit accelerometer bias and
+new values, and offers a teleop restart. `stock.py` writes the values of
+`config/calibration_stock.yaml` in place of a run, and `car.yaml` records each
+step's source (measured or stock) with a fingerprint of the values its last
+check rated. `--verify` holds the previous files until the check passes or the
+user picks the values to keep, and restores them when stopped. The IMU tools fit accelerometer bias and
 scale per axis from the six orientations, applied by `pit_node` and
 `imu_fusion_node` as (raw - bias) * scale (`accelerometer.scale`,
 `realsense_accel_scale`, unit by default). After a run, restart teleop; no

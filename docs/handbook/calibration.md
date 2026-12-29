@@ -113,19 +113,31 @@ Teensy. Flash it again (step 1).
 
 ## Sensor calibration {#sensor-calibration}
 
-Each car needs its own sensor calibration. Teleop must be running.
+Each car needs its own IMU and magnetometer calibration. The lidar, camera,
+odometry, and steering have stock values that suit most cars. Use the stock
+values, then run the check. Calibrate the steps that fail. Teleop must be
+running.
 
 ```sh
 racecar calibrate status      # what is calibrated, and when
 racecar calibrate             # every step but dynamics, in order
 racecar calibrate imu lidar   # chosen steps only
 racecar calibrate check       # each calibration against the live sensors
+racecar calibrate stock       # use the stock values
 ```
 
 The Calibration page of the Car Profile app runs one step at a time from a
-browser. Press Calibrate on a step's tile. Follow the panel at the top of
-the page. A tile turns green when its calibration is done and its check
-passed. A result that fails its check is not saved, and the panel turns red.
+browser. Open a step. Press Calibrate and follow the panel. A tile turns
+green when its calibration is done and its check passed.
+
+After a failed check, choose one:
+
+| Button | Result |
+| ------ | ------ |
+| Repeat the failed runs | Only the part that failed is measured again |
+| Check again | The check runs again with the new values |
+| Keep the previous values | The values from before the calibration return |
+| Use the new values | The new values stay, and the tile reads "Check failed" |
 
 Each step asks: "Press Enter to run, s to skip, b to go back a step, and q
 to stop". Each step prints its own instructions. At the end, accept the
@@ -159,7 +171,7 @@ FAIL. Each WARN and FAIL row says what to do.
 | `lidar` | Lidar yaw within 0.5 deg of the stored value |
 | `odom` | Heading within 1% and distance within 2% of the lidar's |
 | `camera` | Pitch and roll within 0.5 deg, and height within 5 mm |
-| `steering` | Drift at steering 0 under 1 deg/m, and steering 0.5 within 10% of the stored table |
+| `steering` | Drift at steering 0 under 5 deg/m, and steering 0.5 within 10% of the stored table |
 
 ### Expected spread {#expected-spread}
 
@@ -175,9 +187,9 @@ inside this spread of the old one needs no recalibration.
 | Steering trim | 0.02 |
 | Lidar yaw | 0.15 deg |
 
-A steering drift up to 5 deg/m is a WARN. Recalibrate steering only when the
-warning stays over several checks. Beyond 5 deg/m, check the servo horn and
-the steering linkage.
+A steering drift of 5 to 10 deg/m is a WARN. Recalibrate steering only when
+the warning stays over several checks. Beyond 10 deg/m, check the servo horn
+and the steering linkage.
 
 ## Dynamics after an ESC calibration
 

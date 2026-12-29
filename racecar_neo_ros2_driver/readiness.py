@@ -80,7 +80,7 @@ def calibration_rows(steps: Sequence[tuple[str, str, bool]], results: dict[str, 
 
     A required step not calibrated fails; a step whose last check failed warns.
     """
-    missing = [key for key, state, optional in steps if state != 'calibrated' and not optional]
+    missing = [key for key, state, optional in steps if state == 'default' and not optional]
     failed = [key for key, *_ in steps if (results.get(key) or {}).get('result') == FAIL]
     if missing:
         detail = 'not calibrated: ' + ', '.join(missing)

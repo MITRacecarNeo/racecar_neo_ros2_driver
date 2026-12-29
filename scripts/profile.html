@@ -176,7 +176,7 @@ function fmt(v) {
   if (v && typeof v === 'object' && !Array.isArray(v)) return Object.entries(v).map(([k, x]) => `${k} ${fmt(x)}`).join(', ');
   return num(v);
 }
-const { keyLabel, keyValue, num, cap: word } = window.RcnUi;
+const { keyLabel, keyValue, num } = window.RcnUi;
 const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
 function rows(obj) {
   return '<table>' + Object.entries(obj).map(([k, v]) =>
@@ -198,9 +198,11 @@ function firmwareRows(fw) {
     + Object.entries(fw).map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('') + '</table></details>';
 }
 
+const CAL_WORD = { calibrated: 'Calibrated', stock: 'Stock values', default: 'Not calibrated' };
+const CAL_CLASS = { calibrated: 'ok', stock: 'ok', default: 'bad' };
 function carPanel() {
   const cal = car.calibration.map((r) =>
-    `<tr><td>${esc(r.label)}</td><td class="${r.state === 'calibrated' ? 'ok' : 'bad'}">${esc(word(r.state))}</td></tr>`).join('');
+    `<tr><td>${esc(r.label)}</td><td class="${CAL_CLASS[r.state]}">${esc(CAL_WORD[r.state])}</td></tr>`).join('');
   $('facts').innerHTML = `${rows({ Name: car.name, Hostname: car.hostname, Nickname: car.nickname, 'Car number': car.id,
              'Access point': car.ap.ssid, 'Access point address': car.ap.ip,
              Driver: car.about.driver, Firmware: car.about.firmware })}
@@ -216,8 +218,8 @@ function partPanel(p) {
        <td class="${t.hz ? 'ok' : 'bad'}">${t.hz ? t.hz.toFixed(1) + ' Hz' : 'No reading'}</td></tr>`).join('') + '</table>';
   }
   for (const c of p.calibration) {
-    const said = c.state === 'calibrated' ? `Calibrated ${c.detail}` : word(c.detail || c.state);
-    html += `<h3>${esc(c.label)}</h3><div class="rcn-small ${c.state === 'calibrated' ? 'ok' : 'bad'}">${esc(said)}</div>`;
+    const said = c.state === 'default' ? CAL_WORD.default : `${CAL_WORD[c.state]} ${c.detail}`;
+    html += `<h3>${esc(c.label)}</h3><div class="rcn-small ${CAL_CLASS[c.state]}">${esc(said)}</div>`;
     if (Object.keys(c.values).length) html += values(c.key, c.values);
   }
   if (Object.keys(p.frames).length) html += '<h3>Position on the car</h3>' + rows(p.frames);

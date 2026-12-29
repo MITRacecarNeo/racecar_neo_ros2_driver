@@ -338,7 +338,7 @@ def check_calibration(car: Car) -> Result:
         for step, (key, state, _) in zip(
             calibrate.STEPS, calibrate.status_rows(config_dir()), strict=True
         )
-        if not step.optional and state != 'calibrated'
+        if not step.optional and state == 'default'
     ]
     if open_steps:
         return Result(False, 'not calibrated: ' + ', '.join(open_steps))

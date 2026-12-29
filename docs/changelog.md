@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- `racecar calibrate stock [steps]`, and Use stock values on the Calibration
+  page: one table of stock values for every car
+  (`config/calibration_stock.yaml`).
+- After a failed calibration check: repeat only the failed runs, check again,
+  keep the previous values, or use the new ones.
 - One recording at a time: `racecar log`, Planner missions and the steering,
   lidar and dynamics calibrations take a record lease before they record. A
   second start is refused with the name of the one recording
@@ -86,6 +91,13 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Calibration page: icon tiles by group, and a page per step with the car's
+  values beside the stock ones.
+- Steering calibration drives 13 runs instead of 17 and analyzes each in about
+  a sixth of the time. Its trim comes from a line through the runs near
+  center, not from one run.
+- Steering check limits follow the measured spread: drift within 5 deg/m (warn
+  to 10), table within 10% (warn to 20%).
 - `racecar library install` and setup install the labs at the tag pinned in
   `config/student_library.yaml`, not the newest commit on `main`.
 - Car Profile, Car page: parts are picked on the 3D car or from one list by
@@ -121,6 +133,9 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- Calibrating the camera no longer marks the lidar as not checked.
+- Steering calibration on a car without measured dynamics backs up the right
+  distance.
 - Car Profile: the empty box on Calibration is gone, the plots fit a phone,
   Stop leaves Checks when the run ends, the measurements gray out with stock
   geometry, and the details show in a browser without WebGL.

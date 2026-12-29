@@ -43,17 +43,24 @@ td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL {
 .plot .legend { display: flex; flex-wrap: wrap; gap: var(--rcn-space-3); font-size: 12px; }
 details { margin-top: var(--rcn-space-3); }
 details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--rcn-space-3); }
-.tile { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3);
-        display: flex; flex-direction: column; }
-.tile.valid { border-color: #6fd08c; } .tile.failed { border-color: var(--rcn-led-red); }
-.tile .top { display: flex; justify-content: space-between; gap: var(--rcn-space-2); align-items: baseline; }
-.tile .name { font-weight: 700; }
-.tile .state { font: 700 13px/18px var(--rcn-font-mono); white-space: nowrap; }
-.state.valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); }
-.tile .detail { color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; margin-top: var(--rcn-space-1); }
-.tile .val { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--rcn-space-3); font-variant-numeric: tabular-nums; }
-.tile .row { display: flex; gap: var(--rcn-space-2); margin-top: auto; padding-top: var(--rcn-space-3); flex-wrap: wrap; }
+.group { font-size: 20px; line-height: 28px; margin: var(--rcn-space-6) 0 0; }
+.group:first-child { margin-top: 0; }
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--rcn-space-5, 20px) var(--rcn-space-4); margin-top: var(--rcn-space-4); }
+.app { display: flex; flex-direction: column; align-items: center; gap: var(--rcn-space-1); color: var(--rcn-text); text-decoration: none; text-align: center; }
+.app .glyph { width: 76px; height: 76px; border-radius: 20px; background: var(--rcn-surface); display: grid; place-items: center; color: var(--rcn-orange); border: 3px solid var(--rcn-steel); }
+.app .glyph > .rcn-icon { width: 36px; height: 36px; }
+.app:hover .glyph, .app:focus-visible .glyph { border-color: var(--rcn-orange); background: var(--rcn-steel); }
+.app.valid .glyph { border-color: #6fd08c; } .app.failed .glyph, .app.open .glyph { border-color: var(--rcn-led-red); } .app.unchecked .glyph { border-color: var(--rcn-gold); }
+.app .name { font: 600 15px/20px var(--rcn-font-sans); margin-top: var(--rcn-space-1); }
+.state { font: 600 13px/18px var(--rcn-font-sans); }
+.state.valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); } .state.stock { color: var(--rcn-text-muted); }
+#back { display: inline-flex; align-items: center; gap: var(--rcn-space-1); font-weight: 600; margin-bottom: var(--rcn-space-3); }
+#detail h2 { font-size: 22px; line-height: 30px; margin: 0; }
+#detail p { margin: var(--rcn-space-2) 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-4); }
+.actions .apart { margin-left: auto; }
+#detail .plots { max-width: 560px; }
+[hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -63,25 +70,21 @@ details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
   <span class="rcn-spacer"></span>
 </header>
 <main>
+  <a id="back" href="calibration" hidden>&lsaquo; Calibration</a>
   <section id="center">
     <h2 id="ctitle"></h2>
     <div id="stage"></div>
     <div id="instruction"></div>
     <div class="meters" id="meters"></div>
-    <div class="answers" id="answers" hidden>
-      <button class="rcn-btn primary" data-answer="">Enter</button>
-      <button class="rcn-btn quiet" data-answer="s">Skip</button>
-      <button class="rcn-btn quiet" data-answer="b">Back</button>
-      <input class="rcn-input" id="answer" placeholder="Answer" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="rcn-btn quiet" id="send">Send</button>
-    </div>
-    <div class="row"><button class="rcn-btn danger small" id="stop" hidden>Stop</button></div>
     <div id="outcome"></div>
+    <div class="answers" id="answers" hidden></div>
+    <div class="row"><button class="rcn-btn danger small" id="stop" hidden>Stop</button></div>
     <div id="results"></div>
     <div class="plots" id="plots"></div>
     <details><summary>Output</summary><pre class="rcn-code" id="out"></pre></details>
   </section>
-  <div class="tiles" id="tiles"></div>
+  <section id="detail" hidden></section>
+  <div id="tiles"></div>
 </main>
 <script>
 'use strict';
@@ -89,12 +92,13 @@ RcnProfileNav.mount('calibration');
 const $ = (id) => document.getElementById(id);
 const { keyLabel, keyValue, num: fmt, cap } = RcnUi;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const WORD = { valid: '[ OK ]', failed: '[FAIL]', unchecked: '[ -- ]', open: '[OPEN]' };
-const TIP = { valid: 'Calibrated and checked', failed: 'The last check failed', unchecked: 'Not checked since it was calibrated', open: 'Not calibrated on this car' };
+const WORD = { valid: 'Calibrated', stock: 'Stock values', failed: 'Check failed', unchecked: 'Not checked', open: 'Not calibrated' };
+const icon = (name) => RcnUi.icon(name);
+const chosen = new URLSearchParams(location.search).get('step');
 const COLORS = ['#f49a4b', '#5fb3ff', '#6fd08c', '#e3e3eb', '#ff6b8b', '#c9a0ff'];
 // rad/s, spread of the gyro over 0.5 s: a car at rest reads 0.004 to 0.03.
 const STILL_LIMIT = 0.05;
-let view = null, since = 0, psince = 0, timer = null, running = null, events = [];
+let said = '', view = null, since = 0, psince = 0, timer = null, running = null, events = [];
 
 function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
@@ -102,47 +106,98 @@ function post(path, body) {
 }
 
 function renderTiles() {
-  $('tiles').innerHTML = view.steps.map((s) => {
-    const vals = Object.entries(s.values).map(([k, v]) => 
-      `<div class="val"><span>${esc(keyLabel(k))}</span><span>${esc(keyValue(k, v))}</span></div>`).join('');
-    const busy = !!running;
-    return `<div class="tile ${s.state}"><div class="top"><span class="name">${esc(s.label)}</span>
-      <span class="state ${s.state}" title="${TIP[s.state]}">${WORD[s.state]}</span></div>
-      <div class="detail">${s.state === 'open' ? esc(cap(s.detail)) : `Calibrated ${esc(s.detail)}`}${s.result && s.result.detail !== 'written' ? `<br>${esc(cap(s.result.detail))} ${esc(s.result.time)}` : ''}</div>
-      ${vals ? `<div class="detail">${vals}</div>` : ''}
-      <div class="row"><button class="rcn-btn primary small" data-run="${s.key}" ${busy ? 'disabled' : ''}>Calibrate</button>
-      ${s.check ? `<button class="rcn-btn quiet small" data-check="${s.key}" ${busy ? 'disabled' : ''}>Check</button>` : ''}</div></div>`;
-  }).join('');
-  for (const b of document.querySelectorAll('[data-run]')) b.addEventListener('click', () => start(b.dataset.run, 'calibrate'));
-  for (const b of document.querySelectorAll('[data-check]')) b.addEventListener('click', () => start(b.dataset.check, 'check'));
+  const groups = [...new Set(view.steps.map((s) => s.group))];
+  $('tiles').innerHTML = groups.map((g) => `<h2 class="group">${esc(g)}</h2><div class="apps">${
+    view.steps.filter((s) => s.group === g).map((s) => `<a class="app ${s.state}" href="calibration?step=${s.key}">
+      <span class="glyph">${icon(s.icon)}</span><span class="name">${esc(s.label)}</span>
+      <span class="state ${s.state}">${WORD[s.state]}</span></a>`).join('')}</div>`).join('');
+}
+
+function renderDetail(s) {
+  const show = (k, v) => (v === null || v === undefined ? '-' : esc(keyValue(k, v)));
+  const rows = s.values.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${show(v.key, v.car)}</td>${s.stock ? `<td>${show(v.key, v.stock)}</td>` : ''}</tr>`).join('');
+  const times = [s.time && `${s.state === 'stock' ? 'Set' : 'Calibrated'} ${s.time}`, s.checked && `Checked ${s.checked}`].filter(Boolean);
+  const off = running || !view.teleop ? 'disabled' : '';
+  const curves = s.curves && s.curves.length
+    ? `<div class="plots">${plotSvg({ title: 'Curvature by steering command', x: 'Command', y: 'Curvature (1/m)', series: s.state === 'stock' ? s.curves.slice(-1) : s.curves })}</div>` : '';
+  $('detail').innerHTML = `<h2>${esc(s.label)}</h2><div class="state ${s.state}">${WORD[s.state]}</div>
+    <p>${esc(s.what)}</p>${s.space ? `<p class="rcn-small">Space: ${esc(s.space)}</p>` : ''}
+    ${times.map((t) => `<p class="rcn-small">${esc(t)}</p>`).join('')}
+    <div class="actions"><button class="rcn-btn primary" data-mode="calibrate" ${off}>Calibrate</button>
+      ${s.check ? `<button class="rcn-btn quiet" data-mode="check" ${off || (s.state === 'open' ? 'disabled' : '')}>Check</button>` : ''}
+      ${s.stock ? `<button class="rcn-btn quiet apart" data-mode="stock" ${running || s.state === 'stock' ? 'disabled' : ''}>Use stock values</button>` : ''}</div>
+    ${view.teleop ? '' : '<p class="state failed">Teleop is not running.</p>'}
+    ${rows ? `<table class="vals"><tr><th>Value</th><th>This car</th>${s.stock ? '<th>Stock</th>' : ''}</tr>${rows}</table>` : ''}${curves}`;
+  for (const b of $('detail').querySelectorAll('[data-mode]')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.mode === 'stock' && !confirm(`Use the stock values for ${s.label}?`)) return;
+      start(s.key, b.dataset.mode);
+    });
+  }
+}
+
+function render() {
+  const s = view.steps.find((x) => x.key === (running ? running.split(':')[1] : chosen));
+  $('tiles').hidden = !!s;
+  $('detail').hidden = !s || !!running;
+  $('back').hidden = !s || !!running;
+  if (s) renderDetail(s); else renderTiles();
 }
 
 async function load() {
   view = await fetch('api/calibration').then((r) => r.json());
-  running = view.job.running && view.job.label.includes(':') ? view.job.label : null;
-  renderTiles();
+  running = view.job.running && /^(calibrate|check|stock):/.test(view.job.label) ? view.job.label : null;
+  render();
   if (running && !timer) { showStep(running); poll(); }
 }
 
+const DOING = { calibrate: 'Calibrating', check: 'Checking', stock: 'Setting stock values' };
 function showStep(label) {
   const [mode, key] = label.split(':');
   const s = view.steps.find((x) => x.key === key);
-  $('ctitle').textContent = `${mode === 'check' ? 'Checking' : 'Calibrating'}: ${s ? s.label : key}`;
+  $('ctitle').textContent = `${DOING[mode]}: ${s ? s.label : key}`;
   $('center').className = 'run';
   document.querySelector('#center details').open = false;
-  for (const id of ['stage', 'instruction', 'meters', 'outcome', 'results', 'plots', 'out']) $(id).textContent = '';
+  for (const id of ['stage', 'instruction', 'meters', 'answers', 'outcome', 'results', 'plots', 'out']) $(id).textContent = '';
+  asked = '';
   $('outcome').className = '';
+  said = '';
 }
 
 async function start(key, mode) {
   const r = await post('api/calibration/run', { step: key, mode });
-  if (!r.ok) { alert(r.message || `Could not start the ${mode === 'check' ? 'check' : 'calibration'}.`); return; }
+  if (!r.ok) { alert(r.message || 'Could not start.'); return; }
   since = 0; psince = 0; events = [];
+  history.replaceState(null, '', `calibration?step=${key}`);
   running = `${mode}:${key}`;
   showStep(running);
-  renderTiles();
-  $('center').scrollIntoView({ behavior: 'smooth' });
+  render();
   poll();
+}
+
+// The buttons a prompt offers: 'Press Enter to run, s to skip, and q to stop: '.
+// Stop has its own button.
+let asked = '';
+const KEYS = { s: 'Skip', b: 'Back' };
+function renderAnswers(prompt, choice) {
+  const text = prompt ? prompt.text : '';
+  if (text === asked) return;
+  asked = text;
+  let options = [];
+  if (text && choice) options = choice.options;
+  else if (/\[y\/N\]/.test(text)) options = [{ answer: 'y', label: 'Yes' }, { answer: 'n', label: 'No' }];
+  else if (text) {
+    options = [{ answer: '', label: 'Enter' }].concat(Object.keys(KEYS)
+      .filter((k) => new RegExp(`\\b${k} to `).test(text)).map((k) => ({ answer: k, label: KEYS[k] })));
+  }
+  $('answers').hidden = !options.length;
+  $('answers').innerHTML = options.map((o, i) => `<button class="rcn-btn ${i ? 'quiet' : 'primary'}" data-answer="${esc(o.answer)}">${esc(o.label)}</button>`).join('');
+  for (const b of $('answers').children) {
+    b.addEventListener('click', () => {
+      for (const other of $('answers').children) other.disabled = true;
+      post('api/setup/input', { text: b.dataset.answer });
+    });
+  }
 }
 
 const deg = (s) => String(s ?? '').replace(/(\d) deg\b/g, '$1\u00b0');
@@ -165,9 +220,19 @@ function renderLive(e) {
   $('meters').innerHTML = html;
 }
 
+function openChoice() {
+  const last = events.filter((e) => e.kind === 'choice').pop();
+  return last && last.options.length ? last : null;
+}
+
 function renderResults() {
-  const results = events.filter((e) => e.kind === 'result').flatMap((e) => e.values);
+  // After an answered choice only the repeated part's results show.
+  const from = events.findLastIndex((e) => e.kind === 'choice' && !e.options.length);
+  const fresh = events.slice(from + 1);
+  const results = fresh.filter((e) => e.kind === 'result').flatMap((e) => e.values);
   const outcome = events.filter((e) => e.kind === 'outcome').pop();
+  const choice = openChoice();
+  const rated = outcome || choice;
   let html = '';
   if (results.length) {
     html += '<table class="vals"><tr><th>Value</th><th>Measured</th><th>Expected</th><th>Between runs</th><th></th></tr>'
@@ -175,12 +240,22 @@ function renderResults() {
         <td>${r.warn ? `${keyValue(r.key, r.warn[0])} to ${keyValue(r.key, r.warn[1])}` : '-'}</td><td>${r.spread ? `+/- ${keyValue(r.key, r.spread)}` : '-'}</td>
         <td class="${r.verdict}">${r.verdict}</td></tr>`).join('') + '</table>';
   }
-  if (outcome && outcome.criteria && outcome.criteria.length) {
+  if (rated && rated.criteria && rated.criteria.length) {
     html += '<table class="vals"><tr><th>Check</th><th>Measured</th><th>Limit</th><th></th></tr>'
-      + outcome.criteria.map((c) => `<tr><td>${esc(cap(c.name))}</td><td>${esc(deg(c.measured))}</td><td>${esc(deg(c.limit))}</td>
+      + rated.criteria.map((c) => `<tr><td>${esc(cap(c.name))}</td><td>${esc(deg(c.measured))}</td><td>${esc(deg(c.limit))}</td>
         <td class="${c.status}">${esc(c.status)}</td></tr>`).join('') + '</table>';
   }
+  if (choice && choice.values.length) {
+    html += '<table class="vals"><tr><th>Value</th><th>New</th><th>Previous</th></tr>'
+      + choice.values.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${esc(keyValue(v.key, v.new))}</td>
+        <td>${v.previous === null ? '-' : esc(keyValue(v.key, v.previous))}</td></tr>`).join('') + '</table>';
+  }
   $('results').innerHTML = html;
+  if (!outcome) {
+    $('center').className = choice ? 'fail' : 'run';
+    $('outcome').className = choice ? 'fail' : '';
+    $('outcome').textContent = choice ? 'Check failed.' : '';
+  }
   if (outcome) {
     const pass = outcome.result !== 'FAIL';
     $('center').className = pass ? 'pass' : 'fail';
@@ -259,8 +334,8 @@ async function poll() {
   if (job.lines.length) {
     $('out').textContent += job.lines.join('\n') + '\n';
     $('out').scrollTop = $('out').scrollHeight;
-    const lines = $('out').textContent.trim().split('\n').filter((l) => l.trim());
-    $('instruction').textContent = lines.slice(-3).join('\n');
+    const lines = $('out').textContent.trim().split('\n').filter((l) => l.trim().length > 1);  // no echoed answers
+    said = lines.slice(-3).map((l) => l.trim()).join('\n');
   }
   since = job.next;
   if (prog.events.length) {
@@ -273,9 +348,13 @@ async function poll() {
   psince = prog.next;
   const live = events.filter((e) => e.kind === 'collect').pop();
   renderLive(live && Date.now() / 1000 - live.t < 1.5 ? live : null);
-  $('answers').hidden = !job.running || !job.prompt;
-  if (job.prompt) $('answer').type = job.prompt.secret ? 'password' : 'text';
-  $('stop').hidden = !job.running;
+  const choice = openChoice();
+  const ask = job.running && job.prompt;
+  // The buttons say what a choice offers; other prompts are read with the text.
+  $('instruction').textContent = choice || !job.running ? '' : [said, ask && ask.text.trim()].filter(Boolean).join('\n');
+  renderAnswers(ask, choice);
+  $('stop').hidden = !job.running || !!choice;
+  if (choice || !job.running) $('stage').textContent = '';
   if (job.running) { timer = setTimeout(poll, 300); return; }
   timer = null;
   running = null;
@@ -286,10 +365,6 @@ async function poll() {
   await load();
 }
 
-for (const b of document.querySelectorAll('[data-answer]')) b.addEventListener('click', () => post('api/setup/input', { text: b.dataset.answer }));
-function send() { post('api/setup/input', { text: $('answer').value }); $('answer').value = ''; }
-$('send').addEventListener('click', send);
-$('answer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
 $('stop').addEventListener('click', () => post('api/setup/stop'));
 load();
 </script>

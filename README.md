@@ -1077,7 +1077,7 @@ browser: one tile per step, grouped, done or open. A tile opens a popup
 that asks the step's questions, says about how long it takes, runs the
 step's command in a pseudo-terminal with its output shown, and passes the
 password to sudo when it asks. One step runs at a time, from the page or
-the CLI. Sensor calibration stays on the command line.
+the CLI.
 
 The car model is read from `models/car/racecar_neo_v2_high.glb` under the
 data root and is not part of the driver. Without it, the page lists the parts
@@ -1390,24 +1390,30 @@ racecar calibrate status      # profile path, what is calibrated, when, stored v
 racecar calibrate             # every step but dynamics, in order, one guided session
 racecar calibrate imu lidar   # chosen steps only
 racecar calibrate check       # verify each calibration against the live sensors
+racecar calibrate stock       # use the stock values; name steps to set only those
 racecar calibrate imu --verify  # one step: calibrate, restart teleop, check
 ```
 
 `--verify` runs one step, restarts teleop so the nodes load the new values,
-then runs the step's check. A failed check puts the previous file back (from
-the profile's `history/`) and restarts teleop again, so a calibration that
-does not check out is never kept. Each value is also compared with its
+then runs the step's check. After a failed check it asks what to do: repeat
+the failed runs (one odometry scale, or only the failed steering commands),
+check again, keep the previous values, or use the new ones. Stopping puts the
+previous values back. `racecar calibrate stock` writes the stock values
+(`config/calibration_stock.yaml`, from the reference car) for `lidar`,
+`camera`, `odom`, `steering`, and `dynamics`. The IMUs and the magnetometer
+have none, because their offsets differ from chip to chip. Each value is also compared with its
 expected range (`config/calibration_expected.yaml`, from the reference car
 and each sensor's physical limits): a value outside it is refused before
 anything is written, in every mode. The last check result of each step is
 kept in `car.yaml` under `calibration:`.
 
 The Calibration page of the Car Profile app (`/calibration`) runs the same:
-pick a step, follow the instructions in the central panel, and answer with
-its buttons. The panel shows the stage, the time and samples left, how still
+open a step, compare the car's values with the stock ones, then press
+Calibrate, Check, or Use stock values. Follow the instructions in the panel
+and answer with its buttons. The panel shows the stage, the time and samples left, how still
 the car is while an IMU pose records, each value against its expected range,
 the check, and a plot of the run. A tile turns green once its calibration is
-checked.
+checked. A new write to one step does not change the state of another.
 
 Car prep is three commands: `racecar calibrate`, a teleop restart (offered at
 the end), then `racecar calibrate check`. At each check's prompt, Enter runs
@@ -1425,7 +1431,7 @@ if any check failed. One line per prompt on stdin scripts the whole run.
 | `lidar` | Driven forward and back about 1.3 m, parked 2 s before, between, and after | the lidar yaw from the direction of travel within 0.5 deg of `laser_yaw_deg` (warn to 1); each scan match under 30 mm RMS with at least 30% of points matched |
 | `odom` | Driven 2 circles and stopped anywhere near the start, then driven straight toward a wall and stopped anywhere short of it; parked 2 s before and after each run | `/odom/integrated` heading within 1% of the lidar's (warn to 3%); distance within 2% of the lidar's (warn to 5%); each scan match under 30 mm RMS with at least 30% of points matched; the scales `pit_node` runs with match `params/odom.yaml` |
 | `camera` | On its wheels on a flat floor, 2 m clear ahead; camera on | pitch and roll within 0.5 deg and the case height within 5 mm of `params/frames.yaml` |
-| `steering` | Forward/reverse pairs at steering 0 and +/-0.5 from one placement | heading drift at 0 within 1 deg/m (warn to 5, naming servo and linkage play); the +/-0.5 legs within 10% of `params/steering_table.yaml`; the trim `throttle_node` runs with matches `params/throttle.yaml` |
+| `steering` | Forward/reverse pairs at steering 0 and +/-0.5 from one placement | heading drift at 0 within 5 deg/m (warn to 10); the +/-0.5 legs within 10% (warn to 20%) of `params/steering_table.yaml`; the trim `throttle_node` runs with matches `params/throttle.yaml` |
 
 `racecar calibrate` runs the tools in `scripts/calibration/` in this order:
 the hand-held steps first (`imu`, `mag`, `realsense`), then `lidar`, `camera`,
@@ -1542,12 +1548,14 @@ The forward legs give the table, written to `params/steering_table.yaml`
 any node can load it; `racecar_neo_ros2_driver/steering.py` reads it and
 converts either way). The reverse legs are written as
 `steering_table.curvature_per_m_reverse` only when one differs from forward
-by more than 10%. The same pairs at speed 0.5 for +/-0.5 and +/-1.0 report
-how much the curvature changes with speed. The table is refused when the
+by more than 10%. `--fast` adds pairs at speed 0.5 for +/-0.5 and +/-1.0 and
+reports how much the curvature changes with speed. The table is refused when the
 curvature does not rise with the command, and it is stored in the terms of
 the trim written with it. The command that drives straight is the
-drift at 0 divided by the slope near center (from +/-0.25; at +/-0.5 the
-curvature already flattens toward full lock). The new trim is the old one
+zero of a line through the runs up to +/-0.25 (at +/-0.5 the curvature
+already flattens toward full lock), so no single run decides it. The runs are
+kept in `cache/steering_runs.json` under the data root, and `--redo COMMAND`
+drives only the named commands again. The new trim is the old one
 plus that command; a change under 0.01 (about 5 us of servo pulse, below what
 the servo resolves) is not written, and beyond +/-0.2 is refused. It also
 prints the command-to-curvature table (radius and bicycle wheel angle per
@@ -1561,11 +1569,10 @@ it; it does not write it. With `odometry.turn_gain` set to k in
 rate / speed), `odometry.wheelbase_m`), above 0.1 m/s. The default 0 turns
 the correction off.
 `--check` drives the pairs at 0 and +/-0.5: the +/-0.5 legs must match the
-table within 10%, and the drift at 0 within 1 deg/m passes. Up to
-5 deg/m warns, and the warning names servo and linkage play, which alone
-moves the drift by up to about 3 deg/m between runs, so recalibrate only if
-it stays. Beyond 5 deg/m fails as a mechanical fault (servo horn or
-linkage). The trim `throttle_node` runs with must match the file.
+table within 10% (warn to 20%), and the drift at 0 within 5 deg/m passes.
+Servo and linkage play alone moves the drift by about 3 deg/m (one standard
+deviation) between runs. Up to 10 deg/m warns; recalibrate only if it stays.
+Beyond 10 deg/m fails as a mechanical fault (servo horn or linkage). The trim `throttle_node` runs with must match the file.
 
 `calibrate_dynamics.py` measures the car for the simulator. It drives nine
 fixed runs by itself while RB is held, and releasing RB while it drives stops

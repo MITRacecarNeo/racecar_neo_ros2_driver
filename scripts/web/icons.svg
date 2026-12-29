@@ -31,6 +31,8 @@
   <symbol id="gauge" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4-6"/><path d="M4 17h16"/></symbol>
   <symbol id="merge" viewBox="0 0 24 24"><path d="M3 6c5 0 6 6 10 6"/><path d="M3 18c5 0 6-6 10-6"/><path d="M13 12h8"/></symbol>
   <symbol id="axes" viewBox="0 0 24 24"><path d="M9 15V3M9 15h12M9 15l-6 6"/><path d="M7 5l2-2 2 2M19 13l2 2-2 2M3 17v4h4"/></symbol>
+  <symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="steering" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3.5 10.5L10 12M20.5 10.5L14 12M12 14v7"/></symbol>
   <symbol id="radar" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/><circle cx="12" cy="12" r="1"/></symbol>
   <symbol id="camera" viewBox="0 0 24 24"><path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
   <symbol id="depth" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4z"/><path d="M4 12l8 4 8-4"/><path d="M4 16l8 4 8-4"/></symbol>

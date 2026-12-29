@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 from conftest import load_script
 import pytest
@@ -120,20 +121,153 @@ class TestVerify:
         assert '180.1' in cal.car_profile.param_path('frames').read_text()
         assert self.state(car_profile_dir)['result'] == 'PASS'
 
-    def test_failed_check_restores_the_old_file(self, cal, car_profile_dir, monkeypatch):
+    @pytest.fixture
+    def failed(self, cal, car_profile_dir, monkeypatch):
+        """Prepare a calibration whose check fails, on a car with a good earlier one."""
         cal.car_profile.param_path('frames').write_text('laser_yaw_deg: 179.6\n')
+        cal.record_result('lidar', 'PASS', 'checked', 'measured')
         self.fake_tool(cal, monkeypatch, 'laser_yaw_deg: 181.0\n', 'FAIL')
+
+        def answers(*given):
+            left = list(given)
+            monkeypatch.setattr(cal, 'ask', lambda prompt: left.pop(0))
+            return left
+
+        return answers
+
+    def yaw(self, cal):
+        return cal.step_values(self.step(cal))['laser_yaw_deg']
+
+    @pytest.mark.parametrize('answer', ['p', 'q'])
+    def test_keep_previous_restores_values_and_result(self, cal, car_profile_dir, failed, answer):
+        failed(answer)
         assert cal.verify_step(self.step(cal)) == 1
-        assert '179.6' in cal.car_profile.param_path('frames').read_text()
+        assert self.yaw(cal) == 179.6
+        # The earlier check still applies to the earlier values.
+        assert self.state(car_profile_dir)['result'] == 'PASS'
+        assert self.state(car_profile_dir)['values'] == cal.fingerprint('lidar')
+
+    def test_use_new_values_keeps_the_failed_state(self, cal, car_profile_dir, failed):
+        failed('u')
+        assert cal.verify_step(self.step(cal)) == 1
+        assert self.yaw(cal) == 181.0
         assert self.state(car_profile_dir)['result'] == 'FAIL'
+
+    def test_check_again_does_not_calibrate_again(self, cal, failed, monkeypatch):
+        left = failed('x', 'c', 'p')
+        runs = []
+        monkeypatch.setattr(cal, 'run_tool', lambda step, args: runs.append(args) or 0)
+        cal.car_profile.param_path('frames').write_text('laser_yaw_deg: 179.6\n')
+        previous = cal.Previous(self.step(cal))
+        monkeypatch.setattr(previous, 'changed', lambda: True)
+        assert cal.calibrate_and_check(self.step(cal), previous) == 1
+        assert runs == [[]] and left == []
+
+    def test_stock_replaces_missing_previous_values(self, cal, car_profile_dir, failed):
+        cal.car_profile.param_path('frames').unlink()
+        failed('p', 's')  # p is not offered without earlier values
+        assert cal.verify_step(self.step(cal)) == 1
+        assert self.yaw(cal) == cal.stock.values('lidar')['laser_yaw_deg']
+        assert self.state(car_profile_dir)['source'] == 'stock'
+
+    def test_stopping_restores_the_previous_values(self, cal, failed, monkeypatch):
+        def stop(prompt):
+            raise SystemExit(143)
+
+        failed()
+        restarts = []
+        monkeypatch.setattr(cal, 'ask', stop)
+        monkeypatch.setattr(cal.subprocess, 'Popen', lambda argv, **kw: restarts.append(argv))
+        with pytest.raises(SystemExit):
+            cal.verify_step(self.step(cal))
+        assert self.yaw(cal) == 179.6 and len(restarts) == 1
+
+    def test_redo_covers_only_what_failed(self, cal):
+        def fail(*names):
+            return [cal.Criterion(n, '', '', 'FAIL') for n in names]
+
+        assert cal.redo_args('odom', fail('drive distance')) == ['--only', 'drive']
+        assert cal.redo_args('odom', fail('drive distance', 'spin heading')) == []
+        assert cal.redo_args('steering', fail('table -0.5 forward', 'table -0.5 reverse')) == [
+            '--redo', '-0.5'
+        ]  # fmt: skip
+        assert cal.redo_args('steering', fail('straight drift'))[1:] == ['-0.125', '0', '0.125']
+        assert cal.check_unmeasured(fail('drive scan match'))
+        assert not cal.check_unmeasured(fail('drive scan match', 'drive distance'))
+
+    def test_redo_arguments_are_accepted_by_the_tools(self, cal, monkeypatch):
+        for name, args in (
+            ('calibrate_steering', ['--redo', '-0.125', '0', '0.125', '-0.5']),
+            ('calibrate_odom', ['--only', 'drive']),
+        ):
+            tool = load_script(name)
+            cls = 'SteeringCalibrator' if 'steering' in name else 'OdomCalibrator'
+            given = []
+
+            class Fake:
+                def __init__(self, *a, given=given):
+                    given.extend(a)
+
+                def run(self):
+                    return 0
+
+            monkeypatch.setattr(tool, cls, Fake)
+            if hasattr(tool, 'run_calibrator'):
+                monkeypatch.setattr(tool, 'run_calibrator', lambda make: make().run())
+            monkeypatch.setattr(sys, 'argv', [name, *args])
+            assert tool.main() == 0
+            assert [-0.125, 0, 0.125, -0.5] in given or 'drive' in given
 
     def test_nothing_written_fails(self, cal, car_profile_dir, monkeypatch):
         self.fake_tool(cal, monkeypatch, None, 'PASS')
         assert cal.verify_step(self.step(cal)) == 1
-        assert self.state(car_profile_dir)['detail'] == 'nothing was written'
+        # An earlier result stays: the values it rates are still in use.
+        assert 'calibration' not in yaml.safe_load((car_profile_dir / 'car.yaml').read_text())
 
     def test_steering_restores_its_table_too(self, cal):
         assert cal.EXTRA_FILES['steering'] == ('steering_table',)
+
+
+class TestStock:
+    @pytest.fixture
+    def cal(self, car_profile_dir, monkeypatch):
+        cal = load_script('calibrate')
+        (car_profile_dir / 'params').mkdir(parents=True)
+        (car_profile_dir / 'car.yaml').write_text('name: diana\n')
+        monkeypatch.setattr(cal, 'teleop_active', lambda: False)
+        return cal
+
+    def states(self, cal):
+        return {key: state for key, state, _ in cal.status_rows(ROOT / 'config')}
+
+    def test_every_step_with_stock_values(self, cal):
+        assert cal.main(['stock', '--yes']) == 0
+        got = self.states(cal)
+        assert {k for k, v in got.items() if v == 'stock'} == {
+            'lidar', 'camera', 'odom', 'steering', 'dynamics'
+        }  # fmt: skip
+        assert {got['imu'], got['mag'], got['realsense']} == {'default'}
+        table = cal.steering.load()
+        assert table is not None and len(table.command) == 13
+
+    def test_one_step_leaves_the_others(self, cal):
+        cal.car_profile.param_path('frames').write_text('camera_pitch_deg: 1.0\n')
+        assert cal.main(['stock', 'lidar', '--yes']) == 0
+        assert cal.read_values(cal.car_profile.param_path('frames'))['camera_pitch_deg'] == 1.0
+        assert self.states(cal)['camera'] == 'calibrated'
+
+    def test_asks_first(self, cal, monkeypatch):
+        monkeypatch.setattr(cal, 'ask', lambda prompt: '')
+        assert cal.main(['stock', 'lidar']) == 1
+        assert self.states(cal)['lidar'] == 'default'
+
+    def test_none_for_the_imu(self, cal):
+        assert cal.main(['stock', 'imu', '--yes']) == 2
+
+    def test_measured_values_end_the_stock_state(self, cal):
+        cal.main(['stock', 'lidar', '--yes'])
+        cal.car_profile.param_path('frames').write_text('laser_yaw_deg: 180.4\n')
+        assert self.states(cal)['lidar'] == 'calibrated'
 
 
 class TestPage:
@@ -152,9 +286,29 @@ class TestPage:
             pa.tile_state('calibrated', '2026-11-20 10:00', {**new, 'result': 'FAIL'}) == 'failed'
         )
 
+    def test_tile_follows_the_values_not_the_file_time(self, pa):
+        # Lidar and camera share a file, so its time says nothing about one of them.
+        result = {'result': 'PASS', 'time': '2026-11-19 10:00', 'values': 'aa'}
+        assert pa.tile_state('calibrated', '2026-11-20 10:00', result, 'aa') == 'valid'
+        assert pa.tile_state('calibrated', '2026-11-18 10:00', result, 'bb') == 'unchecked'
+
+    def test_stock_tile(self, pa):
+        result = {'result': 'STOCK', 'time': '2026-11-19 10:00', 'values': 'aa'}
+        assert pa.tile_state('stock', '', result, 'aa') == 'stock'
+        assert pa.tile_state('stock', '', {**result, 'result': 'FAIL'}, 'aa') == 'failed'
+
+    def test_every_step_is_on_the_page(self, pa):
+        assert list(pa.CALIBRATIONS) == pa.load_calibrate().STEP_KEYS
+        icons = (ROOT / 'scripts' / 'web' / 'icons.svg').read_text()
+        for about in pa.CALIBRATIONS.values():
+            assert f'id="{about.icon}"' in icons
+
     def test_argv(self, pa):
         assert pa.calibration_argv('imu', 'calibrate')[-2:] == ['imu', '--verify']
         assert pa.calibration_argv('lidar', 'check')[-2:] == ['check', 'lidar']
+        assert pa.calibration_argv('lidar', 'stock')[-3:] == ['stock', 'lidar', '--yes']
+        with pytest.raises(ValueError):
+            pa.calibration_argv('imu', 'stock')
         with pytest.raises(ValueError):
             pa.calibration_argv('dynamics', 'check')
         with pytest.raises(ValueError):

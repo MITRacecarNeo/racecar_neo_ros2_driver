@@ -7,7 +7,7 @@ operator holds RB, one pair of legs per steering command: with the wheels set
 and the car still, it drives forward at 0.25 and stops, then backs up about
 the same distance at the same steering, so it ends near where it started.
 Straight first, then every left command in rising amplitude, then every right
-one, then a second set at 0.5 that checks the table at speed. Every run is
+one. --fast adds a second set at 0.5 that checks the table at speed. Every run is
 driven first; between runs the operator may drive the car back to its mark
 with the controller (LB). Then every run is analyzed, and the runs that could
 not be measured are offered to drive again. Lidar scans at rest before and
@@ -20,33 +20,38 @@ params/steering_table.yaml (racecar_neo_ros2_driver/steering.py reads it);
 the reverse legs are written as a second table only when they differ from
 forward by more than REVERSE_MATCH.
 
-The trim is the drift at command 0 divided by the slope near center (from
-+/-0.25; at +/-0.5 the curvature already flattens toward full lock and
-differs by side). throttle_node adds steering_trim to every command, so the
-runs measure with the trim in use and the new trim is the old one plus that
-command. A change smaller than the servo resolves is not written. Written to
-the car profile's params/throttle.yaml. The curved runs also report the encoder's
-over-read in turns as a gain for odometry.turn_gain, which is not written.
+The trim is where a line through the runs from -0.25 to +0.25 crosses zero
+curvature; at +/-0.5 the curvature already flattens toward full lock and
+differs by side. One straight run alone scatters by about 3 deg/m (servo and
+linkage play), so it does not decide the trim. throttle_node adds steering_trim
+to every command, so the runs measure with the trim in use and the new trim is
+the old one plus that command. A change smaller than the servo resolves is not
+written. Written to the car profile's params/throttle.yaml. The curved runs
+also report the encoder's over-read in turns as a gain for odometry.turn_gain,
+which is not written.
 
---check drives the pairs at 0 and +/-0.5: heading drift at 0 within 1 deg/m
-passes; up to 5 deg/m warns, naming servo and linkage play (up to 3 deg/m
-between runs); beyond is a mechanical fault. The +/-0.5 legs must match the
-stored table within TABLE_TOLERANCE. The trim throttle_node runs with must
-match the file.
+--check drives the pairs at 0 and +/-0.5. Its limits come from repeated runs
+of the reference car after its ESC calibration: heading drift at 0 up to
+DRIFT_PASS passes, up to DRIFT_WARN warns, beyond is a mechanical fault. The
++/-0.5 legs pass within TABLE_TOLERANCE of the stored table and warn up to
+TABLE_WARN. The trim throttle_node runs with must match the file.
+
+The measured runs are kept in <data root>/cache/steering_runs.json. --redo
+drives the named commands again and keeps the other runs.
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
+import json
 import math
 from pathlib import Path
 import sys
 from typing import Any
 
 import numpy as np
-import progress
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -71,7 +76,8 @@ from calibrate_dynamics import (  # noqa: E402
     WHEELBASE_M,
 )
 from calibrate_odom import best_match, match_criterion, resolve_turns  # noqa: E402
-from racecar_neo_ros2_driver import car_profile, steering  # noqa: E402
+import progress  # noqa: E402
+from racecar_neo_ros2_driver import car_profile, data_root, steering  # noqa: E402
 from scan_match import (  # noqa: E402
     base_motion,
     compose,
@@ -79,6 +85,7 @@ from scan_match import (  # noqa: E402
     laser_motion,
     MatchResult,
 )
+import stock  # noqa: E402
 
 CAL_NAME = 'throttle'
 NODE = 'throttle_node'
@@ -97,11 +104,11 @@ SPEED_MATCH = 0.10
 MATCH_FLOOR = 0.2
 # --check: the +/-0.5 legs against the stored table.
 TABLE_CHECK_COMMANDS = (0.0, 0.5, -0.5)
-TABLE_TOLERANCE = 0.10
+TABLE_TOLERANCE, TABLE_WARN = 0.10, 0.20
 STEERING_TABLE = steering.NAME
 # Commands used for the trim fit; full lock is past where curvature is linear.
-# The trim comes from the drift at 0 and the slope from +/-CENTER_COMMAND: past
-# that the curvature flattens toward full lock and differs by side.
+# The trim comes from the runs up to +/-CENTER_COMMAND: past that the curvature
+# flattens toward full lock and differs by side.
 CENTER_COMMAND = 0.25
 # Smallest trim change the servo resolves (about 5 us of pulse); a measured
 # trim of +0.019 changed the drift by under 0.1 deg/m on the reference car.
@@ -110,10 +117,12 @@ MIN_TRIM_STEP = 0.01
 # enough steering to carry it.
 TURN_FIT_MIN_X = 0.05
 MAX_TRIM = 0.2
-# Straight drift at a fixed trim varied from -2.7 to +0.4 deg/m between runs on
-# the reference car (servo and linkage play). Drift past DRIFT_PASS still
-# warns, naming that play; past DRIFT_WARN it is beyond play.
-DRIFT_PASS, DRIFT_WARN = 1.0, 5.0  # deg/m
+# Straight drift at a fixed trim varied from -5.1 to +2.6 deg/m between runs on
+# the reference car (servo and linkage play, standard deviation 3.1).
+DRIFT_PASS, DRIFT_WARN = 5.0, 10.0  # deg/m
+# The odometry's heading agrees with the lidar within about 1 deg over a run,
+# so the scan match needs only a narrow search around it.
+MATCH_OFFSETS_DEG = (0, -5, 5, -10, 10)
 PARAM_TIMEOUT = 3.0
 
 PLACE = 'Place the car in the middle of the clear area. Mark where it stands.'
@@ -289,26 +298,38 @@ class TrimFit:
     gain_right: float
 
 
-def fit_trim(arcs: list[Arc]) -> TrimFit | None:
+def fit_trim(arcs: list[Arc], offsets: dict[float, float] | None = None) -> TrimFit | None:
     """
-    Return the trim from the drift at 0 and the center slope; None without them.
+    Return the trim from a line through the runs near center; None without them.
 
-    Needs the run at 0 and at least one of +/-CENTER_COMMAND.
+    Needs the run at 0 and at least one of +/-CENTER_COMMAND. `offsets` shifts
+    a run driven with another trim into the current trim's terms.
     """
-    by = {a.command: a.curvature for a in arcs}
-    if 0.0 not in by:
+    off = offsets or {}
+    near = {
+        a.command: (a.command + off.get(a.command, 0.0), a.curvature)
+        for a in arcs
+        if abs(a.command) <= CENTER_COMMAND
+    }
+    if 0.0 not in near or not {CENTER_COMMAND, -CENTER_COMMAND} & set(near):
         return None
-    k0 = by[0.0]
-    left = (by[CENTER_COMMAND] - k0) / CENTER_COMMAND if CENTER_COMMAND in by else math.nan
-    right = (k0 - by[-CENTER_COMMAND]) / CENTER_COMMAND if -CENTER_COMMAND in by else math.nan
-    slopes = [g for g in (left, right) if math.isfinite(g) and g > 0]
-    if not slopes:
+    x, k = np.array(sorted(near.values())).T
+    slope, drift = np.polyfit(x, k, 1)
+    if slope <= 0:
         return None
+    x0, k0 = near[0.0]
+
+    def gain(command: float) -> float:
+        if command not in near:
+            return math.nan
+        x1, k1 = near[command]
+        return float((k1 - k0) / (x1 - x0))
+
     return TrimFit(
-        trim_delta=float(-k0 / np.mean(slopes)),
-        drift_deg_per_m=math.degrees(k0),
-        gain_left=float(left),
-        gain_right=float(right),
+        trim_delta=float(-drift / slope),
+        drift_deg_per_m=math.degrees(drift),
+        gain_left=gain(CENTER_COMMAND),
+        gain_right=gain(-CENTER_COMMAND),
     )
 
 
@@ -371,7 +392,7 @@ def measure_leg(
         laser_motion((rel[0], rel[1], heading), laser),
         laser_motion((0, 0, heading), laser),
     ]
-    match = best_match(start, end, guesses)
+    match = best_match(start, end, guesses, MATCH_OFFSETS_DEG)
     motion = base_motion(match.pose, laser)
     true = resolve_turns(motion[2], heading)
     if true is None:
@@ -472,7 +493,7 @@ def drift_criterion(drift: float) -> Criterion:
     return Criterion(
         'straight drift',
         f'{drift:+.2f} deg/m ({"left" if drift > 0 else "right"})',
-        f'within {DRIFT_PASS} deg/m (warn to {DRIFT_WARN})',
+        f'within {DRIFT_PASS:g} deg/m (warn to {DRIFT_WARN:g})',
         status,
         (
             'Run the check again. If the drift stays, run racecar calibrate steering'
@@ -535,12 +556,14 @@ def compare_lines(
 SATURATION_TOL = 0.08
 
 
-def pool_flat(commands: list[float], curvature: list[float]) -> tuple[list[float], list[str], str]:
+def pool_flat(
+    commands: list[float], curvature: list[float]
+) -> tuple[list[float], list[str], list[float]]:
     """
     Make the curvature non-decreasing by pooling neighbors that fall.
 
-    Returns the pooled curvature, one line per pooled stretch, and a problem
-    when a fall is past SATURATION_TOL (the table is then not written).
+    Returns the pooled curvature, one line per pooled stretch, and the
+    commands of a fall past SATURATION_TOL (the table is then not written).
     """
     blocks: list[list[float]] = []  # [sum, count, first index]
     for i, k in enumerate(curvature):
@@ -560,9 +583,10 @@ def pool_flat(commands: list[float], curvature: list[float]) -> tuple[list[float
         spread = max(abs(curvature[j] - mean) for j in idx)
         names = ', '.join(f'{commands[j]:+g} ({curvature[j]:+.3f})' for j in idx)
         if spread > SATURATION_TOL * max(abs(mean), MATCH_FLOOR):
-            return out, notes, f'curvature falls across {names} by more than {SATURATION_TOL:.0%}'
+            notes.append(f'curvature falls across {names} by more than {SATURATION_TOL:.0%}')
+            return out, notes, [commands[j] for j in idx]
         notes.append(f'Flat at {mean:+.3f}/m (full lock): {names}')
-    return out, notes, ''
+    return out, notes, []
 
 
 def build_table(
@@ -571,16 +595,18 @@ def build_table(
     trim_used: float,
     trim_delta: float,
     measured: str,
+    offsets: dict[float, float] | None = None,
 ) -> steering.SteeringTable:
     """
     Return the table in the terms of the trim that will be in use.
 
     A command c sent with trim t gives the wheels c + t; with the new trim
-    t + d the same wheels need c - d.
+    t + d the same wheels need c - d. `offsets` is as in fit_trim.
     """
     cmds = sorted(forward)
+    off = offsets or {}
     return steering.SteeringTable(
-        tuple(round(c - trim_delta, 4) for c in cmds),
+        tuple(round(c + off.get(c, 0.0) - trim_delta, 4) for c in cmds),
         tuple(forward[c] for c in cmds),
         tuple(reverse[c] for c in cmds) if reverse else None,
         DRIVE_SPEED,
@@ -607,29 +633,82 @@ def table_criteria(
         wheel = command + trim - stored.trim
         for arc, reverse in ((arcs[0], False), (arcs[1], True)):
             want = stored.curvature_for(wheel, reverse=reverse)
-            off = differs(arc.curvature, want, TABLE_TOLERANCE)
+            status = (
+                'PASS'
+                if not differs(arc.curvature, want, TABLE_TOLERANCE)
+                else 'WARN' if not differs(arc.curvature, want, TABLE_WARN) else 'FAIL'
+            )
             out.append(
                 Criterion(
                     f'table {command:+g} {"reverse" if reverse else "forward"}',
                     f'{arc.curvature:+.3f}/m (table {want:+.3f}/m)',
-                    f'within {TABLE_TOLERANCE:.0%}',
-                    'FAIL' if off else 'PASS',
+                    f'within {TABLE_TOLERANCE:.0%} (warn to {TABLE_WARN:.0%})',
+                    status,
                     'the steering changed: racecar calibrate steering',
                 )
             )
     return out
 
 
+Key = tuple[float, float]  # (command, speed)
+Runs = dict[Key, tuple[Arc, Arc]]
+
+
+def runs_path() -> Path:
+    return data_root.data_dir('cache') / 'steering_runs.json'
+
+
+def save_runs(results: Runs, trims: dict[Key, float]) -> None:
+    """Keep the measured runs, each with the trim it was driven with, for --redo."""
+    rows = [
+        {'command': c, 'speed': sp, 'trim': trims[c, sp], 'legs': [asdict(a) for a in arcs]}
+        for (c, sp), arcs in results.items()
+    ]
+    path = runs_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(rows, default=float))
+
+
+def load_runs() -> tuple[Runs, dict[Key, float]]:
+    """Return the kept runs and their trims; both empty when there are none."""
+
+    def arc(d: dict[str, Any]) -> Arc:
+        match = MatchResult(**{**d['match'], 'pose': tuple(d['match']['pose'])})
+        return Arc(**{**d, 'match': match, 'motion': tuple(d['motion'])})
+
+    try:
+        rows = json.loads(runs_path().read_text())
+        results = {
+            (r['command'], r['speed']): (arc(r['legs'][0]), arc(r['legs'][1])) for r in rows
+        }
+        return results, {(r['command'], r['speed']): r['trim'] for r in rows}
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return {}, {}
+
+
 class SteeringCalibrator:
-    def __init__(self, check: bool, report: str | None, bags: list[Path] | None = None) -> None:
+    def __init__(
+        self,
+        check: bool,
+        report: str | None,
+        bags: list[Path] | None = None,
+        redo: list[float] | None = None,
+        fast: bool = False,
+    ) -> None:
         self.check = check
         self.report = report
         self.bags = bags or []
+        self.redo = redo or []
+        self.fast = fast
         self.trim = float(node_params(CAL_NAME, NODE).get('steering_trim', 0.0))
         self.driver = Driver()
         self.log = self.driver.log
         self.laser = laser_pose()
-        self.dynamics = car_profile.read_yaml(car_profile.param_path('dynamics'))
+        # A car without its own dynamics backs up by the stock ones.
+        self.dynamics = {
+            **stock.values('dynamics'),
+            **car_profile.read_yaml(car_profile.param_path('dynamics')),
+        }
         # Per run: how much longer the reverse leg must run to come back,
         # learned from that run's last analysis.
         self.reverse_scale: dict[tuple[float, float], float] = {}
@@ -756,11 +835,75 @@ class SteeringCalibrator:
         finally:
             self.driver.close()
 
+    def _measure(self) -> tuple[Runs, dict[Key, float]]:
+        """Return every run of this calibration and the trim each was driven with."""
+        if self.bags:
+            results = self.recorded_pairs()
+            return results, dict.fromkeys(results, self.trim)
+        plan = plan_order(COMMANDS, DRIVE_SPEED)
+        kept, trims = load_runs() if self.redo else ({}, {})
+        if self.redo and kept:
+            plan = plan_order(tuple(self.redo), DRIVE_SPEED)
+        elif self.fast:
+            plan += plan_order(FAST_COMMANDS, FAST_SPEED)
+        new = self.run_pairs(plan)
+        return {**kept, **new}, {**trims, **dict.fromkeys(new, self.trim)}
+
     def _calibrate(self) -> int:
         log = self.log
-        plan = plan_order(COMMANDS, DRIVE_SPEED) + plan_order(FAST_COMMANDS, FAST_SPEED)
-        results = self.recorded_pairs() if self.bags else self.run_pairs(plan)
+        results, trims = self._measure()
+        while True:
+            if not self.bags:
+                save_runs(results, trims)
+            problem, again = self._write(results, trims)
+            if not problem:
+                return 0
+            if not again or self.bags:
+                log.error(f'{problem}. Nothing written.')
+                return 1
+            log.error(f'{problem}.')
+            names = ', '.join(f'{c:+g}' for c in again)
+            answer = read_line(f'Press Enter to drive steering {names} again, and q to stop: ')
+            if answer.strip().lower() == 'q':
+                log.error('Nothing written.')
+                return 1
+            new, _ = self.analyze(self.drive_pairs(plan_order(tuple(again), DRIVE_SPEED)))
+            results.update(new)
+            trims.update(dict.fromkeys(new, self.trim))
+
+    def _report_speed(
+        self, forward: dict[float, float], reverse: dict[float, float], results: Runs
+    ) -> None:
+        """Log how the runs at FAST_SPEED compare with the table's."""
+        for leg, name, slow in ((0, 'forward', forward), (1, 'reverse', reverse)):
+            at_speed = {
+                c: arcs[leg].curvature for (c, sp), arcs in results.items() if sp == FAST_SPEED
+            }
+            if not at_speed:
+                continue
+            lines, off = compare_lines(
+                f'Command  {DRIVE_SPEED:g}       {FAST_SPEED:g} ({name})',
+                slow,
+                at_speed,
+                SPEED_MATCH,
+            )
+            for line in lines:
+                self.log.info(line)
+            if off:
+                self.log.warning(
+                    f'Steering {name} at speed {FAST_SPEED:g} differs from {DRIVE_SPEED:g} by '
+                    f'more than {SPEED_MATCH:.0%}. The table is for speed {DRIVE_SPEED:g}.'
+                )
+
+    def _write(self, results: Runs, trims: dict[Key, float]) -> tuple[str, list[float]]:
+        """
+        Write the trim and the table; return (problem, commands to drive again).
+
+        With a problem nothing is written; no commands means driving again does not help.
+        """
+        log = self.log
         base = {c: arcs for (c, sp), arcs in results.items() if sp == DRIVE_SPEED}
+        offsets = {c: trims[c, DRIVE_SPEED] - self.trim for c in base}
         forward = {c: arcs[0].curvature for c, arcs in base.items()}
         reverse = {c: arcs[1].curvature for c, arcs in base.items()}
         for line in table_lines([arcs[0] for arcs in base.values()]):
@@ -770,36 +913,18 @@ class SteeringCalibrator:
         )
         for line in rev_lines:
             log.info(line)
-        fast = {
-            (c, leg): arcs[leg].curvature
-            for (c, sp), arcs in results.items()
-            if sp == FAST_SPEED
-            for leg in (0, 1)
-        }
-        for leg, name in ((0, 'forward'), (1, 'reverse')):
-            at_speed = {c: k for (c, lg), k in fast.items() if lg == leg}
-            slow = forward if leg == 0 else reverse
-            speed_lines, speed_differs = compare_lines(
-                f'Command  {DRIVE_SPEED:g}       {FAST_SPEED:g} ({name})',
-                slow,
-                at_speed,
-                SPEED_MATCH,
-            )
-            for line in speed_lines:
-                log.info(line)
-            if speed_differs:
-                log.warning(
-                    f'Steering {name} at speed {FAST_SPEED:g} differs from {DRIVE_SPEED:g} by '
-                    f'more than {SPEED_MATCH:.0%}. The table is for speed {DRIVE_SPEED:g}.'
-                )
+        self._report_speed(forward, reverse, results)
 
-        fit = fit_trim([arcs[0] for arcs in base.values()])
+        needed = sorted({-1.0, -CENTER_COMMAND, 0.0, CENTER_COMMAND, 1.0} - set(base))
+        if needed:
+            return 'The table needs the runs that were not measured', needed
+        fit = fit_trim([arcs[0] for arcs in base.values()], offsets)
         if fit is None:
-            log.error(
-                f'The trim needs the pair at steering 0 and one at +/-{CENTER_COMMAND:g}. '
-                'Nothing written.'
-            )
-            return 1
+            return 'The curvature does not rise with the steering near center', [
+                -CENTER_COMMAND,
+                0.0,
+                CENTER_COMMAND,
+            ]
         log.info(
             f'Drift at steering 0: {fit.drift_deg_per_m:+.2f} deg/m. Gain near center: left '
             f'{fit.gain_left:.2f}/m, right {fit.gain_right:.2f}/m per unit command.'
@@ -808,35 +933,33 @@ class SteeringCalibrator:
         delta = fit.trim_delta if abs(fit.trim_delta) >= MIN_TRIM_STEP else 0.0
         new_trim = self.trim + delta
         if abs(new_trim) > MAX_TRIM:
-            log.error(
+            return (
                 f'Trim {new_trim:+.4f} is beyond +/-{MAX_TRIM}: check the servo horn and the '
-                'steering linkage. Nothing written.'
+                'steering linkage',
+                [],
             )
-            return 1
 
         cmds = sorted(forward)
-        problem = ''
         for series, name in ((forward, 'forward'), (reverse, 'reverse')):
             if name == 'reverse' and not reverse_differs:
                 continue
-            pooled, notes, problem = pool_flat(cmds, [series[c] for c in cmds])
+            pooled, notes, falls = pool_flat(cmds, [series[c] for c in cmds])
+            if falls:
+                return f'Steering table: {name}: {notes[-1]}', falls
             for note in notes:
                 log.info(f'{name.capitalize()}: {note}')
-            if problem:
-                problem = f'{name}: {problem}'
-                break
             series.update(zip(cmds, pooled, strict=True))
-            problem = steering.table_problem(cmds, pooled)
-            if problem:
-                problem = f'{name}: {problem}'
-                break
+        table = build_table(
+            forward,
+            reverse if reverse_differs else None,
+            self.trim,
+            delta,
+            datetime.now().strftime('%Y-%m-%d %H:%M'),
+            offsets,
+        )
+        problem = steering.table_problem(list(table.command), list(table.curvature))
         if problem:
-            log.error(f'Steering table: {problem}. Nothing written.')
-            return 1
-        needed = {-1.0, 1.0}
-        if not needed <= set(cmds):
-            log.error('Steering table: full lock on both sides is needed. Nothing written.')
-            return 1
+            return f'Steering table: {problem}', []
         missing = sorted(set(COMMANDS) - set(cmds))
         if missing:
             log.warning('Steering table without ' + ', '.join(f'{c:+g}' for c in missing) + '.')
@@ -852,13 +975,6 @@ class SteeringCalibrator:
                 f'The trim would change by {fit.trim_delta:+.4f}, below what the servo '
                 f'resolves ({MIN_TRIM_STEP}). The trim stays at {self.trim:+.4f}.'
             )
-        table = build_table(
-            forward,
-            reverse if reverse_differs else None,
-            self.trim,
-            delta,
-            datetime.now().strftime('%Y-%m-%d %H:%M'),
-        )
         written += write_local_yaml(STEERING_TABLE, '/**', steering.params_of(table), TOOL)
         right, left = table.max_curvature()
         log.info(
@@ -866,7 +982,7 @@ class SteeringCalibrator:
             f'radius; reverse {"has its own table" if reverse_differs else "uses the same table"}.'
         )
         log.info(backup_reminder(written))
-        return 0
+        return '', []
 
     def _report_turn_gain(self, arcs: list[Arc]) -> None:
         """Log the encoder over-read in turns as a gain for odometry.turn_gain; not written."""
@@ -920,8 +1036,19 @@ def main(argv: list[str] | None = None) -> int:
         metavar='BAG',
         help='analyze these recorded runs (steer_* bag folders) instead of driving',
     )
+    parser.add_argument(
+        '--redo',
+        nargs='+',
+        type=float,
+        choices=COMMANDS,
+        metavar='COMMAND',
+        help='drive these steering commands again and keep the other runs of the last calibration',
+    )
+    parser.add_argument(
+        '--fast', action='store_true', help=f'also check the table at speed {FAST_SPEED:g}'
+    )
     args = parser.parse_args(argv)
-    return SteeringCalibrator(args.check, args.report, args.bags).run()
+    return SteeringCalibrator(args.check, args.report, args.bags, args.redo, args.fast).run()
 
 
 if __name__ == '__main__':
