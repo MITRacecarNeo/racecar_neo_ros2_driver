@@ -447,7 +447,7 @@ class TestPageWording:
             'calibration',
         )
         assert pa.check_row({'name': 'health nvme', 'link': '/handbook/health'})['name'] == (
-            'Data drive'
+            'NVMe data drive'
         )
         assert pa.checks_last(None) is None
         assert pa.checks_last({'rows': [{'name': 'lidar'}]})['rows'][0]['name'] == 'Lidar'

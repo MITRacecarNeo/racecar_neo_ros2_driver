@@ -767,10 +767,14 @@ check, the IMU at rest (gyro mean under 0.01 rad/s, failing at the
 odometry's 2 deg/s stopped gate; gravity within 1%), the odometry holding
 still, the lidar's rate and valid share, the board and camera rates from
 `/diagnostics`, teleop, and the battery guard's level. `--all` adds
-`racecar health power`, `link` and `nvme`. Each row that is not OK names
+`racecar health power`, `link` and `nvme`. `racecar check drive`
+(`scripts/calibration/drive_check.py`) is a short drive with RB held that
+rates the odometry and steering values against the lidar; it runs only by
+name. Each row that is not OK names
 its repair. Results go to `checks/last.json` under the data root, merged
-with the checks not run; the Car Profile Checks page (`/checks`) shows them
-and runs the same, with shake and poke as guided buttons.
+with the checks not run. The Car Profile Checks page (`/checks`) shows every
+check by category with its age, grays out a result from before the last restart
+or calibration, and runs each one, shake and poke included.
 
 `racecar health` (`scripts/health.py`) checks the power supply and the data
 drive over time and saves a report. `racecar status` takes one reading of
@@ -789,7 +793,7 @@ racecar health poke     # press and wiggle each connector, one at a time
 |---|---|---|
 | `power` | EXT5V (the Pi's 5 V input) about 140 times a second for 30 s: min, mean, share under 4.75 V; throttle bits before and after; the PMIC under-voltage alarm; the ARM clock; battery voltage and current from `/battery/state` | any sample under 4.75 V; throttling now or during the run; the battery under the guard's floor (3.55 V per cell) |
 | `link` | `pit_node`'s Teensy link report for 30 s: frame rate (200 Hz), longest gap, lost frames, CRC failures, skipped bytes, reconnects, Teensy resets, and the totals since teleop started | a gap over 50 ms; a CRC failure, a reconnect, or a Teensy reset during the sample |
-| `nvme` | drive on PCIe, mounted at `/mnt/nvme`, the data root on it; a 256 MB write and read back that bypasses the page cache, with MB/s; free space; SMART temperature, wear, media errors, and unsafe shutdowns (a count; the switch makes one); NVMe and PCIe errors in this boot's kernel log | no drive; not mounted; the data root on the SD card; a read-back mismatch; SMART critical warning or media errors; any kernel log error |
+| `nvme` | drive on PCIe, mounted at `/mnt/nvme`, the data root on it; a 256 MB write and read back that bypasses the page cache, with MB/s; free space; SMART temperature, wear, media errors, and unsafe shutdowns (a count; the switch makes one); NVMe and PCIe errors in this boot's kernel log | no drive; not mounted; the data root on the SD card; a read-back mismatch; SMART critical warning or media errors; any kernel log error except a late answer ("completion polled"), which warns |
 
 `shake` and `poke` look for a loose contact. Each prompts one step at a
 time; Enter starts the step, and it runs for a fixed time (10 s for shake, 5 s
@@ -805,7 +809,8 @@ be running. During every step they watch:
 | PIT link | over 50 ms between `/imu/lsm9ds1` stamps (5 ms apart normally); a CRC failure, reconnect, or Teensy reset in `pit_node`'s link report |
 | Sensor rates | `/scan` (2 s bins) or a RealSense stream under half its still rate |
 
-A step with a fault FAILs and names it; the report adds an events table with
+A step with a fault FAILs and names it. A late NVMe answer ("completion polled")
+only WARNs, in its own row. The report adds an events table with
 the time, step, and line of each one. Shake asks you to hold the car with its
 wheels off the ground; poke wants it on a stand with the top deck off. The
 connectors are in `config/health.yaml`; a car with other wiring puts its own

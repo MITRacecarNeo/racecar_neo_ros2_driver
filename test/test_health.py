@@ -111,7 +111,7 @@ class TestNvme:
     @pytest.mark.parametrize(
         'line',
         [
-            'nvme nvme0: I/O tag 965 (83c5) QID 1 timeout, completion polled',
+            'nvme nvme0: I/O tag 965 (83c5) QID 1 timeout, aborting',
             'nvme nvme0: resetting controller',
             'pcieport 0000:00:00.0: AER: Corrected error received: 0000:04:00.0',
             'pcieport 0000:00:00.0: PCIe Bus Error: severity=Corrected',
@@ -120,6 +120,13 @@ class TestNvme:
     def test_kernel_log_errors_fail(self, line):
         row = health.kernel_row(f'boot\n{line}\n')
         assert row.status == 'FAIL' and line in row.detail
+
+    def test_a_late_answer_only_warns(self):
+        late = 'nvme nvme0: I/O tag 965 (83c5) QID 1 timeout, completion polled'
+        row = health.kernel_row(f'boot\n{late}\n{late}\n')
+        assert row.status == 'WARN'
+        assert row.detail == 'answered late 2 time(s) since the car started, no data lost'
+        assert health.kernel_row(f'{late}\nnvme nvme0: resetting controller\n').status == 'FAIL'
 
     def test_no_drive_fails_alone(self, monkeypatch, tmp_path):
         monkeypatch.setattr(health.sysinfo, 'NVME_SYS', tmp_path / 'absent')

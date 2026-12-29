@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- `racecar check drive`, and Drive check on the Checks page: one short drive
+  rates the odometry and steering values against the lidar and names the
+  calibration to repeat. Its verdict counts as both calibrations' check.
 - All values on the Calibration page: every calibration value beside the stock
   ones, saved on the car or downloaded, and loaded from a file on the car or
   the computer (`racecar calibrate save`, `racecar calibrate load FILE`). A
@@ -95,6 +98,12 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Checks page: the checks by category, each with its result and age; a check
+  opens with its last values, how to place the car, and Run. A result from
+  before the last restart or calibration is grayed out.
+- Steering calibration and its check start the car at one side of the clear
+  area. The straight run covers about 2 m, more than the space ahead of a car
+  in the middle.
 - Setup page: a progress bar with one Continue button, and numbered steps in a
   column per category. A step that needs an earlier one waits for it.
 - `racecar setup car` starts with the hardware and the NVMe drive, and its
@@ -146,6 +155,12 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- `racecar health nvme` failed until the next restart after one late answer
+  from the drive ("timeout, completion polled"). No data is lost, so it warns
+  now; real drive errors still fail. Shake and Poke warn the same way in a row
+  of their own, and no longer blame the connector of the step it ended in.
+- The setup's health step reads the newest result of each check, so a run of one
+  check alone, or of Shake or Poke, no longer reopens it.
 - NVMe setup: an empty partition table counts as blank, a setup that stopped
   partway can be run again, the format waits for the new partition, and the
   first mount is tried three times.

@@ -114,15 +114,24 @@ class TestChecks:
 
         health = tmp_path / 'health'
         monkeypatch.setattr(data_root, 'data_dir', lambda sub=None: health)
-        assert cs.check_health(cs.Car()).detail == 'not run'
-        run = health / '20261109_120000'
-        run.mkdir(parents=True)
-        report = {'time': 't', 'result': 'OK', 'checks': [{'group': 'power'}]}
-        (run / 'report.json').write_text(json.dumps(report))
-        assert cs.check_health(cs.Car()).detail.startswith('no link check in the last report')
-        report['checks'].append({'group': 'link'})
-        (run / 'report.json').write_text(json.dumps(report))
+
+        def report(stamp, *checks):
+            run = health / stamp
+            run.mkdir(parents=True)
+            rows = [{'group': g, 'status': status} for g, status in checks]
+            (run / 'report.json').write_text(json.dumps({'time': stamp, 'checks': rows}))
+
+        assert cs.check_health(cs.Car()).detail == 'power and link not run'
+        report('1', ('power', 'WARN'))
+        assert cs.check_health(cs.Car()).detail == 'link not run'
+        report('2', ('link', 'OK'))
         assert cs.check_health(cs.Car()).done
+        report('3', ('poke', 'FAIL'))
+        assert cs.check_health(cs.Car()) == cs.Result(True, 'passed 1')
+        report('4', ('power', 'FAIL'))
+        assert cs.check_health(cs.Car()).detail == 'power failed (4)'
+        report('5', ('power', 'OK'))
+        assert cs.check_health(cs.Car()) == cs.Result(True, 'passed 2')
 
 
 class TestState:

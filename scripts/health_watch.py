@@ -17,7 +17,8 @@ operator moves the car one timed step at a time:
                     under half of the still step's
 
 Each event is charged to the step it falls in, so a fault is named for the
-axis shaken or the connector poked.
+axis shaken or the connector poked. A late answer from the data drive warns in
+a row of its own: it is no sign of a loose contact.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from diagnose import Check, FAIL, OK  # noqa: E402, I100  sibling scripts
+from diagnose import Check, FAIL, OK, WARN  # noqa: E402, I100  sibling scripts
 from racecar_neo_ros2_driver.geometry import stamp_sec  # noqa: E402
 import sysinfo  # noqa: E402
 
@@ -46,6 +47,11 @@ RATE_DROP_FRAC = 0.5
 # half by chance.
 SCAN_BIN_SEC = 2.0
 SLOW_WRITE_SEC = 1.0
+# The drive finished, its interrupt was missed, and the kernel found the answer
+# when it timed out; the write that waited ends as the kernel logs it.
+LATE_ANSWER = 'completion polled'
+LATE_KIND = 'late answer'
+LATE_WRITE_SEC = 2.0
 # An event this soon after a step ends still belongs to it: the kernel logs
 # and the rates trail the cause.
 GRACE_SEC = 1.0
@@ -111,6 +117,7 @@ class Watch:
         self.ext5v: list[tuple[float, float]] = []
         self.scan_times: list[float] = []
         self.realsense: list[tuple[float, str, float]] = []
+        self.write_ends: dict[float, float] = {}
         self.link_count = 0
         self.t0 = 0.0
         self._lock = threading.Lock()
@@ -170,7 +177,8 @@ class Watch:
                 continue
             took = self.clock() - began
             if took > SLOW_WRITE_SEC:
-                self.add('data write', f'took {took:.1f} s')
+                self.add('data write', f'took {took:.1f} s', began)
+                self.write_ends[began] = began + took
 
     def _kernel_loop(self) -> None:
         try:
@@ -331,6 +339,23 @@ def step_of(t: float, steps: Sequence[Step]) -> Step | None:
     return None
 
 
+def join_late_answers(events: Sequence[Event], write_ends: dict[float, float]) -> list[Event]:
+    """Turn each late NVMe answer, and the slow write that waited for it, into one event."""
+    late = [e for e in events if e.kind == 'nvme' and LATE_ANSWER in e.detail]
+    out = [e for e in events if e not in late]
+    for line in late:
+        waited = [
+            e
+            for e in out
+            if e.kind == 'data write'
+            and abs(write_ends.get(e.t, float('inf')) - line.t) <= LATE_WRITE_SEC
+        ]
+        out = [e for e in out if e not in waited]
+        began = min([e.t for e in waited], default=line.t)
+        out.append(Event(began, LATE_KIND, line.detail))
+    return sorted(out, key=lambda e: e.t)
+
+
 def step_checks(
     group: str,
     steps: Sequence[Step],
@@ -339,6 +364,8 @@ def step_checks(
 ) -> list[Check]:
     """Return one row per step, FAIL with its events; events outside every step get a row."""
     checks: list[Check] = []
+    late = sum(1 for e in events if e.kind == LATE_KIND)
+    events = [e for e in events if e.kind != LATE_KIND]
     for step in steps:
         mine = [e for e in events if step_of(e.t, steps) is step]
         volts = [v for t, v in ext5v if step.start <= t < step.end]
@@ -350,6 +377,9 @@ def step_checks(
     between = [e for e in events if step_of(e.t, steps) is None]
     if between:
         checks.append(Check(group, 'between steps', FAIL, summarize(between)))
+    if late:
+        detail = f'answered late {late} time(s), no data lost'
+        checks.append(Check(group, 'NVMe data drive', WARN, detail))
     return checks
 
 

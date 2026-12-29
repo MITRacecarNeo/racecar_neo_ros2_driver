@@ -624,6 +624,14 @@ erased. `racecar_disk.situation` sorts a drive into none, ready, ours, blank
 or other. After a change it writes `/run/racecar/reboot_needed`, which the
 Reboot step reads and a reboot clears.
 
+The Checks page (`scripts/profile_checks.html`) draws
+`profile_app.CHECK_GROUPS` from `checks/last.json` and, for shake and poke,
+the newest health report. `out_of_date` marks a result older than the boot or
+the newest calibration. `scripts/calibration/drive_check.py` drives the
+steering check's three runs through `SteeringCalibrator`, and rates the
+odometry (straight forward leg, heading of all turning legs) and the steering
+table (forward legs) from the same bags; `--bags` rates recorded runs.
+
 A new app is one entry, its unit, and for 8080 start and stop its unit in
 `scripts/polkit/49-racecar-dashboards.rules`; `test/test_apps.py` checks that
 the rule grants exactly the startable apps.

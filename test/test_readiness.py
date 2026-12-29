@@ -2,6 +2,7 @@
 
 import json
 import math
+from pathlib import Path
 
 from conftest import load_script
 import pytest
@@ -113,6 +114,31 @@ def test_rates_from_diagnostics(rc):
     assert rows['camera depth rate'].status == rd.WARN
 
 
+def test_the_drive_never_runs_with_the_still_checks(rc, monkeypatch):
+    asked = []
+    monkeypatch.setattr(rc, 'save', lambda rows, names: None)
+    monkeypatch.setattr(rc, 'run', lambda names, seconds: asked.append(names) or [])
+    rc.main([])
+    rc.main(['--all'])
+    assert all('drive' not in names for names in asked)
+    assert 'drive' not in rc.PARKED
+
+
+def test_drive_rows(rc, monkeypatch):
+    def tool(argv, **kw):
+        rows = [rd.row('straight drift', rd.OK, 'fine').view()]
+        Path(argv[argv.index('--report') + 1]).write_text(json.dumps(rows))
+
+    monkeypatch.setattr(rc, 'teleop_active', lambda: True)
+    monkeypatch.setattr(rc.subprocess, 'run', tool)
+    rows = rc.run(['drive'])
+    assert [(r.name, rc.group_of(r.name)) for r in rows] == [('straight drift', 'drive')]
+    monkeypatch.setattr(rc.subprocess, 'run', lambda argv, **kw: None)
+    assert rc.run(['drive'])[0].detail == 'not finished'
+    monkeypatch.setattr(rc, 'teleop_active', lambda: False)
+    assert rc.run(['drive'])[0].status == rd.FAIL
+
+
 def test_main_exit_codes(rc, monkeypatch, capsys):
     monkeypatch.setattr(rc, 'save', lambda rows, names: None)
     monkeypatch.setattr(rc, 'run', lambda names, seconds: [rd.row('teleop', rd.OK, 'running')])
@@ -140,16 +166,48 @@ class TestPage:
             pa.checks_argv(['nope'], False, '')
         with pytest.raises(ValueError):
             pa.checks_argv([], False, 'reboot')
+        with pytest.raises(ValueError):
+            pa.checks_argv([], False, '')
 
     def test_view(self, pa):
         view = pa.checks_view()
-        assert view['guided'] == ['shake', 'poke'] and 'imu' in view['parked']
-        assert view['health'] == ['power', 'link', 'nvme']
+        shown = [c['name'] for g in view['groups'] for c in g['checks']]
+        rc = pa.load_racecar_check()
+        assert sorted(shown) == sorted([*rc.NAMES, *pa.GUIDED])
+
+    def test_view_rows_with_age(self, pa, monkeypatch, tmp_path):
+        from datetime import datetime, timedelta
+
+        from racecar_neo_ros2_driver import data_root
+
+        rc = pa.load_racecar_check()
+        monkeypatch.setattr(data_root, 'data_dir', lambda sub=None: tmp_path / (sub or ''))
+        monkeypatch.setattr(rc, 'calibration_mtime', lambda: 0.0)
+        monkeypatch.setattr(pa.sysinfo, 'read_uptime', lambda: 60.0)
+        then = (datetime.now() - timedelta(minutes=5)).strftime(pa.CHECK_TIME)
+        rows = [
+            {'name': n, 'group': g, 'status': 'OK', 'detail': '', 'time': then}
+            for n, g in (('lidar', 'lidar'), ('straight drift', 'drive'))
+        ]
+        monkeypatch.setattr(rc, 'read_last', lambda: {'rows': rows})
+        run = tmp_path / 'health' / '20261229_010000'
+        run.mkdir(parents=True)
+        report = {'time': then, 'checks': [{'group': 'poke', 'name': 'still', 'status': 'OK'}]}
+        (run / 'report.json').write_text(json.dumps(report))
+        checks = {c['name']: c for g in pa.checks_view()['groups'] for c in g['checks']}
+        assert 299 <= checks['lidar']['age'] <= 302
+        assert checks['lidar']['stale'] == 'The car restarted since.'
+        assert checks['drive']['stale'] == '' and checks['poke']['rows'][0]['name'] == 'Still'
+        assert checks['shake'] == {'name': 'shake', 'rows': []}
+
+    def test_out_of_date(self, pa):
+        assert pa.out_of_date('drive', 5.0, 10.0, 0.0) == ''
+        assert pa.out_of_date('drive', 5.0, 0.0, 10.0) == 'A calibration changed since.'
+        assert pa.out_of_date('lidar', 5.0, 0.0, 10.0) == ''
+        assert pa.out_of_date('lidar', 5.0, 10.0, 0.0) == 'The car restarted since.'
 
 
 def test_racecar_check_dispatches():
-    from pathlib import Path
-
     tool = (Path(__file__).resolve().parent.parent / 'scripts' / 'racecar-tool.sh').read_text()
     assert 'python3 "$pkg_dir/scripts/racecar_check.py" "$@"' in tool
 

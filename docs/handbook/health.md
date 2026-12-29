@@ -43,18 +43,46 @@ still. It takes about 5 seconds.
 
 ```sh
 racecar check              # calibration, IMU, odometry, lidar, rates, teleop, battery
-racecar check --all        # the same, then the power, link and drive checks
+racecar check --all        # the same, then the power, link and data drive checks
 racecar check imu lidar    # only the named checks
 ```
 
-The Checks page of the Car Profile app runs the same checks, each alone or
-with Run all, and the shake and poke checks with their own buttons.
+The Checks page of the Car Profile app runs the same checks. Choose a check to
+see its last result and to run it. *Run still checks* runs every check that
+keeps the car still. The drive check, shake and poke start on their own.
 
 Pass: `RESULT OK`, or `WARN` with something to look at.
 
 Fail: each row that is not OK names its repair. Most repairs are a
 calibration step on the [Calibration](calibration.md#sensor-calibration)
 page.
+
+## Drive check {#drive-check}
+
+The drive check shows whether the odometry and steering values fit this car.
+Run it after you choose the stock values, and after you change a wheel, a gear
+or the steering. The car drives straight, then left, then right, and backs up
+after each run. It takes about 2 minutes.
+
+1. Clear an area of 3 by 3 meters with walls or furniture around it.
+2. Place the car half a meter from the middle of one side, facing across the
+   area.
+3. Connect the controller.
+4. Run `racecar check drive`, or choose *Drive check* on the Checks page.
+5. Hold RB while the car drives. Release RB to stop it.
+
+| Row | Compares | Warns past | Fails past |
+| --- | -------- | ---------- | ---------- |
+| `odometry distance` | the distance of the straight run with the lidar | 3% | 6% |
+| `odometry heading` | the turns with the lidar | 2% | 4% |
+| `straight drift` | the path with a straight line | 5 deg per meter | 10 deg per meter |
+| `steering left`, `steering right` | the turn with the steering table | 10% | 20% |
+
+Pass: every row shows `[ OK ]`. The values in use fit this car.
+
+Fail: calibrate what the row names. `could not tell` means the lidar could not
+measure the run. Move the car closer to walls or furniture and run the check
+again.
 
 ## Health run {#health-run}
 
@@ -77,7 +105,7 @@ racecar health nvme     # the data drive
 | ----- | ---------- | --- |
 | `power` | the 5 V input drops under 4.75 V, the Pi slows down to protect itself (throttling), or the battery is under 3.55 V per cell | Charge the battery. Check the 5 V regulator wiring. |
 | `link` | a gap over 50 ms, a damaged message (CRC failure), a reconnect, or a Teensy reset | Check the cable between the Pi and the PCB. |
-| `nvme` | no drive, not mounted, a write that does not read back, or drive errors | See [NVMe data drive](installation.md#nvme). |
+| `nvme` | no drive, not mounted, a write that does not read back, or drive errors. A late answer from the drive only warns: no data is lost. | See [NVMe data drive](installation.md#nvme). |
 
 Pass: the run ends with `OK`. A `WARN` row is a pass with something to look
 at.
@@ -106,7 +134,8 @@ Poke:
 Pass: no step reports a fault.
 
 Fail: the step names the fault and the connector or part. Reseat that
-connector and run the check again.
+connector and run the check again. A late answer from the NVMe data drive only
+warns, in its own row: no data is lost.
 
 ## Reports {#reports}
 

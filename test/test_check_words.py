@@ -41,6 +41,12 @@ def test_details(detail, shown):
 
 def test_row_names_and_links():
     row = cw.check_row({'name': 'health link', 'detail': '8 checks', 'link': '/handbook/health'})
-    assert (row['name'], row['link']) == ('Board link', 'handbook/health')
+    assert (row['name'], row['link']) == ('NEO-PIT PCB link', 'handbook/health')
     assert cw.check_row({'name': 'camera color rate'})['name'] == 'Camera color rate'
     assert cw.checks_last(None) is None
+
+
+def test_late_answer_from_the_drive():
+    detail = 'kernel log answered late 1 time(s) since the car started, no data lost'
+    want = 'Answered late 1 time since the car started, no data lost'
+    assert cw.check_detail(detail) == want

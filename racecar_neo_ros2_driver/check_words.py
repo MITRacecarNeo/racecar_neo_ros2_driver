@@ -17,7 +17,10 @@ STEP_NAMES = {
     'camera': 'camera mount', 'odom': 'odometry', 'steering': 'steering',
     'dynamics': 'vehicle dynamics',
 }  # fmt: skip
-CHECK_NAMES = {'health link': 'Board link', 'health nvme': 'Data drive', 'health power': 'Power'}
+CHECK_NAMES = {
+    'health link': 'NEO-PIT PCB link', 'health nvme': 'NVMe data drive',
+    'health power': 'Power supply',
+}  # fmt: skip
 REPAIRS = {
     'Start teleop: racecar service start teleop': 'Start teleop',
     'Keep the car still, then calibrate imu and odom': (
@@ -49,6 +52,7 @@ def check_detail(detail: str) -> str:
         parts = [f'{n} {what} error{"" if n == 1 else "s"}' for n, what in
                  ((nvme, 'NVMe'), (pcie, 'PCIe')) if n]  # fmt: skip
         return (', '.join(parts) or 'No errors') + ' this boot'
+    detail = detail.removeprefix('kernel log ')
     m = STEP_LIST.fullmatch(detail)
     if m:
         detail = f'{m.group(1)}: {_steps(m.group(2))}'

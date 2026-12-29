@@ -15,29 +15,58 @@
 <style>
 main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
-.top { display: flex; flex-wrap: wrap; gap: var(--rcn-space-3); align-items: center; margin-bottom: var(--rcn-space-4); }
+.top { display: flex; flex-wrap: wrap; gap: var(--rcn-space-3); align-items: center; margin-bottom: var(--rcn-space-5, 20px); }
 .top .note { color: var(--rcn-text-muted); }
-#summary { font-weight: 700; }
-#summary.OK { color: #6fd08c; } #summary.WARN { color: var(--rcn-gold); } #summary.FAIL { color: var(--rcn-led-red); }
-h2 { font-size: 18px; line-height: 26px; margin: var(--rcn-space-6) 0 var(--rcn-space-2); }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--rcn-space-3); }
-.card { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); }
-.card.OK { border-color: #6fd08c; } .card.WARN { border-color: var(--rcn-gold); } .card.FAIL { border-color: var(--rcn-led-red); }
-.card .head { display: flex; justify-content: space-between; align-items: center; gap: var(--rcn-space-2); }
-.card .name { font-weight: 700; }
-.card .desc { color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; margin: var(--rcn-space-1) 0 var(--rcn-space-2); }
-.r { display: grid; grid-template-columns: 56px 1fr; gap: 0 var(--rcn-space-2); font-size: 14px; line-height: 20px; margin-top: var(--rcn-space-1); }
-.mark { font: 700 13px/20px var(--rcn-font-mono); white-space: nowrap; }
+.columns { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--rcn-space-2) var(--rcn-space-4); }
+.group { background: var(--rcn-surface); border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-3); margin-bottom: var(--rcn-space-2);
+         display: grid; grid-row: span 5; grid-template-rows: subgrid; }
+.head { display: flex; align-items: center; gap: var(--rcn-space-3); }
+.glyph { width: 48px; height: 48px; flex: none; border-radius: 14px; display: grid; place-items: center; background: var(--rcn-bg); color: var(--rcn-orange); border: 2px solid var(--rcn-steel); }
+.glyph .rcn-icon { width: 24px; height: 24px; }
+.group h2 { font-size: 18px; line-height: 24px; margin: 0; }
+/* Rows are shared across the columns, so checks line up; a group has up to four. */
+.group ol { list-style: none; margin: 0; padding: 0; display: grid; grid-row: span 4; grid-template-rows: subgrid; }
+.check { display: flex; align-items: flex-start; gap: var(--rcn-space-2); width: 100%; height: 100%; text-align: left; background: var(--rcn-bg); border: 2px solid transparent;
+         border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2); color: var(--rcn-text); cursor: pointer; font: inherit; }
+.check:hover, .check:focus-visible { border-color: var(--rcn-accent); }
+.dot { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--rcn-mist); }
+.dot .rcn-icon { width: 15px; height: 15px; stroke-width: 3; }
+.OK .dot { background: #6fd08c; border-color: #6fd08c; color: var(--rcn-ink); }
+.WARN .dot { background: var(--rcn-gold); border-color: var(--rcn-gold); color: var(--rcn-ink); }
+.FAIL .dot { background: var(--rcn-led-red); border-color: var(--rcn-led-red); color: #fff; }
+.stale .dot, .stale .result { opacity: 0.45; }
+.check .text { min-width: 0; flex: 1; }
+.check .name { font-weight: 700; line-height: 24px; }
+.check .moves { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--rcn-space-2); font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); }
+.check .moves .rcn-icon { width: 15px; height: 15px; }
+.check .result, .check .detail { display: block; color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .columns { grid-template-columns: 1fr; }
+  .group, .group ol { grid-row: auto; grid-template-rows: none; gap: var(--rcn-space-2); }
+}
+#last { color: var(--rcn-text-muted); font-size: 14px; }
+.r { display: grid; grid-template-columns: 56px 1fr; gap: 0 var(--rcn-space-2); font-size: 15px; line-height: 22px; margin-top: var(--rcn-space-2); }
+.mark { font: 700 13px/22px var(--rcn-font-mono); white-space: nowrap; }
 .mark.OK { color: #6fd08c; } .mark.WARN { color: var(--rcn-gold); } .mark.FAIL { color: var(--rcn-led-red); }
-.r .repair { grid-column: 2; color: var(--rcn-text-muted); }
-.r .repair a { color: var(--rcn-link); }
-#job { display: none; background: var(--rcn-surface); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); margin: var(--rcn-space-4) 0; }
-#job.show { display: block; }
-#job #stop { margin-top: var(--rcn-space-3); }
-#job pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; margin-top: var(--rcn-space-2); }
-.answers { display: none; gap: var(--rcn-space-2); flex-wrap: wrap; margin-top: var(--rcn-space-2); align-items: center; }
-.answers.show { display: flex; }
-.answers .rcn-input { flex: 1; min-width: 140px; }
+.r .repair { grid-column: 2; }
+#log { margin-top: var(--rcn-space-3); }
+#log pre { max-height: 32vh; overflow: auto; white-space: pre-wrap; margin-top: var(--rcn-space-2); }
+[hidden] { display: none !important; }
+.sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: center; justify-content: center; z-index: 30; padding: var(--rcn-space-3); }
+.sheet.show { display: flex; }
+.sheet > div { width: 100%; max-width: 640px; max-height: 90vh; overflow: auto; background: var(--rcn-bg); border: 1px solid var(--rcn-border);
+               border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-4); }
+.sheet .rcn-btn[hidden] { display: none; }
+.sheet h2 { font-size: 20px; line-height: 28px; margin: 0 0 var(--rcn-space-1); }
+.sheet .note { margin: var(--rcn-space-2) 0; white-space: pre-line; }
+.row { display: flex; gap: var(--rcn-space-2); flex-wrap: wrap; margin-top: var(--rcn-space-3); align-items: center; }
+#promptrow { display: none; }
+#promptrow.show { display: flex; }
+#promptrow .rcn-input { flex: 1; min-width: 160px; }
+#status { margin-top: var(--rcn-space-2); font-weight: 600; }
+#status:empty { display: none; }
+.sheet input[type="checkbox"] { margin-left: 0; }
+@media (max-width: 480px) { #actions .rcn-btn { font-size: 14px; line-height: 20px; padding: 8px 10px; } }
 </style>
 </head>
 <body>
@@ -48,99 +77,152 @@ h2 { font-size: 18px; line-height: 26px; margin: var(--rcn-space-6) 0 var(--rcn-
 </header>
 <main>
   <div class="top">
-    <button class="rcn-btn primary" id="runall">Run all</button>
-    <span class="note">Takes about 2 minutes. Keep the car still on a stand with the battery connected.</span>
+    <button class="rcn-btn primary" id="runall">Run still checks</button>
+    <span class="note">Keep the car still on a stand with the battery connected. Takes about 2 minutes.</span>
   </div>
-  <div id="summary"></div>
-  <div id="job">
-    <b id="jobtitle"></b>
-    <div class="answers" id="answers">
-      <span id="ptext"></span>
-      <button class="rcn-btn primary" data-answer="">Enter</button>
-      <input class="rcn-input" id="answer" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="rcn-btn quiet" id="send">Send</button>
-    </div>
-    <pre class="rcn-code" id="out"></pre>
-    <button class="rcn-btn danger small" id="stop">Stop</button>
-  </div>
-  <h2>Parked checks</h2>
-  <div class="cards" id="parked"></div>
-  <h2>Hardware health</h2>
-  <div class="cards" id="health"></div>
-  <h2>Loose contacts</h2>
-  <div class="cards" id="guided"></div>
+  <div class="columns" id="groups"></div>
 </main>
+<div class="sheet" id="sheet"><div>
+  <h2 id="title"></h2>
+  <div class="rcn-small rcn-muted" id="time"></div>
+  <div class="note" id="note"></div>
+  <div id="last"></div>
+  <div id="rows"></div>
+  <div class="row" id="promptrow">
+    <span id="ptext"></span>
+    <button class="rcn-btn primary" id="enter">Enter</button>
+    <input class="rcn-input" id="answer" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="rcn-btn quiet" id="send">Send</button>
+  </div>
+  <div class="row">
+    <button class="rcn-btn primary" id="run">Run</button>
+    <button class="rcn-btn danger" id="stop" hidden>Stop</button>
+    <a class="rcn-btn quiet" id="guide" target="_blank">Handbook</a>
+    <button class="rcn-btn quiet" id="close">Close</button>
+  </div>
+  <details id="log" hidden><summary>Output</summary><pre class="rcn-code" id="out"></pre></details>
+  <div id="status"></div>
+</div></div>
 <script>
 'use strict';
 RcnProfileNav.mount('checks');
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const MARK = { OK: '[ OK ]', WARN: '[WARN]', FAIL: '[FAIL]' };
+const WORD = { OK: 'Passed', WARN: 'Warning', FAIL: 'Failed' };
+const DOT = { OK: 'check', WARN: 'alert', FAIL: 'cross' };
+const ORDER = ['OK', 'WARN', 'FAIL'];
+// name: [title, time, what it reads and how to place the car, handbook section]
 const INFO = {
-  calibration: ['Calibration', 'Every required sensor calibrated, no failed check.'],
-  imu: ['IMU at rest', 'Gyro and gravity with the car still. About 5 seconds.'],
-  odometry: ['Odometry still', 'No movement while parked. About 5 seconds.'],
-  lidar: ['Lidar', 'Scan rate and valid distances. About 5 seconds.'],
-  rates: ['Sensor rates', 'Board, IMU and camera rates. About 5 seconds.'],
-  teleop: ['Teleop', 'The driver stack is running.'],
-  battery: ['Battery', 'Charge above the warning level.'],
-  power: ['Power', 'The 5 V supply and the battery. About 30 seconds.'],
-  link: ['Board link', 'The link to the NEO-PIT PCB. About 30 seconds.'],
-  nvme: ['Data drive', 'Mount, speed and errors. About 20 seconds.'],
-  shake: ['Shake', 'Hold the car with the wheels off the ground. Shake it along each axis when asked, then tap the top deck. About 1 minute.'],
-  poke: ['Poke', 'Put the car on a stand with the top deck off. Press and wiggle each connector when asked. About 2 minutes.'],
+  all: ['Still checks', 'about 2 minutes', 'Keep the car still on a stand with the battery connected.', 'health#parked-checks'],
+  calibration: ['Calibration', 'about 2 seconds', 'Whether every required calibration has values that passed their check.', 'calibration#sensor-calibration'],
+  imu: ['LSM9DS1 IMU at rest', 'about 5 seconds', 'Gyroscope and gravity readings. Keep the car still.', 'health#parked-checks'],
+  lidar: ['Lidar', 'about 5 seconds', 'Scan rate and share of valid distances.', 'health#parked-checks'],
+  rates: ['Sensor rates', 'about 5 seconds', 'NEO-PIT PCB, color camera and depth camera.', 'health#parked-checks'],
+  teleop: ['Teleop', 'about 2 seconds', 'The program that runs the motor, the steering and the sensors.', 'health#parked-checks'],
+  odometry: ['Odometry at rest', 'about 5 seconds', 'Movement the odometry reports. Keep the car still.', 'health#parked-checks'],
+  drive: ['Drive check', 'about 2 minutes', 'Compares the odometry and the steering with the lidar.\n'
+    + 'Clear an area of 3 by 3 meters with walls or furniture around it.\n'
+    + 'Place the car half a meter from the middle of one side, facing across the area.\n'
+    + 'Connect the controller.\nHold RB while the car drives. Release RB to stop it.', 'health#drive-check'],
+  battery: ['Battery', 'about 2 seconds', 'Voltage and charge.', 'health#parked-checks'],
+  power: ['Power supply', 'about 30 seconds', '5 V supply, processor slowdown and battery voltage. Connect the battery.', 'health#health-run'],
+  nvme: ['NVMe data drive', 'about 20 seconds', 'Mount, speed, free space, drive health and errors.', 'health#health-run'],
+  link: ['NEO-PIT PCB link', 'about 30 seconds', 'Gaps, damaged messages and restarts between the Pi and the NEO-PIT PCB.', 'health#health-run'],
+  shake: ['Shake', 'about 1 minute', 'Finds loose parts.\nHold the car with the wheels off the ground.\nShake it along each axis when asked. Then tap the top deck.', 'health#loose-contact-checks'],
+  poke: ['Poke', 'about 2 minutes', 'Finds loose connectors.\nPut the car on a stand with the top deck off.\nPress and wiggle each connector when asked.', 'health#loose-contact-checks'],
 };
-let view = null, since = 0, timer = null;
+const GUIDED = new Set(['shake', 'poke']);
+let view = null, current = null, since = 0, timer = null;
 
 function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     .then((r) => r.json().then((d) => ({ ok: r.ok, ...d })));
 }
 
-function card(name, rows, runBody) {
-  const [title, desc] = INFO[name];
-  const status = rows.length ? rows.reduce((w, r) => (['OK', 'WARN', 'FAIL'].indexOf(r.status) > ['OK', 'WARN', 'FAIL'].indexOf(w) ? r.status : w), 'OK') : '';
-  const body = rows.map((r) => `<div class="r"><span class="mark ${r.status}">${MARK[r.status]}</span><span>${r.name === title ? '' : `${esc(r.name)}: `}${esc(r.detail)}</span>`
-    + (r.repair ? `<span class="repair">${r.link ? `<a href="${esc(r.link)}">${esc(r.repair)}</a>` : esc(r.repair)}</span>` : '') + '</div>').join('');
-  return `<div class="card ${status}"><div class="head"><span class="name">${esc(title)}</span>
-    <button class="rcn-btn quiet small" data-run='${esc(JSON.stringify(runBody))}'>Run</button></div>
-    <div class="desc">${esc(desc)}</div>${body}</div>`;
+const all = () => view.groups.flatMap((g) => g.checks);
+const worst = (rows) => rows.reduce((w, r) => (ORDER.indexOf(r.status) > ORDER.indexOf(w) ? r.status : w), rows.length ? 'OK' : '');
+const running = () => (view.job.running && view.job.label.startsWith('check:') ? view.job.label.slice(6) : '');
+
+function ago(sec) {
+  if (sec < 60) return 'just now';
+  for (const [size, unit] of [[86400, 'day'], [3600, 'hour'], [60, 'minute']]) {
+    const n = Math.floor(sec / size);
+    if (n) return `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  }
+  return '';
+}
+
+function line(c) {
+  const status = worst(c.rows), bad = c.rows.find((r) => r.status === status && status !== 'OK');
+  const result = !status ? 'Not run' : `${WORD[status]}, ${c.stale ? 'out of date' : ago(c.age)}`;
+  const title = INFO[c.name][0];
+  return `<li><button class="check ${status} ${c.stale ? 'stale' : ''}" data-name="${c.name}">
+    <span class="dot">${status ? RcnUi.icon(DOT[status]) : ''}</span><span class="text"><span class="name">${esc(title)}</span>
+    ${c.name === 'drive' ? `<span class="moves">${RcnUi.icon('car')}Car moves</span>` : ''}
+    <span class="result">${result}</span>${bad && !c.stale ? `<span class="detail">${bad.name === title ? '' : `${esc(bad.name)}: `}${esc(bad.detail)}</span>` : ''}</span></button></li>`;
 }
 
 function render() {
-  const last = view.last;
-  const rows = last ? last.rows : [];
-  const by = (g) => rows.filter((r) => r.group === g);
-  $('parked').innerHTML = view.parked.map((n) => card(n, by(n), { names: [n] })).join('');
-  $('health').innerHTML = view.health.map((n) => card(n, by(n), { names: [n] })).join('');
-  $('guided').innerHTML = view.guided.map((n) => card(n, [], { guided: n })).join('');
-  $('summary').className = last ? last.result : '';
-  $('summary').textContent = last ? `Last run ${last.time.slice(0, 16)} ${MARK[last.result] || ''}` : 'No checks run';
-  const busy = view.job.running;
-  for (const b of document.querySelectorAll('[data-run], #runall')) b.disabled = busy;
-  for (const b of document.querySelectorAll('[data-run]')) b.addEventListener('click', () => run(JSON.parse(b.dataset.run)));
+  $('groups').innerHTML = view.groups.map((g) => `<section class="group"><div class="head"><span class="glyph">${RcnUi.icon(g.icon)}</span>
+    <h2>${esc(g.title)}</h2></div><ol>${g.checks.map(line).join('')}</ol></section>`).join('');
+  for (const b of document.querySelectorAll('.check')) b.addEventListener('click', () => openCheck(b.dataset.name));
+  $('runall').disabled = view.job.running;
+  if (current) results();
+}
+
+// The popup's rows: the open check's, or after the still checks every one that needs a look.
+function results() {
+  const c = all().find((x) => x.name === current);
+  const rows = c ? c.rows : [];
+  const title = INFO[current][0];
+  $('last').textContent = c && c.time ? `Last run ${c.time}. ${c.stale || ''}` : '';
+  $('rows').innerHTML = rows.map((r) => `<div class="r"><span class="mark ${r.status}">${MARK[r.status] || ''}</span>
+    <span>${r.name === title ? '' : `${esc(r.name)}: `}${esc(r.detail)}</span>`
+    + (r.repair ? `<span class="repair">${r.link ? `<a href="${esc(r.link)}">${esc(r.repair)}</a>` : esc(r.repair)}</span>` : '') + '</div>').join('');
+  $('run').disabled = view.job.running;
+}
+
+function openCheck(name) {
+  const [title, time, note, guide] = INFO[name];
+  current = name;
+  $('title').textContent = title;
+  $('time').textContent = `Takes ${time}.`;
+  $('note').textContent = note;
+  $('guide').href = `handbook/${guide}`;
+  $('run').textContent = name === 'drive' ? 'Start drive' : 'Run';
+  $('log').hidden = true;
+  $('out').textContent = '';
+  $('status').textContent = '';
+  results();
+  $('sheet').classList.add('show');
+  if (running() === name) watch();
 }
 
 async function load() {
   view = await fetch('api/checks').then((r) => r.json());
   render();
-  if (view.job.running && view.job.label.startsWith('check:') && !timer) watch(view.job.label);
+  if (running() && !current && INFO[running()]) openCheck(running());
 }
 
-async function run(body) {
+async function run() {
+  const body = current === 'all' ? { all: true } : GUIDED.has(current) ? { guided: current } : { names: [current] };
   const r = await post('api/checks/run', body);
-  if (!r.ok) { alert(r.message || 'Could not start the check.'); return; }
+  if (!r.ok) { $('status').textContent = r.message || 'Could not start the check.'; return; }
   since = 0;
   $('out').textContent = '';
-  watch(body.guided ? INFO[body.guided][0] : body.all ? 'All checks' : INFO[body.names[0]][0]);
-  load();
+  $('status').textContent = '';
+  watch();
 }
 
-function watch(title) {
-  const names = title.replace(/^check:/, '').split(',');
-  $('jobtitle').textContent = names.map((n) => (n === 'all' ? 'All checks' : INFO[n] ? INFO[n][0] : n)).join(', ');
+function watch() {
+  $('log').hidden = false;
+  $('log').open = true;
+  $('last').textContent = '';
+  $('rows').innerHTML = '';
+  $('run').hidden = true;
+  $('close').hidden = true;
   $('stop').hidden = false;
-  $('job').classList.add('show');
   poll();
 }
 
@@ -153,21 +235,24 @@ async function poll() {
     $('out').scrollTop = $('out').scrollHeight;
   }
   since = job.next;
-  $('answers').classList.toggle('show', !!job.prompt);
+  $('promptrow').classList.toggle('show', !!job.prompt);
   if (job.prompt) $('ptext').textContent = job.prompt.text.trim();
   if (job.running) { timer = setTimeout(poll, 400); return; }
-  timer = null;
+  $('run').hidden = false;
+  $('close').hidden = false;
   $('stop').hidden = true;
-  // The result rows show how it went.
-  load();
+  $('log').open = current === 'all';
+  await load();
 }
 
-$('runall').addEventListener('click', () => run({ all: true }));
-for (const b of document.querySelectorAll('[data-answer]')) b.addEventListener('click', () => post('api/setup/input', { text: b.dataset.answer }));
-function send() { post('api/setup/input', { text: $('answer').value }); $('answer').value = ''; }
-$('send').addEventListener('click', send);
-$('answer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+function send(text) { post('api/setup/input', { text }); $('answer').value = ''; $('promptrow').classList.remove('show'); }
+$('runall').addEventListener('click', () => { openCheck('all'); run(); });
+$('run').addEventListener('click', run);
 $('stop').addEventListener('click', () => post('api/setup/stop'));
+$('close').addEventListener('click', () => { $('sheet').classList.remove('show'); current = null; });
+$('enter').addEventListener('click', () => send(''));
+$('send').addEventListener('click', () => send($('answer').value));
+$('answer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send($('answer').value); } });
 load();
 </script>
 </body>

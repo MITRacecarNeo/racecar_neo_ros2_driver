@@ -125,7 +125,11 @@ DRIFT_PASS, DRIFT_WARN = 5.0, 10.0  # deg/m
 MATCH_OFFSETS_DEG = (0, -5, 5, -10, 10)
 PARAM_TIMEOUT = 3.0
 
-PLACE = 'Place the car in the middle of the clear area. Mark where it stands.'
+# The straight run covers about 2 m, so the car starts at one side.
+PLACE = (
+    'Place the car half a meter from the middle of one side of the clear area, facing across '
+    'the area. Mark where it stands.'
+)
 
 
 def drive_seconds(command: float) -> float:

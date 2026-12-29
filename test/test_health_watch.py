@@ -194,3 +194,25 @@ class TestLinkEvents:
 
     def test_first_report_has_no_events(self):
         assert watch.link_events({}, {'crc_failures': 9}) == []
+
+
+LATE = 'nvme nvme0: I/O tag 179 (e0b3) QID 3 timeout, completion polled'
+
+
+def test_a_late_answer_warns_and_blames_no_step():
+    events = [watch.Event(1.5, 'data write', 'took 30.4 s'), watch.Event(32.1, 'nvme', LATE)]
+    joined = watch.join_late_answers(events, {1.5: 31.9})
+    assert joined == [watch.Event(1.5, 'late answer', LATE)]
+    rows = {c.name: c for c in watch.step_checks('poke', _steps(), joined, [])}
+    assert rows.pop('NVMe data drive').status == watch.WARN
+    assert {c.status for c in rows.values()} == {watch.OK}
+
+
+def test_other_drive_trouble_still_fails():
+    slow = watch.Event(1.5, 'data write', 'took 3.0 s')
+    error = watch.Event(2.0, 'nvme', 'nvme nvme0: I/O error')
+    late = watch.Event(40.0, 'nvme', LATE)
+    joined = watch.join_late_answers([slow, error, late], {1.5: 4.5})
+    assert [e.kind for e in joined] == ['data write', 'nvme', 'late answer']
+    checks = watch.step_checks('poke', _steps(), joined, [])
+    assert watch.FAIL in {c.status for c in checks}

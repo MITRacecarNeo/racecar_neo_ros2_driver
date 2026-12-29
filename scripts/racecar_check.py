@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """
-`racecar check`: the parked checks, with the car still.
+`racecar check`: the parked checks, with the car still, and the drive check.
 
     racecar check              calibration, IMU at rest, odometry still, lidar,
                                topic rates, teleop, battery (about 5 seconds)
     racecar check --all        the same, then racecar health power, link and nvme
     racecar check imu lidar    only the named checks
+    racecar check drive        a short drive that rates the odometry and steering
+                               values against the lidar (about 2 minutes; the
+                               car moves while RB is held)
 
 Rows use the marks of `racecar status`; a row that is not OK names its repair.
 The results are kept in checks/last.json under the data root, for the Car
@@ -20,6 +23,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -36,7 +40,9 @@ from sysinfo import DIAGNOSTIC_RATE_KEY, LINK_STATUS_NAME  # noqa: E402
 
 PARKED = ('calibration', 'imu', 'odometry', 'lidar', 'rates', 'teleop', 'battery')
 HEALTH = ('power', 'link', 'nvme')
-NAMES = PARKED + HEALTH
+# The car moves; never part of --all.
+MOVING = ('drive',)
+NAMES = PARKED + HEALTH + MOVING
 # Checks that need the topics.
 SAMPLED = ('imu', 'odometry', 'lidar', 'rates')
 SAMPLE_SEC = 3.0
@@ -214,6 +220,20 @@ def health_report(group: str) -> dict[str, Any] | None:
         return None
 
 
+def drive_rows() -> list[readiness.Row]:
+    """Run the drive check in this terminal; a drive that was stopped fails nothing."""
+    if not teleop_active():
+        return [readiness.row('drive', readiness.FAIL, 'teleop is not running', 'Start teleop')]
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder) / 'rows.json'
+        tool = HERE / 'calibration' / 'drive_check.py'
+        subprocess.run([sys.executable, str(tool), '--report', str(report)], check=False)
+        try:
+            return [readiness.Row(**r) for r in json.loads(report.read_text())]
+        except (OSError, ValueError):
+            return [readiness.row('drive', readiness.WARN, 'not finished')]
+
+
 def print_rows(rows: list[readiness.Row], color: bool) -> None:
     width = max((len(r.name) for r in rows), default=0)
     for r in rows:
@@ -223,7 +243,16 @@ def print_rows(rows: list[readiness.Row], color: bool) -> None:
             print(f'  {"":6}  {"":<{width}}  {r.repair}')
 
 
-ROW_GROUP = {'gyro at rest': 'imu', 'gravity': 'imu', 'odometry still': 'odometry'}
+ROW_GROUP = {
+    'gyro at rest': 'imu',
+    'gravity': 'imu',
+    'odometry still': 'odometry',
+    'odometry distance': 'drive',
+    'odometry heading': 'drive',
+    'straight drift': 'drive',
+    'steering left': 'drive',
+    'steering right': 'drive',
+}
 
 
 def group_of(row_name: str) -> str:
@@ -322,6 +351,8 @@ def run(names: list[str], seconds: float = SAMPLE_SEC) -> list[readiness.Row]:
         if group in names:
             print(f'\nRunning racecar health {group}.', flush=True)
             rows += readiness.health_rows(health_report(group), [group])
+    if 'drive' in names:
+        rows += drive_rows()
     return rows
 
 

@@ -382,29 +382,39 @@ def check_calibration(car: Car) -> Result:
     return Result(True, f'stock values: {", ".join(on_stock)}' if on_stock else '')
 
 
-def newest_health(root: Path) -> dict[str, Any] | None:
+HEALTH_NEEDED = ('power', 'link')
+HEALTH_GROUPS = (*HEALTH_NEEDED, 'nvme')
+
+
+def newest_health(root: Path) -> dict[str, tuple[str, bool]]:
+    """Return (time, failed) of each health check from the newest report that holds it."""
+    found: dict[str, tuple[str, bool]] = {}
     for path in sorted(root.glob('*/report.json'), reverse=True):
         try:
-            return dict(json.loads(path.read_text()))
+            report = dict(json.loads(path.read_text()))
         except (OSError, ValueError):
             continue
-    return None
+        for group in HEALTH_GROUPS:
+            mine = [c for c in report.get('checks', []) if c.get('group') == group]
+            if mine and group not in found:
+                failed = any(c.get('status') == 'FAIL' for c in mine)
+                found[group] = (str(report.get('time', '')), failed)
+        if len(found) == len(HEALTH_GROUPS):
+            break
+    return found
 
 
 def check_health(car: Car) -> Result:
     from racecar_neo_ros2_driver.data_root import data_dir
 
-    report = newest_health(data_dir('health'))
-    if report is None:
-        return Result(False, 'not run')
-    groups = {c.get('group') for c in report.get('checks', [])}
-    stamp = f'last report ({report.get("time", "")})'
-    if report.get('result') == 'FAIL':
-        return Result(False, f'{stamp} failed')
-    missing = sorted({'power', 'link'} - groups)
+    found = newest_health(data_dir('health'))
+    failed = [f'{group} failed ({when})' for group, (when, bad) in found.items() if bad]
+    if failed:
+        return Result(False, ', '.join(failed))
+    missing = [group for group in HEALTH_NEEDED if group not in found]
     if missing:
-        return Result(False, f'no {" or ".join(missing)} check in the {stamp}')
-    return Result(True, f'passed {report.get("time", "")}')
+        return Result(False, f'{" and ".join(missing)} not run')
+    return Result(True, f'passed {min(when for when, _ in found.values())}')
 
 
 def check_record(car: Car) -> Result:

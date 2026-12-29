@@ -880,10 +880,69 @@ def load_racecar_check() -> Any:
     return racecar_check
 
 
+# The Checks page: one column per group, (title, icon, checks).
+CHECK_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ('Sensors', 'radar', ('calibration', 'imu', 'lidar', 'rates')),
+    ('Drive', 'steering', ('teleop', 'odometry', 'drive')),
+    ('Power and Storage', 'bolt', ('battery', 'power', 'nvme')),
+    ('Connections', 'link', ('link', *GUIDED)),
+)
+# A restart leaves these as they were; a new calibration does not.
+KEPT_OVER_RESTART = ('calibration', 'drive')
+RATES_CALIBRATION = ('calibration', 'imu', 'odometry', 'drive')
+CHECK_TIME = '%Y-%m-%d %H:%M:%S'
+
+
+def guided_rows() -> list[dict[str, Any]]:
+    """Return the last shake and poke results, from their health reports."""
+    from racecar_neo_ros2_driver.data_root import data_dir
+
+    rows: list[dict[str, Any]] = []
+    left = set(GUIDED)
+    for path in sorted(data_dir('health').glob('*/report.json'), reverse=True):
+        if not left:
+            break
+        try:
+            report = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        found = [c for c in report.get('checks') or [] if c.get('group') in left]
+        rows += [{**c, 'time': report.get('time', '')} for c in found]
+        left -= {c['group'] for c in found}
+    return rows
+
+
+def out_of_date(group: str, when: float, booted: float, calibrated: float) -> str:
+    """Return why a check's result no longer describes the car, or ''."""
+    if when < booted and group not in KEPT_OVER_RESTART:
+        return 'The car restarted since.'
+    if when < calibrated and group in RATES_CALIBRATION:
+        return 'A calibration changed since.'
+    return ''
+
+
 def checks_view() -> dict[str, Any]:
+    """Return the checks by group, each with its last rows, their age and whether they stand."""
     rc = load_racecar_check()
-    return {'parked': list(rc.PARKED), 'health': list(rc.HEALTH), 'guided': list(GUIDED),
-            'last': checks_last(rc.read_last())}  # fmt: skip
+    rows = [*((rc.read_last() or {}).get('rows') or []), *guided_rows()]
+    now = time.time()
+    booted, calibrated = now - (sysinfo.read_uptime() or 0.0), rc.calibration_mtime()
+    groups = []
+    for title, icon, names in CHECK_GROUPS:
+        checks = []
+        for name in names:
+            mine = [r for r in rows if (r.get('group') or rc.group_of(r['name'])) == name]
+            check: dict[str, Any] = {'name': name, 'rows': [check_row(r) for r in mine]}
+            try:
+                when = datetime.strptime(str(mine[0].get('time')), CHECK_TIME).timestamp()
+                check['time'] = mine[0]['time'][:16]
+                check['age'] = max(round(now - when), 0)
+                check['stale'] = out_of_date(name, when, booted, calibrated)
+            except (IndexError, ValueError):
+                pass
+            checks.append(check)
+        groups.append({'title': title, 'icon': icon, 'checks': checks})
+    return {'groups': groups}
 
 
 def checks_argv(names: list[str], run_all: bool, guided: str) -> list[str]:
@@ -896,6 +955,8 @@ def checks_argv(names: list[str], run_all: bool, guided: str) -> list[str]:
     unknown = [n for n in names if n not in rc.NAMES]
     if unknown:
         raise ValueError(f'no check {", ".join(unknown)}')
+    if not names and not run_all:
+        raise ValueError('no check named')
     if run_all:
         return [sys.executable, str(RACECAR_CHECK), '--all']
     return [sys.executable, str(RACECAR_CHECK), *names]
