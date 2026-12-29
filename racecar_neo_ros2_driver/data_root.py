@@ -27,6 +27,9 @@ DATA_ENV = 'RACECAR_DATA_DIR'
 RUN_FILE = Path('/run/racecar/data_root')
 # The same, as KEY=value for the units' EnvironmentFile=.
 RUN_ENV_FILE = Path('/run/racecar/environment')
+# Set by `racecar disk setup`: running services keep the old root until a reboot
+# (/run is empty again after it).
+REBOOT_FILE = Path('/run/racecar/reboot_needed')
 NVME_MOUNT = Path('/mnt/nvme')
 NVME_ROOT = NVME_MOUNT / 'data'
 # The NVMe's mount point before /mnt/nvme; `racecar disk setup` moves it.

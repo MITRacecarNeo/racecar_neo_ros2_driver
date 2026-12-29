@@ -101,9 +101,9 @@ then runs the next open step.
 
 The Setup page of the Car Profile app runs the same steps from a browser:
 `http://<car address>/profile/setup`, for example
-`http://10.42.0.1/profile/setup` on the car's access point. Tap a tile to run a step or fill in its
-answers. When a step asks for the password, type the racecar password in
-the box that opens.
+`http://10.42.0.1/profile/setup` on the car's access point. Press Continue to
+open the next open step, or choose any step. When a step asks for the
+password, type the racecar password in the box that opens.
 
 ```sh
 racecar setup car             # the checklist, then the next open step
@@ -123,19 +123,6 @@ it over the car's access point or an Ethernet cable.
 Until every step is done, the Tools, Dashboards and Autonomy apps on the 8080
 home page stay locked.
 
-### Car identity {#identity}
-
-The step asks three things:
-
-- The car name.
-- A nickname, optional. The pages show it beside the hostname.
-- The car number, from 0 to 54. Each car in the fleet has its own number.
-
-It sets the hostname to `racecar-neo-<number>`. The new hostname applies
-after the reboot step.
-
-Pass: the checklist shows the name, the number and the hostname.
-
 ### Hardware connection check {#hardware}
 
 The step checks that every device answers: the NEO-PIT PCB, the lidar, the
@@ -152,20 +139,42 @@ Fail: the detail names each missing device.
 
 ### NVMe data drive {#nvme}
 
-The step runs `racecar disk setup` when an NVMe drive is fitted. It makes
-the drive the car's data store at `/mnt/nvme`. Recordings, maps and reports
-go there.
+The step makes the drive the car's data store at `/mnt/nvme`. Recordings,
+maps and reports go there.
 
-Pass: the detail shows the data folder on the drive.
+- A blank drive is formatted.
+- A drive set up on this or another car keeps its data.
+- A drive with other data is erased. Copy what you need from it first. On the
+  Setup page, check *Erase everything on this drive*. In a terminal, type the
+  drive's serial number.
 
-Fail: `no drive found` means the drive is not seen.
+The step also offers to copy the data on the SD card to the drive. The SD card
+keeps its copy.
+
+Pass: the checklist shows `/mnt/nvme/data`. The Reboot step then asks for one
+reboot.
+
+Fail: `no drive found` means the car does not see the drive.
 
 1. Shut down the car.
 2. Turn off the power switch.
-3. Reseat the drive and its cable.
+3. Unplug the battery.
+4. Reseat the drive and its cable.
 
-A drive that holds other data is refused. To erase it, run
-`racecar disk format` and type the drive's serial number.
+If the step stops partway, run it again. It continues with the same drive.
+
+### Car identity {#identity}
+
+The step asks three things:
+
+- The car name.
+- A nickname, optional. The pages show it beside the hostname.
+- The car number, from 0 to 54. Each car in the fleet has its own number.
+
+It sets the hostname to `racecar-neo-<number>`. The new hostname applies
+after the reboot step.
+
+Pass: the checklist shows the name, the number and the hostname.
 
 ### Access point {#access_point}
 
@@ -206,16 +215,6 @@ Fail: `no version read` means teleop is not running. Run
 `racecar service restart teleop`. Wait 10 seconds. A failed download
 needs the internet. A failed flash needs the Teensy USB cable.
 
-### ESC setup {#esc}
-
-Set up the ESC first, as the calibration page shows:
-[ESC program settings](calibration.md#esc-program-settings) and
-[ESC throttle calibration](calibration.md#esc-throttle-calibration). Then
-the step asks for the ESC model, the program settings and the calibration
-date.
-
-Pass: the three values are recorded.
-
 ### Student library and camera firmware {#extras}
 
 The step installs the student library and labs if they are missing. It
@@ -227,6 +226,16 @@ Pass: the library is installed and the camera firmware matches.
 Fail: the library install needs the internet. Connect the car to WiFi.
 Then run the step again.
 
+### ESC setup {#esc}
+
+Set up the ESC first, as the calibration page shows:
+[ESC program settings](calibration.md#esc-program-settings) and
+[ESC throttle calibration](calibration.md#esc-throttle-calibration). Then
+the step asks for the ESC model, the program settings and the calibration
+date.
+
+Pass: the three values are recorded.
+
 ### Car geometry {#measurements}
 
 The step shows the stock positions of the lidar, the camera and the IMU.
@@ -235,20 +244,6 @@ your own measurements in millimeters. Measure from the floor and from the
 center of the rear axle.
 
 Pass: you kept the stock values or entered your own.
-
-### Sensor calibration {#calibration}
-
-The step runs `racecar calibrate`, then `racecar calibrate check`. Follow
-the [sensor calibration](calibration.md#sensor-calibration) section of the
-calibration page.
-
-Pass: every required calibration is stored.
-
-### Hardware health check {#health}
-
-The step runs `racecar health`. See [Health checks](health.md#health-run).
-
-Pass: the last report passed and has power and link checks.
 
 ### Car record {#record}
 
@@ -260,6 +255,28 @@ The idle battery current is optional. Put the car on a stand. Read the
 current from the Current chip on the 8080 home page.
 
 Pass: every field but the idle current is filled.
+
+### Car calibration {#calibration}
+
+Stock values are measured on the reference car. They exist for the lidar, the
+camera mount, the odometry, the steering and the vehicle dynamics. The two
+IMUs and the magnetometer are calibrated on each car.
+
+1. Choose *Use stock values*. In a terminal, press Enter at the question.
+2. Calibrate the LSM9DS1 IMU, the magnetometer and the D435i IMU. Follow
+   the [sensor calibration](calibration.md#sensor-calibration) section.
+
+To calibrate everything on this car instead, skip the first step. This takes
+up to 30 minutes. The vehicle dynamics calibration is optional.
+
+Pass: every required calibration has values. The checklist names the ones on
+stock values.
+
+### Hardware health check {#health}
+
+The step runs `racecar health`. See [Health checks](health.md#health-run).
+
+Pass: the last report passed and has power and link checks.
 
 ### Profile backup {#finish}
 

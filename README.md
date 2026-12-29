@@ -190,18 +190,18 @@ The steps, in order:
 
 | Step | What it does |
 |---|---|
-| `identity` | Asks the car's name, an optional nickname or codename, and its number (0 to 54); sets the hostname `racecar-neo-<number>` |
 | `hardware` | Checks every device answers and names what to plug in |
-| `nvme` | Runs `racecar disk setup` when an NVMe drive is fitted |
+| `nvme` | Runs `racecar disk setup`; a drive with other data is erased only after its serial is typed, or the box is checked on the Setup page |
+| `identity` | Asks the car's name, an optional nickname or codename, and its number (0 to 54); sets the hostname `racecar-neo-<number>` |
 | `access_point` | Runs `racecar setup networking --id=<number>`: SSID `racecar-neo-<number>`, eth0 `192.168.52.(200 + number)` |
 | `reboot` | Asks for one reboot when the hostname or the drive waits for it |
 | `firmware` | Checks the Teensy firmware against `config/firmware.yaml` |
-| `esc` | The ESC program settings and throttle calibration (see the handbook calibration page); records them |
 | `extras` | Installs the student library and labs if missing; flashes the camera firmware when it differs |
+| `esc` | The ESC program settings and throttle calibration (see the handbook calibration page); records them |
 | `measurements` | Keeps the stock geometry, or takes your measurements into `params/frames.yaml` |
-| `calibration` | Runs `racecar calibrate`, then `racecar calibrate check` |
-| `health` | Runs `racecar health` |
 | `record` | The car record (parts and labels), with the stock build as defaults |
+| `calibration` | Offers the stock values for the calibrations that have them, runs `racecar calibrate` for the rest, then `racecar calibrate check` |
+| `health` | Runs `racecar health` |
 | `finish` | Backs up the profile to the data root and prints `racecar status` |
 
 Each step checks the car first, so a step already done shows as done and the tool can stop and start again at any point. The state and the car record are kept in the profile's `car.yaml`. Until every step is done, the 8080 home page keeps the Tools, Dashboards and Autonomy apps closed; the Core apps stay open. After the `identity` step, open the car at `http://racecar-neo-<number>.local:8080`.
@@ -888,10 +888,12 @@ timeout. It mounts the drive at `/mnt/nvme` and gives you `data/` on it. A
 drive mounted at `/data` moves to `/mnt/nvme` with nothing erased, and its
 top-level bags move into `data/bags`. Setup then offers to copy `~/data` to
 the new root and leaves `~/data` in place. It points `~/jupyter_ws/data` and
-`~/jupyter_ws/maps` at the new root, then asks for a reboot. It refuses the
-system drive, a drive holding other data, and a blank-looking drive with
-filesystem signatures; `racecar disk format` handles those. Format shows the
-drive and its contents and asks you to type its serial. It refuses while
+`~/jupyter_ws/maps` at the new root, then asks for a reboot. A drive holding
+other data, or a blank-looking one with filesystem signatures, is erased only
+after you type its serial. A setup that stopped partway can be run again. It
+refuses the system drive. `--yes` asks nothing, `--erase SERIAL` allows the
+erase, and `--copy` copies `~/data`. Format shows the drive and its contents
+and asks you to type its serial. Both refuse while
 mapping or recording, and stops the services that write data. `setup_all.sh`
 never formats; it prints `racecar disk setup` when an NVMe is present but not
 set up. An existing car with the drive at `/data` runs `racecar disk setup`
@@ -1073,8 +1075,9 @@ top, middle or bottom deck. The menu leads to the
 [handbook](docs/handbook/index.md) pages. The 8080 Core group has its tile.
 
 The Setup page (`/setup`) runs the `racecar setup car` steps from a
-browser: one tile per step, grouped, done or open. A tile opens a popup
-that asks the step's questions, says about how long it takes, runs the
+browser: a progress bar, and the numbered steps in one column per category.
+Continue opens the next open step. A step that needs an earlier one stays
+closed until that one is done. A step opens a popup that asks the step's questions, says about how long it takes, runs the
 step's command in a pseudo-terminal with its output shown, and passes the
 password to sudo when it asks. One step runs at a time, from the page or
 the CLI.

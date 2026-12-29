@@ -13,7 +13,7 @@ import re
 from typing import Any
 
 STEP_NAMES = {
-    'imu': 'IMU', 'mag': 'magnetometer', 'realsense': 'RealSense IMU', 'lidar': 'lidar',
+    'imu': 'LSM9DS1 IMU', 'mag': 'magnetometer', 'realsense': 'D435i IMU', 'lidar': 'lidar',
     'camera': 'camera mount', 'odom': 'odometry', 'steering': 'steering',
     'dynamics': 'vehicle dynamics',
 }  # fmt: skip

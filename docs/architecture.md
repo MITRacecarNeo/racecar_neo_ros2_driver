@@ -615,6 +615,15 @@ or is silent for 0.5 s; the mux forwards it only while RB is held or the
 safety override is on. The 3D body
 in the IMU view is `web/body3d.js`, shared with Data Review.
 
+The Setup page (`scripts/profile_setup.html`) draws `car_setup.STEP_GROUPS`:
+one column per group, numbered in `STEPS` order. `NEEDS` names the steps
+another waits for, and `step_fields` the questions a popup asks. A `must`
+field, the drive erase, is refused by `setup_argv` until it is answered. The
+drive's serial goes with the request, so only the drive that was shown can be
+erased. `racecar_disk.situation` sorts a drive into none, ready, ours, blank
+or other. After a change it writes `/run/racecar/reboot_needed`, which the
+Reboot step reads and a reboot clears.
+
 A new app is one entry, its unit, and for 8080 start and stop its unit in
 `scripts/polkit/49-racecar-dashboards.rules`; `test/test_apps.py` checks that
 the rule grants exactly the startable apps.

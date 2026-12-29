@@ -30,16 +30,16 @@ Problems not covered here are in the
 | 1 | Operating system on the SD card | [Installation](installation.md#os-image) |
 | 2 | Driver install | [Installation](installation.md#driver-install) |
 | 3 | Hardware fitting | [Installation](installation.md#hardware-fitting) |
-| 4 | Car identity | [Installation](installation.md#identity) |
-| 5 | Hardware connection check | [Installation](installation.md#hardware) |
-| 6 | NVMe data drive | [Installation](installation.md#nvme) |
+| 4 | Hardware connection check | [Installation](installation.md#hardware) |
+| 5 | NVMe data drive | [Installation](installation.md#nvme) |
+| 6 | Car identity | [Installation](installation.md#identity) |
 | 7 | Access point | [Installation](installation.md#access_point) |
 | 8 | Reboot | [Installation](installation.md#reboot) |
 | 9 | Teensy firmware | [Installation](installation.md#firmware) |
-| 10 | ESC setup | [Calibration](calibration.md#esc-program-settings), then [Installation](installation.md#esc) |
-| 11 | Student library and camera firmware | [Installation](installation.md#extras) |
+| 10 | Student library and camera firmware | [Installation](installation.md#extras) |
+| 11 | ESC setup | [Calibration](calibration.md#esc-program-settings), then [Installation](installation.md#esc) |
 | 12 | Car geometry | [Installation](installation.md#measurements) |
-| 13 | Sensor calibration | [Calibration](calibration.md#sensor-calibration) |
-| 14 | Hardware health check | [Health checks](health.md#health-run) |
-| 15 | Car record | [Installation](installation.md#record) |
+| 13 | Car record | [Installation](installation.md#record) |
+| 14 | Car calibration | [Installation](installation.md#calibration), then [Calibration](calibration.md#sensor-calibration) |
+| 15 | Hardware health check | [Health checks](health.md#health-run) |
 | 16 | Profile backup | [Installation](installation.md#finish) |

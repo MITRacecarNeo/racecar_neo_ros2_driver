@@ -575,35 +575,44 @@ def setup_view() -> dict[str, Any]:
     car = cs.Car()
     by_key = {step.key: step for step in cs.STEPS}
     groups = []
-    for title, keys in cs.STEP_GROUPS:
+    found = {step.key: cs.evaluate(car, step) for step in cs.STEPS}
+    for title, icon, keys in cs.STEP_GROUPS:
         steps = []
         for key in keys:
             step = by_key[key]
-            done, by, detail = cs.evaluate(car, step)
+            done, by, detail = found[key]
+            waits = [k for k in cs.NEEDS.get(key, ()) if not found[k][0]]
             fields = [{**f, 'label': field_label(f['label'])} for f in cs.step_fields(car, key)]
             steps.append({
                 'key': key, 'title': step.title, 'done': done, 'by': by,
+                'number': cs.STEP_KEYS.index(key) + 1,
+                'after': cs.STEP_KEYS.index(waits[-1]) + 1 if waits and not done else 0,
+                'note': cs.step_note(car, key),
                 'detail': step_detail(key, detail),
                 'time': cs.STEP_TIME.get(key, ''), 'fields': fields,
             })  # fmt: skip
-        groups.append({'title': title, 'steps': steps})
+        groups.append({'title': title, 'icon': icon, 'steps': steps})
     return {'groups': groups, 'complete': cs.setup_complete(car.info())}
 
 
 def setup_argv(step: str, values: dict[str, Any]) -> list[str]:
     """Return the command that runs one step with the popup's answers."""
     cs = load_car_setup()
-    keys = {k for _, group in cs.STEP_GROUPS for k in group}
-    if step not in keys:
+    if step not in cs.STEP_KEYS:
         raise ValueError(f'no step {step!r}')
+    if step == 'calibration' and values.get('stock') != 'y':
+        raise ValueError('Calibrate on the Calibration page.')
     argv = [sys.executable, str(CAR_SETUP), step]
-    allowed = {f['key'] for f in cs.step_fields(cs.Car(), step)}
+    fields = cs.step_fields(cs.Car(), step)
+    allowed = {f['key'] for f in fields}
+    if any(f['kind'] == 'must' and values.get(f['key']) != 'y' for f in fields):
+        raise ValueError('Confirm the erase first.')
     for key, value in values.items():
         if key not in allowed:
             raise ValueError(f'{step} has no field {key!r}')
         text = str(value)
         if '\n' in text or len(text) > 200:
-            raise ValueError(f'{key}: one short line')
+            raise ValueError('Shorten each answer to 200 characters.')
         argv += ['--set', f'{key}={text}']
     return argv
 

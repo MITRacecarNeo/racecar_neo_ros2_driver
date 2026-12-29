@@ -6,7 +6,9 @@
     racecar data path        the data root only (for scripts)
     racecar disk [status]    drive model, serial, size, mount, fstab, health
     racecar disk setup       set up a blank drive, or move one mounted at /data,
-                             at /mnt/nvme; then offer to copy ~/data onto it
+                             at /mnt/nvme; a drive with other data is erased
+                             only after its serial is typed; then offer to
+                             copy ~/data onto it
     racecar disk format      erase a drive that has data on it (type its serial)
     racecar disk check       unmount, e2fsck, mount again
 
@@ -29,6 +31,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from typing import Any
 
 from racecar_neo_ros2_driver import apps, data_root, units
@@ -42,6 +45,12 @@ FSTAB = Path('/etc/fstab')
 # a shorter wait skipped the mount. nofail keeps a dead drive from stopping boot.
 DEVICE_TIMEOUT_SEC = 45
 MOUNT_OPTIONS = f'defaults,noatime,nofail,x-systemd.device-timeout={DEVICE_TIMEOUT_SEC}'
+# How long the new partition may take to appear, and tries for the first mount.
+PARTITION_WAIT_SEC = 15.0
+MOUNT_TRIES = 3
+MOUNT_RETRY_SEC = 3.0
+# Partition tables alone hold no data.
+TABLES = ('gpt', 'PMBR', 'dos')
 # Units that write to the data root; stopped before the drive is unmounted.
 WRITERS = tuple(
     units.service(u)
@@ -68,6 +77,8 @@ class Partition:
     label: str = ''
     uuid: str = ''
     mounts: list[str] = field(default_factory=list)
+    partlabel: str = ''
+    size: int = 0
 
 
 @dataclass
@@ -77,6 +88,7 @@ class Drive:
     model: str
     serial: str
     partitions: list[Partition]
+    fstype: str = ''  # a filesystem on the whole drive, without partitions
 
     @property
     def mounts(self) -> list[str]:
@@ -96,7 +108,7 @@ def run_command(argv: Sequence[str], **kw: Any) -> subprocess.CompletedProcess:
 
 
 def parse_lsblk(text: str) -> Drive | None:
-    """Read `lsblk -J -b -o NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL,SERIAL`."""
+    """Read `lsblk -J -b -o NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,PARTLABEL,...`."""
     devices = json.loads(text).get('blockdevices') or []
     if not devices:
         return None
@@ -108,6 +120,8 @@ def parse_lsblk(text: str) -> Drive | None:
             label=c.get('label') or '',
             uuid=c.get('uuid') or '',
             mounts=[m for m in (c.get('mountpoints') or []) if m],
+            partlabel=c.get('partlabel') or '',
+            size=int(c.get('size') or 0),
         )
         for c in disk.get('children') or []
     ]
@@ -117,6 +131,7 @@ def parse_lsblk(text: str) -> Drive | None:
         model=(disk.get('model') or '').strip(),
         serial=(disk.get('serial') or '').strip(),
         partitions=parts,
+        fstype=disk.get('fstype') or '',
     )
 
 
@@ -129,13 +144,48 @@ def read_drive(device: str = DEVICE, run: Run = run_command) -> Drive | None:
             '-J',
             '-b',
             '-o',
-            'NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL,SERIAL',
+            'NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,PARTLABEL,UUID,MOUNTPOINTS,MODEL,SERIAL',
             device,
         ]
     )
     if r.returncode != 0:
         raise DiskError(f'lsblk failed: {r.stderr.strip()}')
     return parse_lsblk(r.stdout)
+
+
+def situation(drive: Drive | None) -> str:
+    """
+    Return what the drive needs: none, ready, ours, blank or other.
+
+    ready: mounted at /mnt/nvme; ours: a racecar-data filesystem mounted
+    elsewhere or nowhere; blank: no filesystem, or a setup that stopped before
+    it made one; other: anything else, which only an erase can use.
+    """
+    if drive is None:
+        return 'none'
+    part = drive.ours()
+    if part is not None:
+        return 'ready' if str(MOUNT) in part.mounts else 'ours'
+    started = [p for p in drive.partitions if p.partlabel == LABEL and not p.fstype]
+    if not drive.fstype and not drive.mounts and len(started) == len(drive.partitions) <= 1:
+        return 'blank'
+    return 'other'
+
+
+def contents(drive: Drive) -> str:
+    """Return the drive's filesystems, as 'Photos (ntfs, 499.0 GB), unnamed (vfat, 100.0 MB)'."""
+    if not drive.partitions:
+        return drive.fstype
+    return ', '.join(
+        f'{p.label or "unnamed"} ({p.fstype or "unknown"}, {human(p.size)})'
+        for p in drive.partitions
+    )
+
+
+def signatures(text: str) -> list[str]:
+    """Return the filesystem types in `wipefs -n` output, partition tables left out."""
+    rows = [line.split() for line in text.splitlines()[1:]]
+    return [r[2] for r in rows if len(r) > 2 and r[2] not in TABLES]
 
 
 def fstab_line(uuid: str, mount: Path = MOUNT) -> str:
@@ -264,7 +314,14 @@ class Steps:
 
     def mount_and_own(self) -> None:
         self.sudo('mkdir', '-p', str(MOUNT))
-        self.sudo('mount', str(MOUNT))
+        for left in range(MOUNT_TRIES - 1, -1, -1):
+            try:
+                self.sudo('mount', str(MOUNT))
+                break
+            except DiskError:
+                if not left:
+                    raise
+                time.sleep(MOUNT_RETRY_SEC)
         self.sudo('mkdir', '-p', str(MOUNT / 'data'))
         user = os.environ.get('USER') or 'racecar'
         self.sudo('chown', f'{user}:{user}', str(MOUNT / 'data'))
@@ -276,8 +333,8 @@ class Steps:
             'sgdisk', '--new=1:0:0', '--typecode=1:8300', f'--change-name=1:{LABEL}', drive.path
         )
         self.sudo('partprobe', drive.path)
-        self.run(['udevadm', 'settle'])
         part = f'{drive.path}p1'
+        self.wait_for(part)
         # -m 0: no root reserve; 5% of a data-only drive is wasted space.
         self.sudo('mkfs.ext4', '-F', '-L', LABEL, '-m', '0', part)
         uuid = self.sudo('blkid', '-s', 'UUID', '-o', 'value', part).strip()
@@ -285,8 +342,27 @@ class Steps:
             raise DiskError(f'could not read the UUID of {part}')
         return uuid
 
-    def refresh_data_root(self) -> None:
+    def wait_for(self, part: str) -> None:
+        """Wait until the kernel shows a new partition."""
+        deadline = time.monotonic() + PARTITION_WAIT_SEC
+        while True:
+            self.run(['udevadm', 'settle'])
+            if Path(part).exists():
+                return
+            if time.monotonic() > deadline:
+                raise DiskError(f'{part} did not appear. Run the step again.')
+            time.sleep(0.5)
+
+    def refresh_data_root(self, changed: bool = True) -> None:
+        """Work the data root out again; ask for a reboot when it or the drive changed."""
+        before = data_root.RUN_FILE.read_text() if data_root.RUN_FILE.exists() else ''
         self.sudo('systemctl', 'restart', units.service(units.DATA))
+        after = data_root.RUN_FILE.read_text() if data_root.RUN_FILE.exists() else ''
+        if changed or before != after:
+            try:
+                data_root.REBOOT_FILE.write_text('')
+            except OSError:
+                pass  # the closing line asks for the reboot too
 
     def link_jupyter(self, root: Path, ws: Path | None = None) -> None:
         """Point ~/jupyter_ws/data and maps at the new root; a real folder there is left alone."""
@@ -422,9 +498,20 @@ def setup(
     out: Callable[[str], None] = print,
     ask_fn: Callable[[str], str] = ask,
     now: datetime | None = None,
+    yes: bool = False,
+    erase: str = '',
+    copy: bool = False,
 ) -> int:
+    """
+    Make the drive the data root.
+
+    `yes` asks nothing: a drive with other data is then erased only when
+    `erase` is its serial, and ~/data is copied only with `copy`.
+    """
     steps = Steps(run, out)
     now = now or datetime.now()
+    if yes:
+        ask_fn = lambda prompt: ''  # noqa: E731
     drive = read_drive(run=run)
     if drive is None:
         raise DiskError(f'no NVMe drive at {DEVICE}.')
@@ -432,6 +519,13 @@ def setup(
     if root_src.startswith(drive.path):
         raise DiskError(f'{drive.path} holds the system. Refusing.')
     part = drive.ours()
+    state = situation(drive)
+    if state == 'blank':
+        r = run(['sudo', 'wipefs', '-n', drive.path])
+        if r.returncode != 0:
+            raise DiskError(f'could not read {drive.path}: {r.stderr.strip()}')
+        if signatures(r.stdout):
+            state = 'other'
 
     if part is not None and str(MOUNT) in part.mounts:
         out(f'{drive.path} is set up at {MOUNT}.')
@@ -440,7 +534,7 @@ def setup(
             f'{drive.path} ({drive.model}, {human(drive.size)}) holds a racecar-data '
             f'filesystem, mounted at {", ".join(part.mounts) or "nothing"}.'
         )
-        if ask_fn(f'Move it to {MOUNT}? Nothing is erased. [y/N] ').lower() != 'y':
+        if not yes and ask_fn(f'Move it to {MOUNT}? Nothing is erased. [y/N] ').lower() != 'y':
             out('Nothing changed.')
             return 1
         refuse_while_busy(run)
@@ -450,29 +544,32 @@ def setup(
         steps.write_fstab(rewrite_fstab(FSTAB.read_text(), part.uuid), now)
         steps.mount_and_own()
         move_old_contents(steps)
-    elif drive.partitions or drive.mounts:
-        raise DiskError(f'{drive.path} holds other data. To erase it: racecar disk format')
+    elif state == 'other':
+        refuse_while_busy(run)
+        out(f'{drive.path} holds other data: {contents(drive) or "unknown"}.')
+        if yes and not erase:
+            raise DiskError('to erase the drive, run racecar disk format in a terminal.')
+        if not confirm_erase(drive, out, ask_fn, erase):
+            return 1
+        erase_drive(steps, drive, now)
     else:
-        sigs = run(['sudo', 'wipefs', '-n', drive.path]).stdout.strip()
-        if sigs:
-            raise DiskError(
-                f'{drive.path} carries signatures:\n{sigs}\n' 'To erase it: racecar disk format'
-            )
         out(
             f'Blank drive: {drive.path}, {drive.model}, {human(drive.size)}, '
             f'serial {drive.serial}.'
         )
-        if ask_fn(f'Set it up at {MOUNT}? [y/N] ').lower() != 'y':
+        if not yes and ask_fn(f'Set it up at {MOUNT}? [y/N] ').lower() != 'y':
             out('Nothing changed.')
             return 1
         uuid = steps.partition_and_format(drive)
         steps.write_fstab(rewrite_fstab(FSTAB.read_text(), uuid), now)
         steps.mount_and_own()
 
-    steps.refresh_data_root()
+    steps.refresh_data_root(changed=state != 'ready')
     data_root.reset()
     root = data_root.resolve()[0]
-    copy_home_data(steps, data_root.fallback(), root, ask_fn)
+    if root != MOUNT / 'data':
+        raise DiskError(f'{MOUNT / "data"} cannot be written. Run the step again.')
+    copy_home_data(steps, data_root.fallback(), root, (lambda p: 'y') if copy else ask_fn)
     steps.link_jupyter(root)
     out('Done. Reboot: sudo reboot')
     return 0
@@ -484,6 +581,30 @@ def describe_contents(mounts: Sequence[str], run: Run = run_command) -> list[str
         r = run(['du', '-sh', '--max-depth=1', mount])
         lines += [f'  {line}' for line in r.stdout.splitlines()[-8:]]
     return lines
+
+
+def confirm_erase(
+    drive: Drive, out: Callable[[str], None], ask_fn: Callable[[str], str], serial: str = ''
+) -> bool:
+    """Return True once the drive's serial is given, or typed."""
+    out(f'Drive: {drive.path}, {drive.model}, {human(drive.size)}, serial {drive.serial}')
+    out('Formatting ERASES everything on this drive.')
+    typed = serial or ask_fn('Type the serial shown above to continue: ')
+    if serial_matches(typed, drive.serial):
+        return True
+    out('The serial does not match. Nothing changed.')
+    return False
+
+
+def erase_drive(steps: Steps, drive: Drive, now: datetime) -> None:
+    """Format the drive and mount it at /mnt/nvme."""
+    steps.stop_writers()
+    for mount in drive.mounts:
+        steps.unmount(mount)
+    old = [p.uuid for p in drive.partitions if p.uuid]
+    uuid = steps.partition_and_format(drive)
+    steps.write_fstab(rewrite_fstab(FSTAB.read_text(), uuid, old_uuids=old), now)
+    steps.mount_and_own()
 
 
 def format_drive(
@@ -500,20 +621,11 @@ def format_drive(
     if run(['findmnt', '-no', 'SOURCE', '/']).stdout.strip().startswith(drive.path):
         raise DiskError(f'{drive.path} holds the system. Refusing.')
     refuse_while_busy(run)
-    out(f'Drive: {drive.path}, {drive.model}, {human(drive.size)}, serial {drive.serial}')
     for line in describe_contents(drive.mounts, run) or ['  (not mounted; contents not shown)']:
         out(line)
-    out('Formatting ERASES everything on this drive.')
-    if not serial_matches(ask_fn('Type the serial shown above to continue: '), drive.serial):
-        out('The serial does not match. Nothing changed.')
+    if not confirm_erase(drive, out, ask_fn):
         return 1
-    steps.stop_writers()
-    for mount in drive.mounts:
-        steps.unmount(mount)
-    old = [p.uuid for p in drive.partitions if p.uuid]
-    uuid = steps.partition_and_format(drive)
-    steps.write_fstab(rewrite_fstab(FSTAB.read_text(), uuid, old_uuids=old), now)
-    steps.mount_and_own()
+    erase_drive(steps, drive, now)
     steps.refresh_data_root()
     steps.link_jupyter(MOUNT / 'data')
     out(f'Formatted and mounted at {MOUNT}. Reboot: sudo reboot')
@@ -556,10 +668,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         'action', nargs='?', default='status', choices=('status', 'setup', 'format', 'check')
     )
+    parser.add_argument('--yes', action='store_true', help='setup: ask nothing')
+    parser.add_argument('--erase', default='', metavar='SERIAL', help='setup: erase this drive')
+    parser.add_argument('--copy', action='store_true', help='setup: copy ~/data to the drive')
     args = parser.parse_args(argv)
     actions: dict[str, Callable[[], int]] = {
         'status': status,
-        'setup': setup,
+        'setup': lambda: setup(yes=args.yes, erase=args.erase, copy=args.copy),
         'format': format_drive,
         'check': check,
     }

@@ -7,7 +7,7 @@ from racecar_neo_ros2_driver import check_words as cw
 @pytest.mark.parametrize(
     'repair, shown',
     [
-        ('Calibrate imu', 'Calibrate the IMU'),
+        ('Calibrate imu', 'Calibrate the LSM9DS1 IMU'),
         ('Calibrate mag again', 'Recalibrate the magnetometer'),
         ('Start teleop: racecar service start teleop', 'Start teleop'),
         (
@@ -28,7 +28,7 @@ def test_repairs(repair, shown):
     [
         ('no data', 'No reading'),
         ('no reading', 'No reading'),
-        ('not calibrated: imu, mag', 'Not calibrated: IMU, magnetometer'),
+        ('not calibrated: imu, mag', 'Not calibrated: LSM9DS1 IMU, magnetometer'),
         ('last check failed: steering', 'Last check failed: steering'),
         ('every step calibrated', 'Every step calibrated'),
         ('9.810 m/s^2 (+0.0%)', '9.810 m/s² (+0.0%)'),

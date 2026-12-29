@@ -41,7 +41,7 @@ class TestIdentity:
         assert not cs.check_identity(cs.Car()).done
         write_car(car_profile_dir, {'name': 'bill', 'id': 0})
         car = FakeCar(cs, static_hostname='racecar-neo')
-        assert 'needs racecar-neo-0' in cs.check_identity(car).detail
+        assert 'not set to racecar-neo-0' in cs.check_identity(car).detail
         car = FakeCar(cs, static_hostname='racecar-neo-0')
         assert cs.check_identity(car).done
         write_car(car_profile_dir, {'name': 'bill', 'nickname': 'Bill', 'id': 0})
@@ -73,17 +73,24 @@ class TestChecks:
         write_car(car_profile_dir, {'name': 'bill', 'id': 0})
         car = FakeCar(cs, networking={'RACECAR_AP_ID': '3'}, active_connections=[])
         assert cs.check_access_point(car).detail == 'set for car 3'
+        car = FakeCar(cs, networking={}, active_connections=[])
+        assert cs.check_access_point(car).detail == 'not set up'
         car = FakeCar(cs, networking={'RACECAR_AP_ID': '0'}, active_connections=[])
         assert cs.check_access_point(car).detail == 'not running'
         car = FakeCar(cs, networking={'RACECAR_AP_ID': '0'}, active_connections=['racecar-neo-ap'])
         assert cs.check_access_point(car).done
 
     def test_reboot_waits_for_a_new_hostname(self, cs, car_profile_dir, monkeypatch):
+        flag = car_profile_dir / 'reboot_needed'
+        monkeypatch.setattr(cs.data_root, 'REBOOT_FILE', flag)
         monkeypatch.setattr(cs, 'read_text', lambda path: '')
         car = FakeCar(cs, static_hostname='racecar-neo-10', hostname='racecar-neo', data_root='')
-        assert cs.check_reboot(car).detail == 'needed for hostname racecar-neo-10'
+        assert cs.check_reboot(car).detail == 'needed for the new hostname'
         car = FakeCar(cs, static_hostname='racecar-neo-10', hostname='racecar-neo-10')
         assert cs.check_reboot(car).done
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+        assert cs.check_reboot(car).detail == 'needed for the NVMe drive'
 
     def test_firmware_against_the_pin(self, cs, car_profile_dir, monkeypatch):
         monkeypatch.setattr(cs, 'pinned', lambda: {'teensy': {'version': '0.9.2'}})
@@ -107,7 +114,7 @@ class TestChecks:
 
         health = tmp_path / 'health'
         monkeypatch.setattr(data_root, 'data_dir', lambda sub=None: health)
-        assert cs.check_health(cs.Car()).detail == 'no report'
+        assert cs.check_health(cs.Car()).detail == 'not run'
         run = health / '20261109_120000'
         run.mkdir(parents=True)
         report = {'time': 't', 'result': 'OK', 'checks': [{'group': 'power'}]}
@@ -302,10 +309,13 @@ class TestPageSupport:
         assert not cs.checksum_ok(data + b'x', sums, name)
         assert not cs.checksum_ok(data, sums, 'other.hex')
 
-    def test_groups_cover_every_step_but_calibration(self, cs):
-        keys = [k for _, group in cs.STEP_GROUPS for k in group]
-        assert sorted(keys) == sorted(k for k in cs.STEP_KEYS if k != 'calibration')
-        assert all(k in cs.STEP_TIME for k in keys)
+    def test_groups_follow_the_step_order(self, cs):
+        assert [k for _, _, group in cs.STEP_GROUPS for k in group] == cs.STEP_KEYS
+        assert all(k in cs.STEP_TIME for k in cs.STEP_KEYS)
+
+    def test_a_step_waits_only_for_earlier_ones(self, cs):
+        order = cs.STEP_KEYS.index
+        assert all(order(n) < order(k) for k, needs in cs.NEEDS.items() for n in needs)
 
     def test_fields(self, cs, car_profile_dir):
         write_car(car_profile_dir, {'name': 'bill', 'id': 3, 'record': {'motor': 'M'}})
@@ -315,7 +325,6 @@ class TestPageSupport:
         assert record['motor'] == 'M' and 'esc_model' not in record
         assert [f['key'] for f in cs.step_fields(car, 'esc')] == list(cs.ESC_FIELDS)
         assert cs.step_fields(car, 'measurements')[0]['kind'] == 'yes-no'
-        assert cs.step_fields(car, 'nvme') == []
 
     def test_reboot_only_with_the_answer(self, cs, monkeypatch):
         calls = []
@@ -330,6 +339,80 @@ class TestPageSupport:
         monkeypatch.setattr(cs, 'ANSWERS', {'reboot': 'yes'})
         cs.run_reboot(cs.Car())
         assert calls == [['sudo', 'reboot']]
+
+
+class TestDrive:
+    @pytest.fixture
+    def make(self, cs, monkeypatch, tmp_path):
+        disk = load_script('racecar_disk')
+        monkeypatch.setattr(cs.data_root, 'fallback', lambda: tmp_path / 'home_data')
+
+        def car(state, root=''):
+            part = disk.Partition('/dev/nvme0n1p1', 'ntfs', 'Photos', size=499 * 10**9)
+            drive = disk.Drive('/dev/nvme0n1', 500 * 10**9, 'CT500', 'ABC', [part])
+            found = None if state == 'none' else drive
+            return FakeCar(cs, drive=found, drive_state=state, data_root=root)
+
+        return car
+
+    def test_check(self, cs, make):
+        assert cs.check_nvme(make('ready', '/mnt/nvme/data')).done
+        for state, detail in cs.DRIVE_STATES.items():
+            result = cs.check_nvme(make(state, '/home/racecar/data'))
+            assert (result.done, result.detail) == (False, detail)
+
+    def test_only_other_data_asks_for_the_erase(self, cs, make):
+        kinds = {
+            state: [(f['key'], f['kind']) for f in cs.step_fields(make(state), 'nvme')]
+            for state in cs.DRIVE_STATES
+        }
+        serial = ('serial', 'hidden')
+        assert kinds['none'] == []
+        assert kinds['blank'] == kinds['ours'] == kinds['ready'] == [serial]
+        assert kinds['other'] == [serial, ('erase', 'must')]
+        note = cs.step_note(make('other'), 'nvme')
+        assert note == 'CT500, 500.0 GB. Contents: Photos (ntfs, 499.0 GB)'
+
+    def test_copy_offered_when_the_card_has_data(self, cs, make, tmp_path):
+        (tmp_path / 'home_data' / 'maps').mkdir(parents=True)
+        assert 'copy' in [f['key'] for f in cs.step_fields(make('blank'), 'nvme')]
+        assert 'copy' not in [f['key'] for f in cs.step_fields(make('ready'), 'nvme')]
+
+    @pytest.mark.parametrize(
+        'answers, argv',
+        [
+            ({}, ('disk', 'setup')),
+            ({'serial': 'A'}, ('disk', 'setup', '--yes')),
+            ({'serial': 'A', 'erase': 'n', 'copy': 'y'}, ('disk', 'setup', '--yes', '--copy')),
+            ({'serial': 'A', 'erase': 'y'}, ('disk', 'setup', '--yes', '--erase=A')),
+        ],
+    )
+    def test_run(self, cs, monkeypatch, answers, argv):
+        calls = []
+        monkeypatch.setattr(cs, 'shell', lambda *a: calls.append(a) or 0)
+        monkeypatch.setattr(cs, 'ANSWERS', answers)
+        assert cs.run_nvme(cs.Car()) == 0 and calls == [argv]
+
+
+class TestCalibrationStep:
+    def test_optional_dynamics_and_stock(self, cs):
+        steps = [s.key for s in cs.load_calibrate().STEPS]
+        done = dict.fromkeys(steps, 'calibrated')
+        car = FakeCar(cs, calibrations={**done, 'dynamics': 'default'})
+        assert cs.check_calibration(car).done and cs.stock_choices(car) == ['dynamics']
+        car = FakeCar(cs, calibrations={**done, 'steering': 'stock'})
+        assert cs.check_calibration(car).detail == 'stock values: steering'
+        assert cs.step_fields(car, 'calibration') == []
+        car = FakeCar(cs, calibrations={**done, 'imu': 'default'})
+        assert not cs.check_calibration(car).done and cs.stock_choices(car) == []
+
+    def test_page_run_sets_the_stock_values_only(self, cs, monkeypatch):
+        calls = []
+        monkeypatch.setattr(cs, 'shell', lambda *a: calls.append(a) or 0)
+        monkeypatch.setattr(cs, 'ANSWERS', {'stock': 'y'})
+        car = FakeCar(cs, calibrations={'imu': 'default', 'steering': 'default'})
+        assert cs.run_calibration(car) == 0
+        assert calls == [('calibrate', 'stock', 'steering', '--yes')]
 
 
 def test_setup_installs_the_flashing_tool():

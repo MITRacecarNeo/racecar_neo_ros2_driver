@@ -95,6 +95,13 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Setup page: a progress bar with one Continue button, and numbered steps in a
+  column per category. A step that needs an earlier one waits for it.
+- `racecar setup car` starts with the hardware and the NVMe drive, and its
+  calibration step offers the stock values first.
+- `racecar disk setup` can erase a drive that holds other data, after its
+  serial is typed or the box on the Setup page is checked; it refused such a
+  drive before. New options `--yes`, `--erase SERIAL`, `--copy`.
 - Calibration tiles on stock values turn green once their check passes, or at
   once for a step without a check.
 - Calibration page: icon tiles by group, and a page per step with the car's
@@ -139,6 +146,11 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- NVMe setup: an empty partition table counts as blank, a setup that stopped
+  partway can be run again, the format waits for the new partition, and the
+  first mount is tried three times.
+- NVMe setup: the Reboot step stays open until the car has rebooted, since
+  running services keep writing to the SD card until then.
 - Calibrating the camera no longer marks the lidar as not checked.
 - Steering calibration on a car without measured dynamics backs up the right
   distance.

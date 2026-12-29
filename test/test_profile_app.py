@@ -334,17 +334,36 @@ class TestSetup:
         with pytest.raises(ValueError):
             pa.setup_argv('calibration', {})
         with pytest.raises(ValueError):
+            pa.setup_argv('calibration', {'stock': 'n'})
+        with pytest.raises(ValueError):
             pa.setup_argv('identity', {'shell': 'x'})
         with pytest.raises(ValueError):
             pa.setup_argv('record', {'motor': 'a\nb'})
+
+    def test_an_erase_needs_its_answer(self, pa, car_profile_dir, monkeypatch):
+        cs = pa.load_car_setup()
+        fields = [cs.field('serial', '', 'A', 'hidden'), cs.field('erase', '', 'n', 'must')]
+        monkeypatch.setattr(cs, 'step_fields', lambda car, key: fields)
+        for values in ({'serial': 'A'}, {'serial': 'A', 'erase': 'n'}):
+            with pytest.raises(ValueError, match='erase'):
+                pa.setup_argv('nvme', values)
+        argv = pa.setup_argv('nvme', {'serial': 'A', 'erase': 'y'})
+        assert argv[-5:] == ['nvme', '--set', 'serial=A', '--set', 'erase=y']
 
     def test_view_groups(self, pa, car_profile_dir, monkeypatch):
         cs = pa.load_car_setup()
         monkeypatch.setattr(cs, 'evaluate', lambda car, step: (False, '', 'open'))
         view = pa.setup_view()
-        assert [g['title'] for g in view['groups']] == [t for t, _ in cs.STEP_GROUPS]
-        first = view['groups'][0]['steps'][0]
-        assert first['key'] == 'identity' and first['time'] and first['fields']
+        assert [g['title'] for g in view['groups']] == [t for t, _, _ in cs.STEP_GROUPS]
+        assert [g['icon'] for g in view['groups']] == [i for _, i, _ in cs.STEP_GROUPS]
+        steps = {s['key']: s for g in view['groups'] for s in g['steps']}
+        assert [s['number'] for s in steps.values()] == list(range(1, len(cs.STEPS) + 1))
+        assert steps['identity']['time'] and steps['identity']['fields']
+        waiting = {k: s['after'] for k, s in steps.items() if s['after']}
+        assert waiting == {
+            'access_point': steps['identity']['number'],
+            'finish': steps['health']['number'],
+        }
 
     def test_routes(self, pa, server, monkeypatch):
         job = FakeJob()
@@ -376,7 +395,7 @@ class TestPageWording:
         )
 
     def test_calibration_label(self, pa):
-        assert pa.calibration_label('realsense') == 'RealSense IMU'
+        assert pa.calibration_label('realsense') == 'D435i IMU'
         assert pa.calibration_label('camera') == 'Camera mount'
 
     @pytest.mark.parametrize(
@@ -410,7 +429,7 @@ class TestPageWording:
             ('1 error line(s)', '1 error line'),
             ('2 frame(s), 1 reset(s)', '2 frames, 1 reset'),
             ('7.38 V, 24%', '7.38 V, 24%'),
-            ('last check failed: imu, mag', 'Last check failed: IMU, magnetometer'),
+            ('last check failed: imu, mag', 'Last check failed: LSM9DS1 IMU, magnetometer'),
             ('running', 'Running'),
         ],
     )
@@ -424,7 +443,7 @@ class TestPageWording:
         )  # fmt: skip
         assert (row['name'], row['repair'], row['link']) == (
             'Gyro at rest',
-            'Recalibrate the IMU',
+            'Recalibrate the LSM9DS1 IMU',
             'calibration',
         )
         assert pa.check_row({'name': 'health nvme', 'link': '/handbook/health'})['name'] == (

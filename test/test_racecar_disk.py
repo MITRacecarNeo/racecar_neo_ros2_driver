@@ -8,6 +8,7 @@ import subprocess
 from conftest import load_script
 import pytest
 
+SERIAL = '25475480ECE6'
 UUID = '99315696-4294-4362-a0ad-1a28cbfcb761'
 NOW = datetime(2026, 10, 24, 13, 0, 0)
 FSTAB = (
@@ -53,12 +54,25 @@ def ours(mounts=(None,)):
     }
 
 
+PHOTOS = {**ours(), 'fstype': 'ntfs', 'label': 'Photos', 'size': 499 * 10**9}
+STARTED = {**ours(), 'fstype': None, 'label': None, 'uuid': None, 'partlabel': 'racecar-data'}
+
+
+def asked(prompt):
+    pytest.fail(f'asked: {prompt}')
+
+
+def erased(run):
+    return any(c[:2] == ['wipefs', '--all'] for c in run.sudo())
+
+
 class FakeRun:
     """Answers the read commands; records every command run."""
 
-    def __init__(self, lsblk_json, root_src='/dev/mmcblk0p2', active=(), wipefs=''):
+    def __init__(self, lsblk_json, root_src='/dev/mmcblk0p2', active=(), wipefs='', fails=None):
         self.lsblk_json, self.root_src = lsblk_json, root_src
         self.active, self.wipefs = set(active), wipefs
+        self.fails = dict(fails or {})  # sudo command: how many times it fails
         self.calls = []
         self.inputs = {}
 
@@ -67,6 +81,9 @@ class FakeRun:
         self.calls.append(argv)
         if 'input' in kw:
             self.inputs[tuple(argv)] = kw['input']
+        if argv[0] == 'sudo' and self.fails.get(argv[1]):
+            self.fails[argv[1]] -= 1
+            return subprocess.CompletedProcess(argv, 1, '', 'no answer')
         out = ''
         if argv[0] == 'lsblk':
             out = self.lsblk_json
@@ -102,6 +119,11 @@ def env(disk, monkeypatch, tmp_path):
     monkeypatch.setattr(disk, 'recording_now', lambda: False)
     monkeypatch.setattr(disk.data_root, 'fallback', lambda: tmp_path / 'home_data')
     monkeypatch.setattr(disk.data_root, 'resolve', lambda *a: (mount / 'data', ''))
+    monkeypatch.setattr(disk.data_root, 'RUN_FILE', tmp_path / 'data_root')
+    monkeypatch.setattr(disk.data_root, 'REBOOT_FILE', tmp_path / 'reboot_needed')
+    monkeypatch.setattr(disk, 'MOUNT_RETRY_SEC', 0)
+    monkeypatch.setattr(disk.Steps, 'wait_for', lambda self, part: None)
+    monkeypatch.setattr(disk, 'read_drive', lambda run: disk.parse_lsblk(run(['lsblk']).stdout))
     return fstab, mount
 
 
@@ -135,6 +157,31 @@ class TestPure:
         assert not disk.serial_matches('25475480ECE7', '25475480ECE6')
 
 
+class TestSituation:
+    @pytest.mark.parametrize(
+        'children, state',
+        [
+            ([], 'blank'),
+            ([ours(['/mnt/nvme'])], 'ready'),
+            ([ours(['/data'])], 'ours'),
+            ([PHOTOS], 'other'),
+            ([STARTED], 'blank'),
+            ([{**STARTED, 'partlabel': 'backup'}], 'other'),
+            ([STARTED, PHOTOS], 'other'),
+        ],
+    )
+    def test_states(self, disk, children, state):
+        assert disk.situation(disk.parse_lsblk(lsblk(children))) == state
+
+    def test_no_drive_and_a_whole_drive_filesystem(self, disk):
+        assert disk.situation(None) == 'none'
+        whole = disk.Drive('/dev/nvme0n1', 1, 'm', 's', [], fstype='ext4')
+        assert disk.situation(whole) == 'other' and disk.contents(whole) == 'ext4'
+
+    def test_contents(self, disk):
+        assert disk.contents(disk.parse_lsblk(lsblk([PHOTOS]))) == 'Photos (ntfs, 499.0 GB)'
+
+
 class TestSetup:
     def test_moves_the_old_mount_without_erasing(self, disk, env):
         fstab, mount = env
@@ -163,15 +210,76 @@ class TestSetup:
         assert 'mkfs.ext4' in tools and 'sgdisk' in tools
         assert 'UUID=new-uuid' in run.inputs[('sudo', 'tee', str(env[0]))]
 
-    def test_refuses_a_drive_with_other_data(self, disk, env):
-        other = {**ours(), 'label': 'photos', 'fstype': 'ntfs'}
-        with pytest.raises(disk.DiskError, match='racecar disk format'):
-            disk.setup(FakeRun(lsblk([other])), lambda s: None, lambda p: 'y', NOW)
+    def test_other_data_is_erased_only_with_its_serial(self, disk, env):
+        for typed, code in (('y', 1), ('', 1), (SERIAL.lower(), 0)):
+            run = FakeRun(lsblk([PHOTOS]))
+            answers = iter([typed, 'n'])
+            assert disk.setup(run, lambda s: None, lambda p, a=answers: next(a), NOW) == code
+            assert erased(run) is (code == 0)
 
-    def test_refuses_signatures_on_a_blank_looking_drive(self, disk, env):
-        run = FakeRun(lsblk([]), wipefs='DEVICE OFFSET TYPE\nnvme0n1 0x1fe dos')
-        with pytest.raises(disk.DiskError, match='signatures'):
-            disk.setup(run, lambda s: None, lambda p: 'y', NOW)
+    def test_yes_needs_the_matching_serial_to_erase(self, disk, env):
+        run = FakeRun(lsblk([PHOTOS]))
+        with pytest.raises(disk.DiskError, match='racecar disk format'):
+            disk.setup(run, lambda s: None, asked, NOW, yes=True)
+        assert disk.setup(run, lambda s: None, asked, NOW, yes=True, erase='OTHER') == 1
+        assert run.sudo() == []
+        assert disk.setup(run, lambda s: None, asked, NOW, yes=True, erase=SERIAL) == 0
+        assert erased(run)
+
+    def test_signatures_count_as_other_data(self, disk, env):
+        run = FakeRun(lsblk([]), wipefs='DEVICE OFFSET TYPE\nnvme0n1 0x438 ext4')
+        with pytest.raises(disk.DiskError, match='racecar disk format'):
+            disk.setup(run, lambda s: None, asked, NOW, yes=True)
+        assert [c[:2] for c in run.sudo()] == [['wipefs', '-n']]
+
+    def test_an_unreadable_drive_is_not_formatted(self, disk, env):
+        run = FakeRun(lsblk([]), fails={'wipefs': 1})
+        with pytest.raises(disk.DiskError, match='could not read'):
+            disk.setup(run, lambda s: None, asked, NOW, yes=True)
+        assert [c[:2] for c in run.sudo()] == [['wipefs', '-n']]
+
+    @pytest.mark.parametrize('children', [[], [STARTED]])
+    def test_an_empty_table_or_a_stopped_setup_is_blank(self, disk, env, children):
+        tables = 'DEVICE OFFSET TYPE\nnvme0n1 0x200 gpt\nnvme0n1 0x1fe PMBR'
+        run = FakeRun(lsblk(children), wipefs=tables)
+        assert disk.setup(run, lambda s: None, asked, NOW, yes=True) == 0
+        assert erased(run)
+
+    def test_mount_is_tried_again(self, disk, env):
+        run = FakeRun(lsblk([]), fails={'mount': 2})
+        assert disk.setup(run, lambda s: None, asked, NOW, yes=True) == 0
+        assert [c[0] for c in run.sudo()].count('mount') == 3
+        run = FakeRun(lsblk([]), fails={'mount': 3})
+        with pytest.raises(disk.DiskError, match='mount failed'):
+            disk.setup(run, lambda s: None, asked, NOW, yes=True)
+
+    def test_the_new_partition_is_waited_for(self, disk, monkeypatch, tmp_path):
+        monkeypatch.setattr(disk, 'PARTITION_WAIT_SEC', -1)
+        steps, part = disk.Steps(FakeRun(''), lambda s: None), tmp_path / 'nvme0n1p1'
+        with pytest.raises(disk.DiskError, match='did not appear'):
+            steps.wait_for(str(part))
+        part.touch()
+        steps.wait_for(str(part))
+
+    def test_a_reboot_is_asked_for_after_a_change_only(self, disk, env):
+        flag = disk.data_root.REBOOT_FILE
+        ready = FakeRun(lsblk([ours([str(env[1])])]))
+        assert disk.setup(ready, lambda s: None, asked, NOW, yes=True) == 0
+        assert not flag.exists()
+        assert disk.setup(FakeRun(lsblk([])), lambda s: None, asked, NOW, yes=True) == 0
+        assert flag.exists()
+
+    def test_an_unwritable_drive_is_not_done(self, disk, env, monkeypatch, tmp_path):
+        monkeypatch.setattr(disk.data_root, 'resolve', lambda *a: (tmp_path / 'home_data', ''))
+        with pytest.raises(disk.DiskError, match='cannot be written'):
+            disk.setup(FakeRun(lsblk([])), lambda s: None, asked, NOW, yes=True)
+
+    @pytest.mark.parametrize('copy', [True, False])
+    def test_yes_copies_only_when_told(self, disk, env, tmp_path, copy):
+        (tmp_path / 'home_data' / 'maps').mkdir(parents=True)
+        run = FakeRun(lsblk([ours([str(env[1])])]))
+        disk.setup(run, lambda s: None, asked, NOW, yes=True, copy=copy)
+        assert any(c[0] == 'cp' for c in run.calls) is copy
 
     def test_refuses_the_system_drive(self, disk, env):
         run = FakeRun(lsblk([]), root_src='/dev/nvme0n1p2')
