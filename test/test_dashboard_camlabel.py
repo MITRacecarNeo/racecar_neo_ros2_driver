@@ -124,6 +124,14 @@ class TestLabels:
             '0 0.500000 0.500000 0.100000 0.200000\n' * 2
         )
 
+    def test_pictures_taken_at_once_keep_their_order(self, root, web):
+        for _ in range(40):
+            cl.snap(root, JPEG)
+        post(web, '/label', dataset='', id='u20', boxes=[BOX])
+        expected = [f'u{n}' for n in range(40, 0, -1)]
+        expected[20] = 'img1'
+        assert ids(web) == expected
+
     def test_no_boxes_is_labeled_too(self, root, web):
         cl.snap(root, JPEG)
         post(web, '/label', dataset='', id='u1', boxes=[])

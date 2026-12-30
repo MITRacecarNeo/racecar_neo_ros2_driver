@@ -224,9 +224,10 @@ actions:
   status          active/enabled snapshot, core, autonomy, and dashboards (default)
 core units: teleop, watchdog, dashboard(8080), jupyter(8888), mapview(8084), battery-guard
 autonomy: started and stopped by `racecar map` or the map viewer, not at boot
-dashboards: webteleop(8081) linefollow(8082) wallfollow(8083) carfollow(8094) camlabel(8085)
-webteleop, linefollow, wallfollow and carfollow publish /drive. Of those, only one runs at a time;
-starting one stops the others. camlabel and terminal(8086) run alongside them.
+dashboards: webteleop(8081) linefollow(8082) wallfollow(8083) carfollow(8094)
+            instructionfollow(8095) camlabel(8085)
+webteleop, linefollow, wallfollow, carfollow and instructionfollow publish /drive. Of those,
+only one runs at a time; starting one stops the others. camlabel and terminal(8086) run alongside them.
 __RC_SVC_HELP__
                     ;;
                 *)
@@ -265,7 +266,7 @@ __RC_SVC_HELP__
                     bash "$pkg_dir/scripts/setup_web.sh" "$@"
                     ;;
                 dashboards)
-                    # Installs the four lab dashboards' units, stopped and
+                    # Installs the lab dashboards' units, stopped and
                     # disabled.
                     bash "$pkg_dir/scripts/setup_dashboards.sh" "$@"
                     ;;
@@ -1246,7 +1247,8 @@ Commands:
                         Core units: teleop, watchdog, dashboard, jupyter, mapview,
                           battery-guard
                         Apps: camlabel, terminal (port 8086)
-                        Dashboards: webteleop, linefollow, wallfollow, carfollow, camlabel
+                        Dashboards: webteleop, linefollow, wallfollow, carfollow,
+                        instructionfollow, camlabel
                         Starting a driving dashboard stops the other /drive publishers.
                         Bare enable/disable covers the core units only.
     library <action>    Manage racecar_student.pth in user site-packages.
@@ -1621,7 +1623,7 @@ _racecar_complete() {
                 local action="${COMP_WORDS[2]}"
                 case "$action" in
                     start|stop|restart|logs|enable|disable)
-                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview autonomy webteleop linefollow wallfollow carfollow camlabel" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview autonomy webteleop linefollow wallfollow carfollow instructionfollow camlabel" -- "$cur") )
                         ;;
                 esac
             fi

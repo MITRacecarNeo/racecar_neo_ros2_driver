@@ -135,7 +135,7 @@ const FORMS = [
   ]),
   RcnTune.sliders($('sizeform'), [
     { key: 'safety_area', label: 'Stop size (px)', tip: 'Size of the target\'s box where the car stops: the side of a square as large as the box', min: 55, max: 554, step: 1, show: px, read: part },
-    { key: 'stop_distance', label: 'Stop distance (m)', tip: 'Stop for anything closer ahead of the lidar. 0: off', min: 0, max: 2, step: 0.05 },
+    { key: 'stop_distance', label: 'Safety stop distance (m)', tip: 'Stop for anything closer ahead of the lidar. 0: off', min: 0, max: 2, step: 0.05 },
     { key: 'target_hold', label: 'Target hold (s)', tip: 'Time the last command is kept after the target is lost', min: 0, max: 5, step: 0.1 },
   ]),
 ];
@@ -155,7 +155,7 @@ const STATES = {
   at_stop_size: () => ['At the stop size', ''],
   holding: () => ['Target lost', 'accent'],
   no_target: () => ['No target', ''],
-  too_close: () => ['Too close', 'err'],
+  too_close: () => ['Safety stop: too close', 'err'],
   no_lidar: () => ['No lidar data', 'err'],
   detections_off: () => DETECTIONS[feature.state] || ['No detection data', 'err'],
 };

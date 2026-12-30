@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- Instructions (Dashboards, port 8095): build a drive program from blocks,
+  each a time, a speed and an angle, with repeats and named functions. The page
+  shows the steps still to run, the ideal path, the real path from odometry, the
+  last three runs, and the deviation of the end point drawn on the map.
+  Releasing RB pauses the program. The car stops for anything close in the
+  direction it drives.
+- Code on the Instructions page: the program in Python, as modblocks
+  converts it. Download saves what is shown: the blocks file or the Python.
+- Drive programs are modblocks files (`.blocks.json`): saved on the car or
+  downloaded, and opened from the car or the computer.
 - Car Follow (Dashboards, port 8094): the car follows an object found by a
   detection model on the Coral, with a choice of class. It stops at a set
   target size, for anything close ahead on the lidar, and after the target is

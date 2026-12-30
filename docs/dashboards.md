@@ -1,7 +1,8 @@
 # Lab dashboards
 
 Internals of the lab dashboards in `scripts/dashboards/`: webteleop
-(8081), linefollow (8082), wallfollow (8083), and carfollow (8094). camlabel (8085) is
+(8081), linefollow (8082), wallfollow (8083), carfollow (8094), and
+instructionfollow (8095). camlabel (8085) is
 described in its own README. Install and use: README,
 "Lab dashboards". Unit install: `scripts/setup_dashboards.sh`.
 
@@ -15,6 +16,7 @@ described in its own README. Install and use: README,
 - [linefollow](#linefollow)
 - [wallfollow](#wallfollow)
 - [carfollow](#carfollow)
+- [instructionfollow](#instructionfollow)
 - [Tests](#tests)
 
 ## Shared structure
@@ -97,8 +99,8 @@ in front reports at raw 180, one off the car's right at raw +90. Helpers in
 `racecar_neo_ros2_driver/frames.py`: `laser_mount()`, `student_deg()`,
 `raw_rad()` and `student_scan()`; the map viewer and 8080 Overview read the
 same mount. Indices and angles come from each message's `angle_min` and
-`angle_increment`, so nothing assumes a sweep width. webteleop, wallfollow
-and carfollow read the lidar; linefollow does not. The student library's `LidarReal` turns
+`angle_increment`, so nothing assumes a sweep width. webteleop, wallfollow,
+carfollow and instructionfollow read the lidar; linefollow does not. The student library's `LidarReal` turns
 its samples by the same yaw, read from the base_link to laser transform on
 `/tf_static`.
 
@@ -276,8 +278,43 @@ POST /models/upload ─▶ .part file ─▶ detection_model.problem ─▶ mode
 - A saved model that no longer loads at start is replaced by the shipped one,
   with an error in the log.
 
+## instructionfollow
+
+Drive a list of steps, each a time, a speed and an angle, and compare the driven
+path with the ideal one.
+
+```
+blocks (step_blocks.js) ─▶ POST /preview ─▶ step_program.queue ─▶ steps, ideal path
+                        └▶ POST /play ────▶ StepRunner
+                                                │
+/mux/state ─▶ armed (RB or override) ───────────┤
+/scan ─▶ distance_ahead, distance_behind ───────┤
+/odom/integrated ─▶ pose, speed ────────────────┤
+last GET /state ─▶ page open ───────────────────┤
+                                                ▼
+                       50 Hz timer ─▶ tick ─▶ /drive
+                                         └─▶ Trace (driven path) ─▶ GET /state, /runs
+```
+
+- Steps run on the clock alone. Odometry is drawn, never used to correct the
+  car, so slip, acceleration and steering error stay visible.
+- A step's time stops counting while the program is paused. After a pause the
+  rest of the step runs.
+- RB released pauses; only Play goes on.
+- The lidar stop checks the side the step drives toward.
+- The ideal car reaches each step's speed and angle at once. Its speed comes from
+  `nav.SpeedMap`, its curvature from the steering table.
+- `step_program.to_python` writes the Python for the Code button. Its text equals the
+  output of the modblocks converter for the same file.
+- The labels beside the workspace are HTML buttons. One dragged over the workspace
+  is replaced by its block, and Blockly gets the pointer to go on with the drag.
+- Files are modblocks `.blocks.json`, format version 1. Saving adds the start,
+  update and step-following blocks the page does not show; opening leaves them
+  out. A file with any other block is refused.
+
 ## Tests
 
 `test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`,
-`test_dashboard_wallfollow.py` and `test_dashboard_carfollow.py` load each module by path and need no ROS graph,
+`test_dashboard_wallfollow.py`, `test_dashboard_carfollow.py` and
+`test_dashboard_instructionfollow.py` load each module by path and need no ROS graph,
 camera, or browser.

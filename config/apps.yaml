@@ -150,6 +150,19 @@ apps:
     dir: teleop_dashboard
     script: teleop.py
 
+  - id: instructionfollow
+    name: Instructions
+    icon: queue
+    port: 8095
+    path: instructionfollow
+    group: dashboards
+    unit: racecar-instructionfollow
+    exclusive: true
+    startable: true
+    desc: Drive from a list of steps built with blocks
+    dir: instructionfollow_dashboard
+    script: instructionfollow.py
+
   - id: linefollow
     name: Line Follow
     icon: line

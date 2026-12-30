@@ -81,7 +81,14 @@ def test_removed_wordings_stay_out(name):
     [
         ('dashboards/linefollow_dashboard/linefollow.html', ('Angle kp', 'Crop top', 'Min area')),
         ('dashboards/wallfollow_dashboard/wallfollow.html', ('Kp', 'Look angle', 'Side weight')),
-        ('dashboards/carfollow_dashboard/carfollow.html', ('Score threshold', 'Stop size')),
+        (
+            'dashboards/carfollow_dashboard/carfollow.html',
+            ('Score threshold', 'Stop size', 'Safety stop distance (m)'),
+        ),
+        (
+            'dashboards/instructionfollow_dashboard/instructionfollow.html',
+            ('Max speed', 'Safety stop distance (m)', 'Real path', 'Past runs'),
+        ),
         ('dashboards/teleop_dashboard/teleop.html', ("label: 'Speed'", "label: 'Angle'")),
     ],
 )

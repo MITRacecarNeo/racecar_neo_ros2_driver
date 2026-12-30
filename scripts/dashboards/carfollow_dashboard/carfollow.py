@@ -48,6 +48,7 @@ from diagnostic_msgs.msg import DiagnosticArray
 from nav_msgs.msg import Odometry
 import numpy as np
 from racecar_neo_ros2_driver import apps, car_profile, detection_model, frames, imaging
+from racecar_neo_ros2_driver.lidar_path import distance_ahead
 import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -67,8 +68,6 @@ CONFIG_DIR = BASE.parents[2] / 'config'
 PUBLISH_RATE_HZ = 15.0  # /drive rate, and the rate angle_kd is tuned at
 SPEED_UP = 0.2  # part of the way to a higher throttle covered per tick; a lower one is immediate
 PREVIEW_RATE_HZ = 15.0
-HALF_CLEAR = 0.21  # meters either side of the car's center line: half its width plus margin
-MIN_POINTS = 3  # lidar points that make an obstacle; one or two are noise
 STALE_SEC = 0.5  # sensor data older than this counts as missing
 MODEL_STALE_SEC = 3.0  # edgetpu_node reports its model once a second
 LOAD_TIMEOUT_SEC = 20.0
@@ -177,22 +176,6 @@ def pick_target(
     ]
     kept = sorted(kept, key=lambda d: d['score'], reverse=True)[: p['max_detections']]
     return kept, max(kept, key=lambda d: d['w'] * d['h'], default=None)
-
-
-def distance_ahead(msg: LaserScan, mount: tuple[float, float, float]) -> float | None:
-    """
-    Return the meters from the lidar to the nearest object in the car's path.
-
-    The path is the car's width straight ahead. None when it is clear.
-    """
-    _, side, yaw = mount
-    ranges = np.asarray(msg.ranges, dtype=np.float64)
-    angles = msg.angle_min + np.arange(len(ranges)) * msg.angle_increment + yaw
-    valid = (ranges > msg.range_min) & (ranges < msg.range_max)
-    ranges, angles = ranges[valid], angles[valid]
-    forward, left = ranges * np.cos(angles), ranges * np.sin(angles) + side
-    path = np.sort(forward[(forward > 0) & (np.abs(left) < HALF_CLEAR)])
-    return float(path[MIN_POINTS - 1]) if len(path) >= MIN_POINTS else None
 
 
 # -- preview --

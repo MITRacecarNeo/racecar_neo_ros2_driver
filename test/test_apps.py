@@ -46,6 +46,10 @@ class TestRegistry:
         for a in apps.all_apps():
             assert a['icon'] in symbols, a['id']
 
+    def test_no_two_apps_share_an_icon(self):
+        icons = [a['icon'] for a in apps.all_apps()]
+        assert len(set(icons)) == len(icons)
+
     def test_dashboard_entries_point_at_a_script(self):
         dashboards = [a for a in apps.all_apps() if a.get('dir')]
         assert dashboards
@@ -54,11 +58,18 @@ class TestRegistry:
 
     def test_driving_apps_are_the_exclusive_ones(self):
         ids = [a['id'] for a in apps.driving_apps()]
-        assert ids == ['webteleop', 'linefollow', 'wallfollow', 'carfollow', 'planner']
+        assert ids == [
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'carfollow',
+            'planner',
+        ]
 
     def test_manual_driving_apps_leave_out_autonomy(self):
         ids = [a['id'] for a in apps.manual_driving_apps()]
-        assert ids == ['webteleop', 'linefollow', 'wallfollow', 'carfollow']
+        assert ids == ['webteleop', 'instructionfollow', 'linefollow', 'wallfollow', 'carfollow']
 
     def test_callers_get_copies(self):
         apps.all_apps()[0]['name'] = 'changed'
@@ -104,6 +115,7 @@ class TestCli:
         rows = _cli('list', '--where', 'exclusive=true', '--fields', 'unit,port')
         assert rows == [
             'racecar-webteleop\t8081',
+            'racecar-instructionfollow\t8095',
             'racecar-linefollow\t8082',
             'racecar-wallfollow\t8083',
             'racecar-carfollow\t8094',

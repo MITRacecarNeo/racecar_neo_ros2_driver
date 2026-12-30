@@ -20,11 +20,13 @@ with long browser caching, and one combined /info endpoint keep the
 many-cars-one-room WiFi load low.
 """
 
+import os
 from pathlib import Path
 import re
 import sys
 import tempfile
 import threading
+import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 import zipfile
@@ -313,7 +315,11 @@ def delete(path: Path, pid: str) -> None:
 def snap(path: Path, data: bytes) -> str:
     _make(path)
     pid = f'u{_next_unlabeled_number()}'
-    (path / UNLABELED / f'{pid}.jpg').write_bytes(data)
+    f = path / UNLABELED / f'{pid}.jpg'
+    f.write_bytes(data)
+    # The file system's own clock moves in steps of milliseconds: two pictures could tie.
+    now = time.time_ns()
+    os.utime(f, ns=(now, now))
     return pid
 
 

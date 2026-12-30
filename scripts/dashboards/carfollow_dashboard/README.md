@@ -58,7 +58,7 @@ The change in offset is counted per 1/15 s whatever rate the model runs at, so a
 | At the stop size | the target's box reached `safety_area` | stopped |
 | Target lost | no target for less than `target_hold` | keeps the last command |
 | No target | no target for longer | stopped, wheels straight |
-| Too close | the lidar sees something within `stop_distance` in the car's path, 0.21 m either side of its center line | stopped |
+| Safety stop: too close | the lidar sees something within `stop_distance` in the car's path, 0.21 m either side of its center line | stopped |
 | No lidar data | no scan for 0.5 s while `stop_distance` is set | stopped |
 | Detections off | detections are turned off | stopped, wheels straight |
 | Restarting the sensors | detections were turned on or off | stopped, wheels straight |
@@ -121,7 +121,7 @@ Park the car with the object in view, speed at 0.
 | speed | throttle, 0 to 1; ships at 0.0 |
 | speed_kp | slowing gain, 0 to 1. 0: constant speed until the stop size. 1: slows evenly to a stop there. A lower throttle applies at once; a higher one is eased in |
 | safety_area | size of the target's box where the car stops, as a part of the picture. The page shows it in pixels: the side of a square as large as the box |
-| stop_distance | meters ahead of the lidar; 0 turns the lidar stop off |
+| stop_distance | safety stop distance, in meters ahead of the lidar; 0 turns the safety stop off |
 | target_hold | seconds the last command is kept after the target is lost |
 | camera_topic, detections_topic | what the app reads |
 | preview_width, preview_quality | the picture sent to the browser |

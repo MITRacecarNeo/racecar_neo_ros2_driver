@@ -333,19 +333,32 @@ class FakeRun:
 class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
-        assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8092, 8093, 8081, 8082,
-                         8083, 8094, 8084, 8090]  # fmt: skip
+        assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8092, 8093, 8081, 8095,
+                         8082, 8083, 8094, 8084, 8090]  # fmt: skip
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
                   for g in ('core', 'tools', 'dashboards', 'autonomy')}  # fmt: skip
         assert groups == {
             'core': ['profile', 'jupyter', 'files'],
             'tools': ['terminal', 'browser', 'camlabel', 'capture', 'review', 'simlink'],
-            'dashboards': ['webteleop', 'linefollow', 'wallfollow', 'carfollow'],
+            'dashboards': [
+                'webteleop',
+                'instructionfollow',
+                'linefollow',
+                'wallfollow',
+                'carfollow',
+            ],
             'autonomy': ['mapview', 'planner'],
         }
         assert next(a for a in dashboard.APPS if a['id'] == 'mapview')['name'] == 'Mapper'
         exclusive = [a['id'] for a in dashboard.APPS if a['exclusive']]
-        assert exclusive == ['webteleop', 'linefollow', 'wallfollow', 'carfollow', 'planner']
+        assert exclusive == [
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'carfollow',
+            'planner',
+        ]
         startable = [a['id'] for a in dashboard.APPS if a['startable']]
         assert startable == [
             'terminal',
@@ -355,6 +368,7 @@ class TestHome:
             'review',
             'simlink',
             'webteleop',
+            'instructionfollow',
             'linefollow',
             'wallfollow',
             'carfollow',
@@ -533,6 +547,7 @@ class TestHome:
         text = (scripts / 'polkit' / '49-racecar-dashboards.rules').read_text()
         for unit in (
             'racecar-webteleop',
+            'racecar-instructionfollow',
             'racecar-linefollow',
             'racecar-wallfollow',
             'racecar-carfollow',

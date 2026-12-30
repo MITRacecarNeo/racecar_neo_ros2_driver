@@ -301,6 +301,7 @@ class TestEveryPublisher:
             f'{labs}/linefollow_dashboard/linefollow.py',
             f'{labs}/wallfollow_dashboard/wallfollow.py',
             f'{labs}/carfollow_dashboard/carfollow.py',
+            f'{labs}/instructionfollow_dashboard/instructionfollow.py',
         }
         for path in found - retired:
             text = (ROOT / path).read_text()
