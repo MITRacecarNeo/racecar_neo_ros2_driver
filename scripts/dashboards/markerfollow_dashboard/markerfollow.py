@@ -23,7 +23,6 @@ import sys
 import threading
 from typing import Any
 
-import cv2
 import numpy as np
 from racecar_neo_ros2_driver import apps, behaviors
 import rclpy
@@ -33,8 +32,8 @@ BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
 import followkit  # noqa: E402, I100
-from followkit import GRAY, ORANGE  # noqa: E402
 import labkit  # noqa: E402
+import viewkit  # noqa: E402
 import webui  # noqa: E402
 
 SMALLEST_STOP = 0.001  # about 18 pixels
@@ -73,23 +72,6 @@ _params = TUNING.params
 LOG = labkit.RunLog('markerfollow', followkit.LOG_HEADER, _marks)
 
 
-def draw_overlay(
-    img: np.ndarray,
-    scale: float,
-    found: list[dict[str, Any]],
-    target: dict[str, Any] | None,
-    stop_size: float,
-) -> None:
-    """Draw the markers' outlines and IDs, and the stop size around the target."""
-    for d in sorted(found, key=lambda d: d is target):
-        color = ORANGE if d is target else GRAY
-        points = np.rint(d['corners'] * scale).astype(np.int32)
-        cv2.polylines(img, [points], True, color, 3 if d is target else 1, cv2.LINE_AA)
-        x, y = points.min(axis=0)
-        followkit.draw_label(img, int(x), int(y), f'ID {d["label"]}', color)
-    followkit.draw_stop_size(img, scale, target, stop_size)
-
-
 class MarkerFollowNode(followkit.FollowNode):
     silent = 'no_camera'
 
@@ -107,7 +89,9 @@ class MarkerFollowNode(followkit.FollowNode):
         return found, behaviors.pick_marker(found, p)
 
     def overlay(self, img: np.ndarray, scale: float, p: dict[str, Any]) -> None:
-        draw_overlay(img, scale, self._kept, self.follower.target, p['safety_area'])
+        target = self.follower.target
+        viewkit.draw_markers(img, scale, self._kept, target)
+        viewkit.draw_stop_size(img, scale, target, p['safety_area'])
 
     def more_state(self) -> dict[str, Any]:
         live = _state['state'] != self.silent

@@ -31,7 +31,6 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from ackermann_msgs.msg import AckermannDriveStamped
-import cv2
 import labkit
 from nav_msgs.msg import Odometry
 import numpy as np
@@ -45,11 +44,6 @@ import webui
 
 PREVIEW_RATE_HZ = 15.0
 HOME_TIMEOUT_SEC = 5.0
-# Overlay colors, BGR, matching the dashboard's tokens.
-ORANGE = (75, 154, 244)
-GOLD = (74, 184, 255)
-GRAY = (200, 200, 200)
-INK = (32, 31, 35)
 
 CONTROL_KEYS = (
     'angle_kp',
@@ -79,47 +73,6 @@ def first_state(silent: str) -> dict[str, Any]:
         'enc_speed': 0.0,
         'hist': [],
     }
-
-
-# -- preview --
-
-
-def dashed_box(img: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> None:
-    dash, gap = 8, 6
-    for a in range(x0, x1, dash + gap):
-        for y in (y0, y1):
-            cv2.line(img, (a, y), (min(a + dash, x1), y), GOLD, 2)
-    for a in range(y0, y1, dash + gap):
-        for x in (x0, x1):
-            cv2.line(img, (x, a), (x, min(a + dash, y1)), GOLD, 2)
-
-
-def draw_label(img: np.ndarray, x: int, y: int, text: str, color: tuple[int, int, int]) -> None:
-    """Draw a label whose bottom left corner is (x, y), kept inside the picture."""
-    (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)
-    top, x = max(0, y - th - 8), max(0, min(img.shape[1] - tw - 8, x))
-    cv2.rectangle(img, (x, top), (x + tw + 8, top + th + 8), color, -1)
-    at = (x + 4, top + th + 4)
-    cv2.putText(img, text, at, cv2.FONT_HERSHEY_SIMPLEX, 0.45, INK, 1, cv2.LINE_AA)
-
-
-def draw_stop_size(
-    img: np.ndarray, scale: float, target: dict[str, Any] | None, stop_size: float
-) -> None:
-    """Draw the target's box at the stop size around its center."""
-    h, w = img.shape[:2]
-    if target is None or target['w'] * target['h'] <= 0:
-        return
-    grow = (stop_size * w * h / (target['w'] * target['h'] * scale * scale)) ** 0.5
-    cx, cy = target['cx'] * scale, target['cy'] * scale
-    half_w, half_h = target['w'] * scale * grow / 2, target['h'] * scale * grow / 2
-    dashed_box(
-        img,
-        max(1, int(cx - half_w)),
-        max(1, int(cy - half_h)),
-        min(w - 2, int(cx + half_w)),
-        min(h - 2, int(cy + half_h)),
-    )
 
 
 # -- the node --

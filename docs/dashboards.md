@@ -132,7 +132,8 @@ registry; a hard-coded port or unit list is a bug.
 5. A lab dashboard: `labkit.Tuning` and `labkit.RunLog` with the app's lock,
    `labkit.drive_msg` for every `/drive` message.
 6. Page: link `rcn.css`, `ui.js`, `api.js` and what it uses of `charts.js`,
-   `tune.js`, `logs.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`
+   `tune.js`, `logs.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`,
+   `step_queue.js`, `code_view.js`
    and `override.js` (a driving app) as `/ui/<file>?v={{asset}}`; set
    `data-app` on `<html>`; lay out with `rcn-main` and `rcn-section`; poll
    with `RcnApi.poll`; draw canvas colors from `RcnUi.token`. Keep in the
@@ -340,7 +341,8 @@ last GET /state ─▶ page open ───────────────�
   out. A file with any other block is refused.
 - `scripts/programkit.py` (program files, the car's speed band and steering table),
   `run_trace.py` (the driven path), `web/program_files.js` (New, Open, Save,
-  Download) and `web/path_map.js` (the map) are shared with modules.
+  Download), `web/path_map.js` (the map), `web/step_queue.js` (the step list) and
+  `web/code_view.js` (the Code view) are shared with modules.
 
 ## modules
 
@@ -367,6 +369,12 @@ last GET /state ─▶ page open ───────────────�
 - Only the sensors of the program are subscribed, from Play until 10 s after the
   run.
 - A page that finds a run it did not start loads that program from `/running`.
+- The display posts the state it shows, saved or not, to `/view` and gets a key. It
+  then asks for `/frame?<key>` or `/lidar?<key>`. The sensors of a view stay
+  subscribed for 3 s after the last request.
+- `scripts/viewkit.py` draws on the pictures of linefollow, markerfollow, carfollow
+  and modules.
+- `/check` also returns the program as Python (`module_code.to_python`).
 - `at` of a state and `start_at` are places on the graph. A file without them is
   laid out by its distance from Start.
 

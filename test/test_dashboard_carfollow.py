@@ -255,13 +255,15 @@ class TestPreview:
     def test_target_and_stop_size_are_drawn(self):
         img = np.zeros((240, 320, 3), np.uint8)
         target = det(size=0.05)
-        cf.draw_overlay(img, 0.5, [target, det(x=0.2, size=0.02)], target, 0.15)
+        cf.viewkit.draw_objects(img, 0.5, [target, det(x=0.2, size=0.02)], target)
+        cf.viewkit.draw_stop_size(img, 0.5, target, 0.15)
         colors = {tuple(int(v) for v in c) for c in img.reshape(-1, 3)}
-        assert {followkit.ORANGE, followkit.GOLD, followkit.GRAY} <= colors
+        assert {cf.viewkit.ORANGE, cf.viewkit.GOLD, cf.viewkit.GRAY} <= colors
 
     def test_nothing_is_drawn_without_detections(self):
         img = np.zeros((240, 320, 3), np.uint8)
-        cf.draw_overlay(img, 0.5, [], None, 0.15)
+        cf.viewkit.draw_objects(img, 0.5, [], None)
+        cf.viewkit.draw_stop_size(img, 0.5, None, 0.15)
         assert not img.any()
 
 

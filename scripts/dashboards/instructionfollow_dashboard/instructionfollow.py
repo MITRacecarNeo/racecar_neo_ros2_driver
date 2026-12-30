@@ -370,17 +370,7 @@ class Handler(webui.AppHandler):
         path, ends = step_program.ideal_path(steps, top, speeds, table)
         return {
             'ok': True,
-            'steps': [
-                {
-                    'time': s.time,
-                    'speed': s.speed,
-                    'angle': s.angle,
-                    'mps': round(speeds.speed_of(s.speed * top), 2),
-                    'function': s.function,
-                    'block': s.block,
-                }
-                for s in steps
-            ],
+            'steps': programkit.step_rows(steps, top, speeds),
             'code': step_program.to_python(body['program'], top),
             'path': path,
             'ends': ends,

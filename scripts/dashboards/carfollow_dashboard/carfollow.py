@@ -27,7 +27,6 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-import cv2
 from diagnostic_msgs.msg import DiagnosticArray
 import numpy as np
 from racecar_neo_ros2_driver import apps, behaviors, car_profile, detection_model
@@ -41,8 +40,8 @@ BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
 import followkit  # noqa: E402, I100
-from followkit import GRAY, ORANGE  # noqa: E402
 import labkit  # noqa: E402
+import viewkit  # noqa: E402
 import webui  # noqa: E402
 
 CONFIG_DIR = BASE.parents[2] / 'config'
@@ -88,24 +87,6 @@ LOG = labkit.RunLog('carfollow', followkit.LOG_HEADER, _marks)
 # -- the target --
 
 
-def draw_overlay(
-    img: np.ndarray,
-    scale: float,
-    kept: list[dict[str, Any]],
-    target: dict[str, Any] | None,
-    stop_size: float,
-) -> None:
-    """Draw the boxes, and the target's box at the stop size around its center."""
-    for d in sorted(kept, key=lambda d: d is target):
-        color = ORANGE if d is target else GRAY
-        x0, y0 = int((d['cx'] - d['w'] / 2) * scale), int((d['cy'] - d['h'] / 2) * scale)
-        x1, y1 = int((d['cx'] + d['w'] / 2) * scale), int((d['cy'] + d['h'] / 2) * scale)
-        cv2.rectangle(img, (x0, y0), (x1, y1), color, 3 if d is target else 1)
-        text = f'{d["label"]} {d["score"]:.2f}'
-        followkit.draw_label(img, x0, y0, text, color)
-    followkit.draw_stop_size(img, scale, target, stop_size)
-
-
 class CarFollowNode(followkit.FollowNode):
     def __init__(self) -> None:
         super().__init__('carfollow', TUNING, LOG, _state, _lock)
@@ -121,7 +102,9 @@ class CarFollowNode(followkit.FollowNode):
         return behaviors.pick_object(found, p)
 
     def overlay(self, img: np.ndarray, scale: float, p: dict[str, Any]) -> None:
-        draw_overlay(img, scale, self._kept, self.follower.target, p['safety_area'])
+        target = self.follower.target
+        viewkit.draw_objects(img, scale, self._kept, target)
+        viewkit.draw_stop_size(img, scale, target, p['safety_area'])
 
     def more_state(self) -> dict[str, Any]:
         return {'model': MODELS.running()}

@@ -84,6 +84,9 @@ SHARED = (
     'tune.js',
     'logs.js',
     'path_map.js',
+    'step_queue.js',
+    'code_view.js',
+    'lidar.js',
     'program_files.js',
     'state_graph.js',
 )

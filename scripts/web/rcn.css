@@ -350,3 +350,27 @@ canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-rad
 .rcn-graph .node:focus-visible { outline: 2px solid var(--rcn-focus); outline-offset: 5px; }
 .rcn-graph .zoom { position: absolute; right: var(--rcn-space-2); bottom: var(--rcn-space-2); display: flex; gap: var(--rcn-space-1); }
 .rcn-graph .zoom .rcn-btn { width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--rcn-bg); }
+
+/* Drive steps still to run (step_queue.js) */
+.rcn-steps { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px 0; margin: var(--rcn-space-2) 0 0; padding: 0 0 0 1px; list-style: none; }
+/* Each step is a chevron that points to the one run after it. */
+.rcn-steps li { --point: 16px; --shape: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%, var(--point) 50%); position: relative; min-width: 150px; max-width: min(280px, 100%); height: 58px; padding: 1px 2px 1px 7px; margin-right: -9px; background: var(--fn, var(--rcn-mist)); clip-path: var(--shape); font: 600 14px/20px var(--rcn-font-sans); font-variant-numeric: tabular-nums; }
+.rcn-steps li .face { position: relative; height: 100%; display: grid; grid-template-columns: 34px 1fr; column-gap: 8px; align-items: center; padding: 0 18px 0 22px; background: var(--rcn-bg); clip-path: var(--shape); }
+.rcn-steps li.now { background: var(--rcn-orange); }
+.rcn-steps li svg { position: relative; width: 34px; height: 34px; }
+.rcn-steps li .face > div { position: relative; min-width: 0; white-space: nowrap; }
+.rcn-steps li .about { display: flex; gap: var(--rcn-space-2); }
+.rcn-steps li .time { flex: none; min-width: 5ch; color: var(--rcn-orange); }
+.rcn-steps li .fn { color: var(--fn); overflow: hidden; text-overflow: ellipsis; }
+.rcn-steps li i { position: absolute; left: 0; top: 0; bottom: 0; background: rgb(244 154 75 / 0.2); }
+.rcn-steps .none { padding: 0; width: auto; height: auto; margin: 0; background: none; clip-path: none; color: var(--rcn-text-muted); font-size: 16px; line-height: 24px; }
+
+/* The program in Python (code_view.js) */
+#code { position: absolute; inset: 0; z-index: 80; margin: 0; padding: var(--rcn-space-3); overflow: auto; border-radius: var(--rcn-radius-sm); background: var(--rcn-code-bg); color: var(--rcn-code-text); font: 14px/20px var(--rcn-font-mono); font-variant-ligatures: none; white-space: pre; }
+#code[hidden] { display: none; }
+.py-comment { color: #9a9aac; }
+.py-string { color: #3ddc84; }
+.py-keyword { color: #ffb84a; }
+.py-number { color: #4de1e8; }
+.py-call { color: #b79cff; }
+#codeView[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }

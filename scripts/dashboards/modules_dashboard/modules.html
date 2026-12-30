@@ -18,6 +18,9 @@
 <script src="ui/logs.js?v={{asset}}"></script>
 <script src="ui/mapview_core.js?v={{asset}}"></script>
 <script src="ui/path_map.js?v={{asset}}"></script>
+<script src="ui/lidar.js?v={{asset}}"></script>
+<script src="ui/step_queue.js?v={{asset}}"></script>
+<script src="ui/code_view.js?v={{asset}}"></script>
 <script src="ui/program_files.js?v={{asset}}"></script>
 <script src="ui/state_graph.js?v={{asset}}"></script>
 <style>
@@ -38,7 +41,7 @@
   .speed b { color: var(--rcn-text); font-variant-numeric: tabular-nums; min-width: 4ch; }
   .stage { position: relative; flex: 1; min-height: 0; display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
   #graph { flex: 1; min-width: 0; min-height: 0; }
-  #status { position: absolute; z-index: 5; top: var(--rcn-space-2); right: var(--rcn-space-2); max-width: 60%; padding: 6px var(--rcn-space-3); border-radius: var(--rcn-radius-sm); background: var(--rcn-surface); font: 600 16px/24px var(--rcn-font-sans); pointer-events: none; }
+  #status { position: absolute; z-index: 81; top: var(--rcn-space-2); right: var(--rcn-space-2); max-width: 60%; padding: 6px var(--rcn-space-3); border-radius: var(--rcn-radius-sm); background: var(--rcn-surface); font: 600 16px/24px var(--rcn-font-sans); pointer-events: none; }
   #status:empty { display: none; }
   /* Red text is too dim on this background; the edge is red instead. */
   #status.err { border-left: 4px solid var(--rcn-led-red); }
@@ -72,7 +75,18 @@
   .goes .up svg { transform: rotate(180deg); }
   .more { padding: 0 0 var(--rcn-space-2) 22px; }
   #parameters .grow { min-height: 40px; margin-top: var(--rcn-space-2); }
-  #switches { flex: 1; min-height: 0; overflow-y: auto; margin: var(--rcn-space-2) 0 0; padding: 0; list-style: none; font: 600 14px/20px var(--rcn-font-sans); font-variant-numeric: tabular-nums; color: var(--rcn-text-muted); }
+  #kind { width: 190px; height: 40px; padding-top: 0; padding-bottom: 0; border-color: #8a8a9c; }
+  #show { position: relative; flex: 1; min-height: 0; margin-top: var(--rcn-space-2); border-radius: var(--rcn-radius-sm); background: var(--rcn-code-bg); overflow: hidden; }
+  #show > * { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; }
+  #show > [hidden] { display: none; }
+  #frame, #lidar { object-fit: contain; }
+  #show .rcn-steps { padding: var(--rcn-space-3); }
+  #note { display: flex; align-items: center; justify-content: center; padding: var(--rcn-space-3); color: var(--rcn-text-muted); font: 600 16px/24px var(--rcn-font-sans); text-align: center; }
+  #flash { height: auto; bottom: auto; padding: 6px var(--rcn-space-3); border-bottom: 4px solid var(--rcn-gold); background: var(--rcn-code-bg); color: var(--rcn-gold); font: 600 16px/24px var(--rcn-font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* A list starts at the top, so the line goes below it. */
+  #steps:not([hidden]) ~ #flash, #switches:not([hidden]) ~ #flash { top: auto; bottom: 0; border-top: 4px solid var(--rcn-gold); border-bottom: 0; }
+  #flash:empty { visibility: hidden; }
+  #switches { overflow-y: auto; padding: 0 var(--rcn-space-3); list-style: none; font: 600 14px/20px var(--rcn-font-sans); font-variant-numeric: tabular-nums; color: var(--rcn-text-muted); }
   #switches li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--rcn-space-2); padding: 6px 0; border-top: 1px solid #5a586e; }
   #switches li:first-child { border-top: 0; color: var(--rcn-gold); }
   #kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--rcn-space-2); }
@@ -85,7 +99,8 @@
     .work { display: flex; flex-direction: column; height: auto; }
     #program { height: clamp(640px, 88vh, 780px); }
     #fields { overflow: visible; }
-    #memory { order: 3; max-height: 50vh; }
+    #display { order: 3; }
+    #show { flex: none; aspect-ratio: 4 / 3; max-height: 60vh; }
     #path { order: 4; height: 60vh; min-height: 340px; }
   }
   @media (max-width: 600px) {
@@ -98,8 +113,8 @@
     .bar.play .speed { grid-column: 1 / -1; }
     .stage { flex-direction: column; }
     /* Between the states and the graph, with its line kept free. */
-    #status { position: static; order: 1; max-width: none; min-height: 36px; background: var(--rcn-bg); }
-    #status:empty { display: block; visibility: hidden; }
+    .stage:not(.coding) #status { position: static; order: 1; max-width: none; min-height: 36px; background: var(--rcn-bg); }
+    .stage:not(.coding) #status:empty { display: block; visibility: hidden; }
     #graph { order: 2; }
     #palette { width: auto; flex-flow: row wrap; }
     #fields { grid-template-columns: minmax(0, 1fr); }
@@ -132,6 +147,7 @@
         <button class="rcn-btn quiet small" id="open">Open</button>
         <button class="rcn-btn quiet small" id="save">Save</button>
         <button class="rcn-btn quiet small" id="download" title="Program file (.modules.json)">Download</button>
+        <button class="rcn-btn quiet small" id="codeView" aria-pressed="false" title="The program in Python"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#code"/></svg>Code</button>
       </div>
     </div>
     <div class="bar play">
@@ -146,6 +162,7 @@
       <div id="palette" role="group" aria-label="States"></div>
       <div id="graph" role="group" aria-label="Program graph"></div>
       <div id="status" role="status"></div>
+      <pre id="code" tabindex="0" aria-label="Python code" hidden></pre>
     </div>
   </div>
 
@@ -160,9 +177,20 @@
     <div id="fields"></div>
   </div>
 
-  <div class="rcn-section" id="memory">
-    <div class="bar"><h2>Switches</h2></div>
-    <ol id="switches" tabindex="0" aria-label="Switches, newest first"></ol>
+  <div class="rcn-section" id="display">
+    <div class="bar"><h2>Display</h2><span class="rcn-spacer"></span>
+      <select class="rcn-input" id="kind" aria-label="View">
+        <option value="follow">Follow state</option><option value="camera">Camera</option><option value="mask">Mask</option>
+        <option value="lidar">Lidar</option><option value="steps">Steps</option><option value="switches">Switches</option>
+      </select></div>
+    <div id="show">
+      <img id="frame" alt="Camera picture" hidden>
+      <canvas id="lidar" width="600" height="600" role="img" aria-label="Lidar scan" hidden></canvas>
+      <ol id="steps" class="rcn-steps" tabindex="0" aria-label="Steps still to run" hidden></ol>
+      <ol id="switches" tabindex="0" aria-label="Switches, newest first" hidden></ol>
+      <div id="note" hidden></div>
+      <div id="flash" role="status"></div>
+    </div>
   </div>
 </div>
 
@@ -243,6 +271,7 @@ function check() {
     if (number !== asked) return;
     const at = res.ok ? null : state(res.state);
     wrong = res.ok ? null : `${at ? `${at.name}: ` : ''}${res.message}`;
+    code.show(res.ok ? res.code : '');
     draw();
   }, 90);
 }
@@ -551,6 +580,100 @@ $('nameSheet').querySelector('form').onsubmit = () => {
 };
 $('remove').onclick = () => remove(picked);
 
+// ---- code ----
+const code = RcnCode.mount({ file: 'Program file (.modules.json)', cover(on) { $('graph').inert = on; $('palette').style.visibility = on ? 'hidden' : ''; } });
+
+// ---- display ----
+const OWN = { line_follow: 'camera', marker_follow: 'camera', car_follow: 'camera', wall_follow: 'lidar', instruction_follow: 'steps' };
+const WATCHED = { line: 'camera', marker: 'camera', object: 'camera', lost: 'camera', safety_stop: 'lidar', path_clear: 'lidar' };
+const NOTHING = { id: 'none', module: 'stop', speed: 100, settings: {}, transitions: [] };
+const lidar = RcnLidar.view($('lidar'), null);
+let view = null, shownFor = '', asking = false;   // what the app draws, and the question it came from
+let silent = null;                             // since when the sensor sends nothing
+$('kind').value = store.get('modules.view', 'follow');
+$('kind').onchange = () => { store.set('modules.view', $('kind').value); display(); };
+// The running state; without a run, the picked one or the first.
+function displayed() {
+  const id = active() && car.running ? car.running : picked && picked !== 'start' ? picked : program.start;
+  return state(id) || NOTHING;
+}
+const usual = (s) => OWN[s.module] || s.transitions.map((t) => WATCHED[t.when]).find(Boolean) || 'camera';
+async function display() {
+  const s = displayed(), chosen = $('kind').value, kind = chosen === 'follow' ? usual(s) : chosen;
+  if (kind === 'switches') { view = null; shownFor = ''; panel('switches'); return; }
+  const { id, module, speed, settings, transitions } = s;
+  const body = { kind, state: { id, module, speed, settings, transitions }, max_speed: program.max_speed }, text = JSON.stringify(body);
+  if (text !== shownFor && !asking) {
+    asking = true;
+    const res = await postJson('view', body);
+    asking = false;
+    shownFor = res.message === RcnApi.LOST ? '' : text;
+    if (!view || view.kind !== kind) silent = null;
+    view = res.ok ? { ...res, kind } : null;
+    display();
+    return;
+  }
+  if (!view || view.kind !== kind) return;
+  if (view.empty) panel('note', view.empty);
+  else if (kind === 'steps') {
+    const running = active() && !!car.step && s.id === car.running;
+    RcnSteps.draw($('steps'), { steps: view.steps, first: running ? car.step[0] : 0, running, left: running ? car.step[1] : null });
+    panel('steps');
+  }
+}
+function panel(shown, text = '') {
+  for (const id of ['frame', 'lidar', 'steps', 'switches', 'note']) $(id).hidden = id !== shown;
+  if ($('note').textContent !== text) $('note').textContent = text;
+}
+function drawLidar({ scan, overlay, watched, half }) {
+  const wall = RcnLidar.wall(overlay);
+  lidar.draw(scan, (on) => {
+    wall(on);
+    const { x, cx, cy, k } = on;
+    x.strokeStyle = token('--rcn-gold'); x.lineWidth = 2;
+    for (const m of watched) x.strokeRect(cx - half * k, cy - m * k, 2 * half * k, m * k);
+  });
+}
+async function look() {
+  const { kind, key } = view, scan = kind === 'lidar';
+  const res = await fetch(`${scan ? 'lidar' : 'frame'}?${key}`).catch(() => null);
+  if (!res || !view || view.kind !== kind) return;
+  if (res.status === 404) { if (view.key === key) { view = null; shownFor = ''; } return; }  // the app was restarted
+  if (!res.ok) {
+    const { message } = await res.json();
+    silent = silent || Date.now();
+    if (Date.now() - silent > 1000) panel('note', message);
+    return;
+  }
+  const got = await (scan ? res.json() : res.blob());
+  if (!view || view.kind !== kind) return;
+  silent = null;
+  if (scan) drawLidar(got);
+  else {
+    const old = $('frame').src;
+    $('frame').src = URL.createObjectURL(got);
+    if (old) URL.revokeObjectURL(old);
+  }
+  panel(scan ? 'lidar' : 'frame');
+}
+(async function watch() {
+  const began = Date.now();
+  if (!document.hidden && view && !view.empty && view.kind !== 'steps') await look().catch(() => {});
+  setTimeout(watch, Math.max(20, 100 - (Date.now() - began)));
+})();
+// A gold line names the transition and the new state for a moment.
+let switched, fading = null;
+function flash(d) {
+  const last = d.switches.at(-1), now = last ? `${d.number} ${last.at} ${last.from} ${last.row}` : '';
+  const from = last && state(last.from), to = last && state(last.to);
+  if (switched !== undefined && now && now !== switched && from && to) {
+    $('flash').textContent = `${transitionName(from.transitions[last.row])} \u2192 ${to.name}`;
+    clearTimeout(fading);
+    fading = setTimeout(() => { $('flash').textContent = ''; }, 1500);
+  }
+  switched = now;
+}
+
 // ---- play ----
 const send = async (path, data) => { const res = await postJson(path, data); if (!res.ok) toast(res.message); poll.now(); return res; };
 $('play').onclick = async () => { sending = true; draw(); await send('play', { program }); sending = false; draw(); };
@@ -609,6 +732,7 @@ function draw() {
     const from = state(s.from), t = from && from.transitions[s.row];
     return `<li><span>${s.at.toFixed(1)} s</span><span>${title(s.from)} \u2192 ${title(s.to)}</span><span>${t ? esc(transitionName(t)) : ''}</span></li>`;
   }).join(''));
+  display();
   map.draw();
 }
 const shape = (p) => JSON.stringify([p.max_speed, p.start, p.states.map((s) => [s.id, s.name, s.module, s.transitions.map((t) => [t.when, t.to])])]);
@@ -633,6 +757,7 @@ async function follow(d) {
   $('setpoint').textContent = d.setpoint.toFixed(2);
   $('encoder').textContent = d.encoder.toFixed(2);
   $('rate').textContent = Math.round(d.rate);
+  flash(d);
   draw();
 }
 
@@ -644,6 +769,11 @@ const files = RcnProgramFiles.mount({
   fresh() { send('reset'); use(empty(), false); },
   opened(res) { send('reset'); use(res.program, false); },
   saved() { dirty = false; check(); draw(); },
+  async code() {
+    if (!code.open) return null;
+    const res = await postJson('check', { program });
+    return res.ok ? { text: res.code } : res;
+  },
 });
 
 // ---- start ----

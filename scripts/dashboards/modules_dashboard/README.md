@@ -8,7 +8,9 @@ A state machine builder for the RACECAR Neo, on port 8097. A program is a set of
 - [Program Graph](#program-graph)
 - [Parameters](#parameters)
 - [Controls](#controls)
-- [Switches and Map](#switches-and-map)
+- [Display](#display)
+- [Map](#map)
+- [Python Code](#python-code)
 - [Program Files](#program-files)
 - [Stops](#stops)
 - [Tests](#tests)
@@ -67,11 +69,33 @@ During a run the parameters can be read and not changed.
 
 Play is gray while the program has a mistake. The message on the graph names it.
 
-## Switches and Map
+## Display
 
-The running state has an orange outline and shows its time. The wire that led to it is thick. **Switches** lists the changes of state, newest first: the time in the run, the states and the transition.
+The running state has an orange outline and shows its time. The wire that led to it is thick. At each change of state a gold line on the display names the transition and the new state for 1.5 s.
+
+The list above the display chooses what it shows:
+
+| View | Shows |
+|---|---|
+| Follow state | the view that fits the running state: the camera for Line Follow, Marker Follow and Car Follow, the lidar for Wall Follow, the steps for Instruction Follow, and what its transitions watch for Stop |
+| Camera | the picture with the line, marker or object the state looks for, and its size in pixels |
+| Mask | the pixels inside the line's HSV thresholds, white |
+| Lidar | the scan, with the distance of Path Clear and Safety Stop Switch as a gold box |
+| Steps | the steps of Instruction Follow still to run |
+| Switches | the changes of state, newest first: the time in the run, the states and the transition |
+
+Without a run the display shows the state you clicked, with its present settings. Use it to set an HSV threshold or a size before you drive.
+
+## Map
 
 **Map** draws the path from odometry, with a dot and a name where each state began. Drag to move it and scroll or pinch to zoom. **Center** shows everything again.
+
+## Python Code
+
+**Code** shows the program in Python for the student library, and **Download** then saves the `.py` file. Copy it to the car, close the Modules app and run it like any other program. It drives the same states with the functions of `racecar_modules`, and needs a student library that has that module.
+
+- Settings that equal the function's defaults are left out. A marker's type is always written.
+- The Python program does not pause when RB is released, and it does not notice a lost sensor.
 
 ## Program Files
 
@@ -90,7 +114,7 @@ Files end in `.modules.json`. Save keeps a program in `programs/` under the data
 
 ## Tests
 
-`test/test_module_program.py`, `test/test_module_runner.py`, `test/test_modulekit.py` and `test/test_dashboard_modules.py` in the driver; no ROS graph needed.
+`test/test_module_program.py`, `test/test_module_runner.py`, `test/test_module_code.py`, `test/test_modulekit.py`, `test/test_moduleview.py` and `test/test_dashboard_modules.py` in the driver; no ROS graph needed.
 
 ## Safety
 

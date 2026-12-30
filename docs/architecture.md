@@ -722,8 +722,9 @@ It needs numpy and OpenCV only.
 `module_program.py` and `module_runner.py` hold Modules programs: states that each
 run one of these behaviors, and the transitions between them. `scripts/modulekit.py`
 is their ROS node. The Modules page (`scripts/dashboards/modules_dashboard/`) builds
-and drives one, and `scripts/racecar_modules.py` runs one from the terminal
-(`docs/modules.md`).
+and drives one, and `scripts/racecar_modules.py` runs one from the terminal.
+`module_code.py` writes one as Python for the student library's `racecar_modules`,
+which has its own copy of `behaviors.py` (`docs/modules.md`).
 
 `racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
 steps, repeats and functions, their unrolled order, the modblocks file, and the

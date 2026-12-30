@@ -19,6 +19,8 @@
 <script src="ui/logs.js?v={{asset}}"></script>
 <script src="ui/mapview_core.js?v={{asset}}"></script>
 <script src="ui/path_map.js?v={{asset}}"></script>
+<script src="ui/code_view.js?v={{asset}}"></script>
+<script src="ui/step_queue.js?v={{asset}}"></script>
 <script src="ui/program_files.js?v={{asset}}"></script>
 <script src="ui/vendor/blockly/blockly_compressed.js?v={{asset}}"></script>
 <script src="ui/vendor/blockly/en.js?v={{asset}}"></script>
@@ -59,14 +61,6 @@
   .steps-label.event { background: #505166; color: #fff; border-radius: 16px 4px 4px 4px; box-shadow: inset 0 0 0 1px #8a8a9c; }
   .steps-label.event::before { display: none; }
   .steps-label.held { position: fixed; z-index: 90; margin: 0; cursor: grabbing; pointer-events: none; }
-  #code { position: absolute; inset: 0; z-index: 80; margin: 0; padding: var(--rcn-space-3); overflow: auto; border-radius: var(--rcn-radius-sm); background: var(--rcn-code-bg); color: var(--rcn-code-text); font: 14px/20px var(--rcn-font-mono); font-variant-ligatures: none; white-space: pre; }
-  #code[hidden] { display: none; }
-  .py-comment { color: #9a9aac; }
-  .py-string { color: #3ddc84; }
-  .py-keyword { color: #ffb84a; }
-  .py-number { color: #4de1e8; }
-  .py-call { color: #b79cff; }
-  #codeView[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }
   #blocks { flex: 1; min-width: 0; min-height: 0; border-radius: var(--rcn-radius-sm); overflow: hidden; }
   #blocks.locked { pointer-events: none; }
   #blocks .steps-logic > .blocklyLabelField > .blocklyText, #blocks .steps-logic > .blocklyDropdownField > .blocklyText, #blocks .blocklyEditableField > .blocklyText { fill: #231f20 !important; }
@@ -88,19 +82,6 @@
   #map { flex: 1; min-height: 0; width: 100%; border-radius: var(--rcn-radius-sm); touch-action: none; cursor: grab; }
   .key { display: flex; flex-wrap: wrap; gap: 2px var(--rcn-space-4); margin-top: var(--rcn-space-2); font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); }
   .key svg { width: 26px; height: 8px; vertical-align: middle; margin-right: 6px; }
-  #queue { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--rcn-space-2); margin: var(--rcn-space-2) 0 0; padding: 0; list-style: none; }
-  /* Each step is a chevron that points to the one run after it. */
-  #queue { padding-left: 1px; row-gap: 10px; column-gap: 0; }
-  #queue li { --point: 16px; --shape: polygon(0 0, calc(100% - var(--point)) 0, 100% 50%, calc(100% - var(--point)) 100%, 0 100%, var(--point) 50%); position: relative; min-width: 150px; max-width: min(280px, 100%); height: 58px; padding: 1px 2px 1px 7px; margin-right: -9px; background: var(--fn, var(--rcn-mist)); clip-path: var(--shape); font: 600 14px/20px var(--rcn-font-sans); font-variant-numeric: tabular-nums; }
-  #queue li .face { position: relative; height: 100%; display: grid; grid-template-columns: 34px 1fr; column-gap: 8px; align-items: center; padding: 0 18px 0 22px; background: var(--rcn-bg); clip-path: var(--shape); }
-  #queue li.now { background: var(--rcn-orange); }
-  #queue li svg { position: relative; width: 34px; height: 34px; }
-  #queue li .face > div { position: relative; min-width: 0; white-space: nowrap; }
-  #queue li .more { display: flex; gap: var(--rcn-space-2); }
-  #queue li .time { flex: none; min-width: 5ch; color: var(--rcn-orange); }
-  #queue li .fn { color: var(--fn); overflow: hidden; text-overflow: ellipsis; }
-  #queue li i { position: absolute; left: 0; top: 0; bottom: 0; background: rgb(244 154 75 / 0.2); }
-  #queue .none { padding: 0; width: auto; height: auto; margin: 0; background: none; clip-path: none; color: var(--rcn-text-muted); font-size: 16px; line-height: 24px; }
   #logs .rcn-btn, #logs select { min-height: 40px; }
   #logs select { height: 40px; padding-top: 0; padding-bottom: 0; }
   #settings input[type="range"] { margin: 0; }
@@ -182,7 +163,7 @@
 
   <div class="rcn-section" id="memory">
     <div class="bar"><h2>Robot</h2><span class="rcn-spacer"></span><span class="rcn-num" id="total"></span></div>
-    <ol id="queue" tabindex="0" aria-label="Drive queue"></ol>
+    <ol id="queue" class="rcn-steps" tabindex="0" aria-label="Drive queue"></ol>
   </div>
 </div>
 
@@ -277,27 +258,7 @@ function setSpeed(v) {
 }
 $('maxSpeed').oninput = (e) => { setSpeed(Number(e.target.value)); dirty = true; changed(); };
 
-$('codeView').onclick = () => {
-  const on = $('code').hidden;
-  $('code').hidden = !on;
-  $('codeView').setAttribute('aria-pressed', on);
-  $('code').parentElement.classList.toggle('coding', on);
-  $('blocks').inert = on;
-  $('palette').style.visibility = on ? 'hidden' : '';
-  $('download').title = on ? 'Python file (.py)' : 'Program file (.blocks.json)';
-};
-
-// Python in color: comments, strings, keywords, numbers, and the names of functions.
-const PYTHON = /(#.*)|("[^"\n]*"|'[^'\n]*')|\b(import|def|for|in|if|pass|return)\b|\b(\d[\d.]*(?:e-?\d+)?)\b|\b([A-Za-z_]\w*)(?=\()/g;
-function python(text) {
-  let out = '', at = 0;
-  for (const m of text.matchAll(PYTHON)) {
-    const kind = ['comment', 'string', 'keyword', 'number', 'call'][m.slice(1).findIndex((g) => g !== undefined)];
-    out += `${esc(text.slice(at, m.index))}<span class="py-${kind}">${esc(m[0])}</span>`;
-    at = m.index + m[0].length;
-  }
-  return out + esc(text.slice(at));
-}
+const code = RcnCode.mount({ file: 'Program file (.blocks.json)', cover(on) { $('blocks').inert = on; $('palette').style.visibility = on ? 'hidden' : ''; } });
 
 // ---- play ----
 const send = async (path, data) => { const res = await postJson(path, data); if (!res.ok) toast(res.message); poll.now(); };
@@ -317,29 +278,13 @@ function status() {
 }
 
 // ---- memory ----
-const FN_COLORS = ['#4de1e8', '#ff6fcf', '#3ddc84', '#b79cff', '#7fb2ff'];
-// One arrow for a step: it points where the car goes, and is as long as the speed is high.
-const arrow = (s) => {
-  const turn = s.speed < 0 ? 180 - s.angle * 60 : s.angle * 60, top = 17 - 14 * Math.max(0.35, Math.abs(s.speed));
-  const text = `speed ${s.speed}, angle ${s.angle}`;
-  return `<svg viewBox="0 0 34 34" role="img" aria-label="${text}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="17" r="15.5" stroke="var(--rcn-steel)" stroke-width="1.5"/>${s.speed === 0
-    ? '<path d="M13.5 12v10M20.5 12v10"/>'
-    : `<g transform="rotate(${turn} 17 17)"><path d="M17 ${34 - top}V${top}M12.5 ${top + 4.5}l4.5-4.5 4.5 4.5"/></g>`}</svg>`;
-};
-const seconds = (t) => `${Number(t.toFixed(2))}s`;
 function drawQueue() {
   const steps = plan ? plan.steps : [];
-  const names = [...new Set(steps.map((s) => s.function).filter(Boolean))];
   const first = ['running', 'paused', 'waiting', 'stopped', 'done'].includes(car.state) && car.count === steps.length ? car.index : 0;
-  setHtml('queue', steps.slice(first).map((s, i) => {
-    const n = first + i, now = i === 0 && active();
-    const color = s.function ? ` style="--fn: ${FN_COLORS[names.indexOf(s.function) % FN_COLORS.length]}"` : '';
-    return `<li${now ? ' class="now" aria-current="step"' : ''}${color} title="${s.function ? `${esc(s.function)}: ` : ''}speed ${s.speed} (${s.mps} m/s), angle ${s.angle}"><div class="face">${now ? '<i id="progress"></i>' : ''}${arrow(s)}<div><div>Step ${n + 1}</div><div class="more">${s.function ? `<span class="fn">${esc(s.function)}</span>` : ''}<span class="time"${now ? ' id="left"' : ''}>${now ? '' : seconds(s.time)}</span></div></div></div></li>`;
-  }).join('') || `<li class="none">${steps.length || wrong ? 'Empty' : 'Drag blocks under "when Play is pressed" to add instructions to the robot\'s drive queue.'}</li>`);
+  const none = steps.length || wrong ? 'Empty' : 'Drag blocks under "when Play is pressed" to add instructions to the robot\'s drive queue.';
+  RcnSteps.draw($('queue'), { steps, first, running: active(), left: car.left, none });
   const left = steps.length - first;
   $('total').textContent = !left ? '' : first || active() ? `${left} of ${steps.length} steps left` : `${left} ${left === 1 ? 'step' : 'steps'}, ${plan.total} s`;
-  if (first < steps.length && $('left')) $('left').textContent = `${(car.left === null ? steps[first].time : car.left).toFixed(1)}s`;
-  if (first < steps.length && $('progress')) $('progress').style.width = `${100 * (1 - Math.min(1, (car.left || 0) / steps[first].time))}%`;
 }
 
 // ---- map ----
@@ -438,7 +383,7 @@ function draw() {
   const [text, kind] = status();
   $('status').textContent = text;
   $('status').className = kind;
-  setHtml('code', plan && !wrong ? python(plan.code) : '');
+  code.show(plan && !wrong ? plan.code : '');
   $('name').textContent = $('name').title = files.name ? `${files.name}${dirty ? ' (not saved)' : ''}` : '';
   const steps = plan ? plan.steps.length : 0;
   $('play').disabled = ['waiting', 'running'].includes(car.state) || (car.state !== 'paused' && (!steps || !!wrong));
@@ -481,7 +426,7 @@ const files = RcnProgramFiles.mount({
   opened(res) { send('reset'); use(res.program, res.max_speed); },  // the paths of the program before it go
   saved() { dirty = false; changed(); draw(); },
   async code() {
-    if ($('code').hidden) return null;
+    if (!code.open) return null;
     const res = await postJson('preview', body());
     return res.ok ? { text: res.code } : res;
   },

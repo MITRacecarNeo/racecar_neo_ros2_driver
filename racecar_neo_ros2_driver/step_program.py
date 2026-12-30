@@ -241,7 +241,7 @@ _MAIN = """if __name__ == "__main__":
     rc.go()"""
 
 
-def _number_text(value: float) -> str:
+def number_text(value: float) -> str:
     """Return a number as JavaScript, and so modblocks, writes it."""
     if float(value).is_integer():
         return str(int(value))
@@ -255,10 +255,10 @@ def _lines(items: list[dict[str, Any]], indent: int) -> list[str]:
     for item in items:
         given = item.get('inputs', {})
         if item['block'] == STEP:
-            numbers = ', '.join(_number_text(given[k]) for k in LIMITS)
+            numbers = ', '.join(number_text(given[k]) for k in LIMITS)
             out.append(f'{pad}add_step({numbers})')
         elif item['block'] == REPEAT:
-            out.append(f'{pad}for _ in range({_number_text(given["count"])}):')
+            out.append(f'{pad}for _ in range({number_text(given["count"])}):')
             out += _lines(item.get('bodies', {}).get('do', []), indent + 1)
         else:
             out.append(f'{pad}{given["name"]}()')
@@ -273,7 +273,7 @@ def to_python(program: dict[str, Any], top_speed: float) -> str:
     steps = _lines(program['steps'], 2) if program['steps'] else []
     start = f"""def start():
     rc.drive.stop()
-    rc.drive.set_max_speed({_number_text(max_speed(top_speed))})"""
+    rc.drive.set_max_speed({number_text(max_speed(top_speed))})"""
     update = [
         'def update():',
         '    if rc.controller.was_pressed(rc.controller.Button.A):',

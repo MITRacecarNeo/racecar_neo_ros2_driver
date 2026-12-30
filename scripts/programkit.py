@@ -3,6 +3,7 @@ Shared by the apps that drive a program (Instructions, Modules).
 
 - Shelf: the program files on the car, the shipped ones and the user's own.
 - car_model: the car's speed band and steering table.
+- step_rows: drive steps for a page.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from racecar_neo_ros2_driver import car_profile, steering
 from racecar_neo_ros2_driver.nav import SpeedMap
 from racecar_neo_ros2_driver.nav_bridge_node import DEFAULTS as BAND
 from racecar_neo_ros2_driver.nav_bridge_node import speed_map
+from racecar_neo_ros2_driver.step_program import Step
 import yaml
 
 CONFIG_DIR = Path(__file__).resolve().parents[1] / 'config'
@@ -85,3 +87,18 @@ def car_model() -> tuple[SpeedMap, steering.SteeringTable]:
         table = steering.from_params(stock['steering']['steering_table'])
     assert table is not None
     return speed_map(band, throttle), table
+
+
+def step_rows(steps: list[Step], top: float, speeds: SpeedMap) -> list[dict[str, Any]]:
+    """Return the steps for a page, with their speed in m/s at the max speed `top`."""
+    return [
+        {
+            'time': s.time,
+            'speed': s.speed,
+            'angle': s.angle,
+            'mps': round(speeds.speed_of(s.speed * top), 2),
+            'function': s.function,
+            'block': s.block,
+        }
+        for s in steps
+    ]

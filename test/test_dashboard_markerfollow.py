@@ -168,9 +168,11 @@ class TestPreview:
     def test_target_others_and_stop_size_are_drawn(self):
         found = behaviors.find_markers(picture((1, 150, 60), (2, 450, 90)), '5x5')
         img = np.zeros((240, 320, 3), np.uint8)
-        mf.draw_overlay(img, 0.5, found, max(found, key=lambda d: d['w']), 0.05)
+        target = max(found, key=lambda d: d['w'])
+        mf.viewkit.draw_markers(img, 0.5, found, target)
+        mf.viewkit.draw_stop_size(img, 0.5, target, 0.05)
         colors = {tuple(int(v) for v in c) for c in img.reshape(-1, 3)}
-        assert {mf.followkit.ORANGE, mf.followkit.GOLD, mf.followkit.GRAY} <= colors
+        assert {mf.viewkit.ORANGE, mf.viewkit.GOLD, mf.viewkit.GRAY} <= colors
 
 
 class TestServer:

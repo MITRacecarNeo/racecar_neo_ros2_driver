@@ -13,6 +13,11 @@ All notable changes to this project will be documented in this file. The format 
 - Modules (Autonomy, port 8097): build such a program on a graph, drive it, and
   see the running state, the switches and the path. Programs are saved on the car or
   downloaded.
+- Display on the Modules page: the camera, mask, lidar or steps of the running
+  state, or of the clicked one while it is set up, and a line that names each
+  transition.
+- Code on the Modules page: the program in Python for the student library's
+  `racecar_modules`. Download saves the `.py` file.
 - Wall Follow: Mode on the page switches between static and dynamic, and Save
   keeps it. It was set in the file only.
 - Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or

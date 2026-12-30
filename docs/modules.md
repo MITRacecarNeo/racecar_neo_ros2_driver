@@ -12,6 +12,7 @@ state that follows.
 - [Transitions](#transitions)
 - [Run Rules](#run-rules)
 - [File Format](#file-format)
+- [Python Code](#python-code)
 - [Code Layout](#code-layout)
 
 ## Modules Page
@@ -105,6 +106,37 @@ wins. A state's transitions are checked from the pass after it starts.
 A program has up to 50 states. Every transition needs a `to`. The page also stores
 `at` in a state and `start_at` in the program: places on its graph.
 
+## Python Code
+
+The page's Code button writes the program for the student library, with the
+functions of its `racecar_modules` module. Each state is one branch:
+
+```python
+    if state == "Blue Line":
+        modules.line_follow(speed=0.6, h_low=95, h_high=125, s_low=100, v_low=80)
+        if modules.marker_seen(marker_id=7, size=90, marker_type="5x5"):
+            state = "Wait"
+        elif modules.line_lost(2):
+            state = "Hallway"
+```
+
+- A setting is written when it differs from the function's default. The type of a
+  marker is always written: the car's markers are 5x5, the simulator's 6x6.
+- Sizes are in pixels, and a speed is a share of `rc.drive.set_max_speed()`.
+- A state that goes back to itself calls `modules.restart()`. Its name stays the
+  same, so its times and distances would go on otherwise.
+- A second state with the same name gets a number.
+- The library has a copy of `behaviors.py`, so both drive alike. A test compares
+  the two files and the course driven.
+
+Differences from a run on the page:
+
+| Case | Page | Python |
+|---|---|---|
+| RB released | pauses; Play goes on | the mux holds the car; the program goes on |
+| a sensor goes silent | ends the run | not noticed; the last data stays in use |
+| the page is closed | ends the run | no page needed |
+
 ## Code Layout
 
 ```
@@ -117,7 +149,11 @@ A program has up to 50 states. Every transition needs a `to`. The page also stor
 |---|---|
 | `racecar_neo_ros2_driver/module_program.py` | behaviors, transitions, their settings and limits; the file check |
 | `racecar_neo_ros2_driver/module_runner.py` | the state machine; no ROS |
+| `racecar_neo_ros2_driver/module_code.py` | the program as Python |
 | `scripts/modulekit.py` | the ROS node: topics in, `/drive` out, drive lease |
 | `scripts/dashboards/modules_dashboard/` | the Modules page and its server |
+| `scripts/moduleview.py` | the camera, mask and lidar views of a state |
+| `scripts/viewkit.py` | the drawing on camera pictures, shared with the follow dashboards |
 | `scripts/web/state_graph.js` | the graph |
+| `scripts/web/step_queue.js`, `scripts/web/code_view.js` | the step list and the Code view, shared with Instructions |
 | `scripts/racecar_modules.py` | the terminal commands |

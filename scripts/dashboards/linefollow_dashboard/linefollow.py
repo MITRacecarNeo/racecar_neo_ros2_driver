@@ -52,13 +52,11 @@ BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
 import labkit  # noqa: E402, I100
+import viewkit  # noqa: E402
 import webui  # noqa: E402
 
 PUBLISH_RATE_HZ = 15.0  # /drive rate, independent of the camera
 # Overlay colors, BGR, matching the dashboard's tokens.
-GOLD = (0, 215, 255)
-RED = (51, 0, 255)
-GRAY = (200, 200, 200)
 
 # Tunable from the dashboard, in the order the trackbars show them.
 HSV_KEYS = tuple(behaviors.HSV_MAX)
@@ -150,7 +148,7 @@ class LineFollowNode(Node):
 
         line = self.follower
         sight = line.look(frame, p)
-        img, mask, contour = sight.image, sight.mask, sight.contour
+        img = sight.image
         cx, cy = sight.center or (None, None)
         H, W = img.shape[:2]
         now = time.monotonic()
@@ -167,37 +165,10 @@ class LineFollowNode(Node):
         )
         LOG.hist.append([t, round(line.error, 4), lost])
 
-        # Previews: the color frame carries the band, the contour, and its
-        # center; the mask is the whole frame so the threshold can be judged
-        # on everything in view, with the band outlined.
-        color = (
-            img
-            if int(p['preview_width']) == W
-            else cv2.resize(
-                img, (int(p['preview_width']), max(1, round(int(p['preview_width']) * H / W)))
-            )
-        )
-        sx = color.shape[1] / W
-        shade = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
-        if shade.shape[1] != color.shape[1]:
-            shade = cv2.resize(
-                shade, (color.shape[1], color.shape[0]), interpolation=cv2.INTER_NEAREST
-            )
-        for view in (color, shade):
-            cv2.rectangle(
-                view,
-                (0, int(sight.top * sx)),
-                (view.shape[1] - 1, int(sight.bottom * sx) - 1),
-                GOLD,
-                1,
-            )
-        cv2.line(color, (color.shape[1] // 2, 0), (color.shape[1] // 2, color.shape[0]), GRAY, 1)
-        if contour is not None:
-            cv2.drawContours(color, [(contour * sx).astype(np.int32)], -1, RED, 2)
-            cv2.circle(color, (int(cx * sx), int(cy * sx)), 5, RED, -1)
-            cv2.line(
-                color, (color.shape[1] // 2, int(cy * sx)), (int(cx * sx), int(cy * sx)), RED, 1
-            )
+        width = int(p['preview_width'])
+        color = img if width == W else cv2.resize(img, (width, max(1, round(width * H / W))))
+        viewkit.draw_line(color, color.shape[1] / W, sight)
+        shade = viewkit.mask_picture(sight, color.shape[1])
         quality = [cv2.IMWRITE_JPEG_QUALITY, int(p['preview_quality'])]
         with _lock:
             _preview_color = cv2.imencode('.jpg', color, quality)[1].tobytes()

@@ -14,10 +14,12 @@ from types import SimpleNamespace
 
 from conftest import load_dashboard
 from nav_msgs.msg import Odometry
+import numpy as np
 import pytest
 from racecar_neo_ros2_driver.module_program import checked, ModuleError, SUFFIX
 from racecar_neo_ros2_driver.step_runner import DONE, PAUSED, RUNNING, STOPPED
 from sensor_msgs.msg import LaserScan
+from test_module_code import steps
 from test_module_program import program, state, when
 
 f = load_dashboard('modules')
@@ -145,6 +147,51 @@ class TestRun:
         assert not node._subs
 
 
+class TestDisplay:
+    def show(self, node, kind, module, **more):
+        return node.show(kind, state('a', module, **more), 0.25)['key']
+
+    def test_sensors_only_while_the_display_asks(self, node):
+        drive(node, 0.1)
+        key = self.show(node, 'camera', 'line_follow')
+        drive(node, 0.1)
+        assert not node._subs  # nothing asked for the picture yet
+        node.view_of(key)
+        drive(node, 0.1)
+        assert set(node._subs) == {'camera'}
+        node.view_of(self.show(node, 'lidar', 'wall_follow'))
+        drive(node, 1)
+        assert set(node._subs) == {'camera', 'lidar'}
+        drive(node, f.VIEW_SEC)
+        assert not node._subs
+
+    def test_a_run_keeps_its_sensors_beside_the_display(self, node):
+        node.listen({'lidar'})
+        drive(node, 0.1)
+        assert node.play(TWO) == ''
+        node.view_of(self.show(node, 'camera', 'line_follow'))
+        drive(node, 0.5)
+        assert set(node._subs) == {'camera', 'lidar'}
+        drive(node, 0.5 + f.VIEW_SEC)
+        assert set(node._subs) == {'lidar'}
+
+    def test_only_the_newest_views_are_kept(self, node):
+        keys = [self.show(node, 'camera', 'line_follow', speed=n) for n in range(20)]
+        assert len(node._views) == f.MAX_VIEWS
+        assert node.view_of(keys[0]) is None and node.view_of(keys[-1]) is not None
+
+    def test_steps_and_the_one_being_run(self, node):
+        given = steps((1, 0.5, 0), (1, 1, 1))
+        rows = node.show('steps', state('a', 'instruction_follow', settings=given), 0.5)['steps']
+        assert [r['time'] for r in rows] == [1, 1] and rows[1]['mps'] > rows[0]['mps']
+        drive(node, 0.1)
+        run = program(state('a', 'instruction_follow', settings=given))
+        assert node.play(run) == ''
+        drive(node, 1.5)
+        index, left = node.shown()['step']
+        assert index == 1 and left == pytest.approx(0.5, abs=0.1)
+
+
 class TestFiles:
     def test_draft_round_trip(self):
         draft = program(state('a', 'stop', when('time', None), at=[10, 20]))
@@ -232,8 +279,30 @@ class TestRoutes:
         code, got = ask('/check', {'program': program(state('a', 'stop', when('time', None)))})
         assert code == 200
         assert got == {'ok': False, 'message': 'Connect Time to a state.', 'state': 'a', 'row': 0}
-        assert ask('/check', {'program': TWO})[1] == {'ok': True}
+        good = ask('/check', {'program': TWO})[1]
+        assert good['ok'] and 'modules.wall_follow()' in good['code']
         assert ask('/check', {})[1]['ok'] is False
+
+    def test_display(self, ask, node):
+        body = {'kind': 'camera', 'state': state('a', 'line_follow'), 'max_speed': 0.25}
+        got = ask('/view', body)[1]
+        assert got['ok'] and got['empty'] == '' and got['steps'] == []
+        assert ask(f'/frame?{got["key"]}') == (503, {'ok': False, 'message': 'No camera data.'})
+        node.latest['camera'] = (node.clock.now, np.zeros((480, 640, 3), np.uint8))
+        code, picture = ask(f'/frame?{got["key"]}')
+        assert code == 200 and picture[:2] == b'\xff\xd8'
+        node.clock.now += 1
+        assert ask(f'/frame?{got["key"]}')[0] == 503
+        scan = ask('/view', {**body, 'kind': 'lidar'})[1]['key']
+        assert ask(f'/lidar?{scan}')[1]['message'] == 'No lidar data.'
+        drive(node, 0.1)
+        assert len(ask(f'/lidar?{scan}')[1]['scan']) == 120
+        assert ask('/frame?nothing')[0] == ask('/lidar?nothing')[0] == 404
+
+    def test_a_damaged_view(self, ask):
+        good = {'kind': 'camera', 'state': state('a', 'stop'), 'max_speed': 0.25}
+        for bad in ({'kind': 'x'}, {'state': None}, {'max_speed': 'x'}, {'max_speed': 3}):
+            assert ask('/view', {**good, **bad})[0] == 400
 
     def test_files(self, ask, folders):
         body = {'program': TWO, 'name': 'Mine', 'replace': False}

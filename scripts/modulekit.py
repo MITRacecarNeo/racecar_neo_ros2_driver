@@ -69,6 +69,7 @@ class ModuleNode(Node):
         self._pub = self.create_publisher(AckermannDriveStamped, '/drive', 1)
         self._mount = frames.laser_mount()
         self._subs: dict[str, Any] = {}
+        self.latest: dict[str, tuple[float, Any]] = {}  # each sensor's newest data and its time
         self._armed = False
         self._mux_at: float | None = None
         self._down: set[str] = set()
@@ -79,6 +80,11 @@ class ModuleNode(Node):
             Odometry, '/odom/integrated', self._odom_cb, qos_profile_sensor_data
         )
         self.create_timer(1.0 / RATE_HZ, self._actuate)
+
+    @property
+    def yaw(self) -> float:
+        """Return the lidar's heading on the car, rad."""
+        return self._mount[2]
 
     # -- topics --
 
@@ -98,18 +104,24 @@ class ModuleNode(Node):
     def _image_cb(self, msg: Image) -> None:
         frame = imaging.bgr(msg)
         if frame is not None:
+            now = time.monotonic()
+            self.latest[CAMERA] = (now, frame)
             with self.lock:
-                self.runner.picture(frame, time.monotonic())
+                self.runner.picture(frame, now)
 
     def _scan_cb(self, msg: LaserScan) -> None:
         ahead, behind = distance_ahead(msg, self._mount), distance_behind(msg, self._mount)
         with self.lock:
             scan = behaviors.Scan.of(msg, self._mount[2])
-            self.runner.scan(scan, ahead, behind, time.monotonic())
+            now = time.monotonic()
+            self.latest[LIDAR] = (now, msg)
+            self.runner.scan(scan, ahead, behind, now)
 
     def _objects_cb(self, msg: Detection2DArray) -> None:
+        found, now = behaviors.read_detections(msg), time.monotonic()
+        self.latest[DETECTIONS] = (now, found)
         with self.lock:
-            self.runner.objects(behaviors.read_detections(msg), time.monotonic())
+            self.runner.objects(found, now)
 
     def _odom_cb(self, msg: Odometry) -> None:
         q = msg.pose.pose.orientation
