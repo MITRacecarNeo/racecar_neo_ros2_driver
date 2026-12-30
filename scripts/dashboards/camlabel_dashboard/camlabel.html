@@ -231,7 +231,7 @@ async function refresh() {
   const mine = ++asked;
   let d;
   try { d = await (await fetch(`info?${q({ dataset })}`)).json(); } catch (err) { return; }
-  if (mine !== asked) return;  // a later request answers for the page now
+  if (mine !== asked || (waiting && current !== null)) return;  // a later request answers for the page now
   info = d;
   if (d.open !== dataset) { dataset = d.open; selected.clear(); }
   draw();
@@ -359,6 +359,7 @@ $('snap').onclick = snap;
 const BOX_COLORS = ['#f49a4b', '#4de1e8', '#ff6fcf', '#ffffff', '#3ddc84', '#b79cff'];
 const lab = $('lab'), labx = lab.getContext('2d');
 const photo = new Image();
+let ready = false;  // the open picture is on the page, with its boxes
 let current = null, boxes = [], drag = null, dirty = false, scroll = 0;
 photo.onload = () => {
   lab.width = photo.naturalWidth; lab.height = photo.naturalHeight;
@@ -420,7 +421,8 @@ $('boxes').onclick = (e) => {
 };
 
 async function edit(id) {
-  const p = info.pictures.find((x) => x.id === id);
+  let p = info.pictures.find((x) => x.id === id);
+  if (p && p.saving) { await saves; p = info.pictures.find((x) => x.v === p.v); }  // saved under a new id
   if (!p) return;
   let found = [];
   if (p.boxes) {
@@ -435,15 +437,19 @@ async function edit(id) {
   $('previous').disabled = $('next').disabled = list.length < 2;
   photo.onerror = async () => { toast('The picture is no longer on the car.'); await refresh(); close(); };
   labx.clearRect(0, 0, lab.width, lab.height);
-  const ready = new Promise((done) => photo.addEventListener('load', done, { once: true }));
+  ready = false;
+  const loaded = new Promise((done) => photo.addEventListener('load', done, { once: true }));
   photo.src = address('picture', p);
   boxes = [];
   drawBoxes();
-  await ready;
+  await loaded;
   if (current !== p) return;
+  ready = true;
   const W = photo.naturalWidth, H = photo.naturalHeight;
   boxes = found.map((b) => ({ cls: b.cls, x: (b.cx - b.w / 2) * W, y: (b.cy - b.h / 2) * H, w: b.w * W, h: b.h * H }));
   drawBoxes();
+  const following = nextUnlabeled(p.v, p.id);
+  if (following) new Image().src = address('picture', following);  // ready when this one is saved
 }
 function close() {
   current = null; boxes = []; drag = null; dirty = false;
@@ -452,38 +458,63 @@ function close() {
   draw();
   window.scrollTo(0, scroll);
 }
-const mayLeave = async () => !dirty || ask('Discard the unsaved boxes?', 'Discard');
+const mayLeave = async () => !(dirty || drag) || ask('Discard the unsaved boxes?', 'Discard');
 async function go(step) {
+  await saves;
+  if (current === null) return;
   const list = shown(), i = list.findIndex((p) => p.id === current.id);
   if (list.length > 1 && await mayLeave()) edit(list[(i + step + list.length) % list.length].id);
 }
 // After a save or a delete: the next unlabeled picture, or back to the pictures.
+function nextUnlabeled(older, not) {
+  const left = info.pictures.filter((p) => p.boxes === null && p.id !== not);
+  return left.find((x) => BigInt(x.v) < BigInt(older)) || left[0];
+}
 function advance(older) {
-  const next = info.pictures.filter((p) => p.boxes === null);
-  const p = next.find((x) => BigInt(x.v) < BigInt(older)) || next[0];
+  const p = nextUnlabeled(older);
   if (p) edit(p.id); else close();
 }
-let sending = false;
-async function send(path, body, after) {
-  if (sending || current === null) return;
-  sending = true;
+// Saves run one after another behind the page: the next picture opens at once.
+let saves = Promise.resolve(), waiting = 0;
+async function storeLabels(body, drawn, before) {
+  const res = await postJson('label', body);
+  waiting -= 1;
+  if (!res.ok) Object.assign(info.pictures.find((x) => x.id === body.id) || {}, { boxes: before, saving: false });
+  if (!waiting) await refresh();
+  if (res.ok) { toast('Saved.'); return; }
+  toast(res.message.startsWith('Could not save') ? res.message : `Not saved. ${res.message}`);
+  if (dirty || drag || dataset !== body.dataset) return;  // it stays in the list, unlabeled
+  await edit(body.id);
+  if (current && current.id === body.id) { boxes = drawn; dirty = true; drawBoxes(); }
+}
+async function removePicture(id, v) {
+  await saves;
   $('save').disabled = $('deletePicture').disabled = true;
-  const res = await postJson(path, { dataset, ...body });
-  if (res.ok) { dirty = false; await refresh(); after(res); } else toast(res.message);
-  sending = false;
+  const res = await postJson('delete', { dataset, ids: [id] });
   $('save').disabled = $('deletePicture').disabled = false;
+  if (!res.ok) { toast(res.message); return; }
+  dirty = false;
+  await refresh();
+  advance(v);
 }
 function saveLabels() {
-  const { v } = current, relabel = current.boxes !== null, W = lab.width, H = lab.height;
+  if (current === null || $('save').disabled || !ready) return;
+  if (drag) keepPending();  // sized, and the last click was outside the picture
+  const p = current, relabel = p.boxes !== null, W = lab.width, H = lab.height, drawn = boxes, before = p.boxes;
   const out = boxes.map((b) => ({ cls: b.cls, cx: (b.x + b.w / 2) / W, cy: (b.y + b.h / 2) / H, w: b.w / W, h: b.h / H }));
-  send('label', { id: current.id, boxes: out }, () => {
-    if (relabel) { toast('Saved.'); edit(current.id); } else advance(v);
-  });
+  const body = { dataset, id: p.id, boxes: out };
+  const entry = info.pictures.find((x) => x.id === p.id);
+  if (entry) Object.assign(entry, { boxes: out.length, saving: true });
+  p.boxes = out.length;
+  dirty = false;
+  waiting += 1;
+  saves = saves.then(() => storeLabels(body, drawn, before));
+  if (relabel) drawBoxes(); else advance(p.v);
 }
 $('save').onclick = saveLabels;
 $('deletePicture').onclick = async () => {
   const { id, v } = current;
-  if (await ask('Delete this picture?', 'Delete')) send('delete', { ids: [id] }, () => advance(v));
+  if (await ask('Delete this picture?', 'Delete')) removePicture(id, v);
 };
 $('back').onclick = async () => { if (await mayLeave()) close(); };
 $('previous').onclick = () => go(-1);
@@ -513,8 +544,9 @@ function keepPending() {
   drawBoxes();
 }
 lab.onpointerdown = (e) => {
-  if (current === null) return;
+  if (current === null || !ready) return;
   e.preventDefault();
+  lab.setPointerCapture(e.pointerId);  // a drag may end outside the picture
   if (!drag && !$('cls').value.trim()) { toast('Type the class name first.'); $('cls').focus(); return; }
   $('cls').blur();
   const [x, y] = pos(e);
@@ -552,7 +584,7 @@ document.addEventListener('keydown', (e) => {
 
 refresh();
 // Pictures snapped or labeled from another computer show up too.
-setInterval(() => { if (!document.hidden && current === null && !document.querySelector('dialog[open]') && document.activeElement.tagName !== 'SELECT') refresh(); }, 3000);
+setInterval(() => { if (!document.hidden && !waiting && current === null && !document.querySelector('dialog[open]') && document.activeElement.tagName !== 'SELECT') refresh(); }, 3000);
 </script>
 </body>
 </html>

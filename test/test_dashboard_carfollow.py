@@ -73,7 +73,7 @@ class TestSettings:
     def test_neoracer_defaults(self, params):
         kept = {k: params[k] for k in ('speed_kp', 'safety_area', 'angle_kp', 'angle_kd',
                                        'score_threshold', 'max_detections')}  # fmt: skip
-        assert kept == {'speed_kp': 0.2, 'safety_area': 0.15, 'angle_kp': 1.0, 'angle_kd': 0.1,
+        assert kept == {'speed_kp': 1.0, 'safety_area': 0.15, 'angle_kp': 1.0, 'angle_kd': 0.1,
                         'score_threshold': 0.5, 'max_detections': 5}  # fmt: skip
 
     def test_updates_are_clamped(self, params):
@@ -141,11 +141,29 @@ class TestSpeed:
         run(node, [det(size=0.15)], 4, t0=300)
         assert node._speed_cmd == 0.0 and cf._state['state'] == 'at_stop_size'
 
-    def test_ramps(self, node, params):
+    def test_without_the_gain_the_speed_is_constant_until_the_stop_size(self, node, params):
+        params.update(speed=0.4, speed_kp=0.0)
+        for size in (0.01, 0.1, 0.149):
+            run(node, [det(size=size)], 4)
+            assert node._speed_cmd == pytest.approx(0.4, abs=0.001)
+        node.detected([det(size=0.151)], 500)
+        node.step(500)
+        assert node._speed_cmd == 0.0
+
+    def test_half_the_gain_slows_half_as_much(self, node, params):
+        params.update(speed=0.4, speed_kp=0.5)
+        run(node, [det(size=0.075)], 4)
+        assert node._speed_cmd == pytest.approx(0.3, abs=0.001)
+
+    def test_speeding_up_is_eased_and_slowing_is_immediate(self, node, params):
         params['speed'] = 0.5
         node.detected([det(size=0.0001)], 100)
         node.step(100)
         assert 0 < node._speed_cmd <= 0.1
+        run(node, [det(size=0.0001)], 4)
+        node.detected([det(size=0.12)], 200)
+        node.step(200)
+        assert node._speed_cmd == pytest.approx(0.1, abs=0.01)
 
     def test_the_stop_button_is_immediate(self, node, params):
         params['speed'] = 0.5
@@ -238,6 +256,11 @@ class TestPreview:
         cf.draw_overlay(img, 0.5, [target, det(x=0.2, size=0.02)], target, 0.15)
         colors = {tuple(int(v) for v in c) for c in img.reshape(-1, 3)}
         assert {cf.ORANGE, cf.GOLD, cf.GRAY} <= colors
+
+    def test_nothing_is_drawn_without_detections(self):
+        img = np.zeros((240, 320, 3), np.uint8)
+        cf.draw_overlay(img, 0.5, [], None, 0.15)
+        assert not img.any()
 
 
 @pytest.fixture

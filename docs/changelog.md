@@ -9,7 +9,8 @@ All notable changes to this project will be documented in this file. The format 
 - Car Follow (Dashboards, port 8094): the car follows an object found by a
   detection model on the Coral, with a choice of class. It stops at a set
   target size, for anything close ahead on the lidar, and after the target is
-  lost for a set time.
+  lost for a set time. Speed kp slows it as the target gets closer; 0 is
+  constant speed.
 - Detection models on the Car Follow page: a list with classes and time per
   picture, upload with a check of the file, and a change of model without a
   restart. The choice is kept in the car profile.
@@ -17,7 +18,7 @@ All notable changes to this project will be documented in this file. The format 
   the Edge TPU, takes class names from the model, and loads another model when
   `model_path` is set (`racecar_neo_ros2_driver/detection_model.py`).
 - Car Follow: a Detections switch, the same feature as the Detections tile on
-  the home page (8080 `/api/features`).
+  the home page (8080 `/api/features`). Stop size is shown in pixels.
 - Camera Label datasets: named groups of pictures, each with its own labels and
   classes. A Save to list beside Snap picks the dataset; selected pictures,
   labeled or not, move between datasets. Pictures from earlier versions are in
@@ -118,7 +119,8 @@ All notable changes to this project will be documented in this file. The format 
 
 - Camera Label page: datasets, pictures and camera side by side, and a separate
   editor with the picture as large as the screen allows. A labeled picture
-  opens in the editor and can be labeled again. One box color per class. A box
+  opens in the editor and can be labeled again. Save labels opens the next
+  picture at once and saves behind the page. One box color per class. A box
   needs a class name; a box without one was saved as `unlabeled`.
 - Detections start with the car-only model and run at up to 30 Hz (15 before).
   `rc.vision.get_detections()` therefore reports only cars (`class_id` is

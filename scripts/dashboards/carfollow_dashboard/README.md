@@ -44,8 +44,7 @@ Saved tuning goes to `dashboards/carfollow.yaml` in the car profile
                                                               |
         offset = (target center - picture center) / (half the width)   -1..+1
         steer  = angle_kp * offset + angle_kd * (change in offset)
-        goal   = speed * (1 - box size / safety_area)
-        throttle moves toward the goal by speed_kp, 15 times a second
+        throttle = speed * (1 - speed_kp * box size / safety_area), 0 from safety_area on
                                                               |
                                              /drive at 15 Hz
 ```
@@ -109,7 +108,7 @@ Park the car with the object in view, speed at 0.
 1. Choose the target class. Raise `score_threshold` until false boxes are gone.
 2. Place the object at the distance where the car should stop. Click **Use current size**.
 3. Raise `speed` to a crawl. Raise `angle_kp` until the car keeps the target centered.
-4. If the car weaves, raise `angle_kd`. If it stops late, raise `speed_kp`.
+4. If the car weaves, raise `angle_kd`. If it stops late, raise `speed_kp`, or lower the stop size.
 
 ## Parameters
 
@@ -120,8 +119,8 @@ Park the car with the object in view, speed at 0.
 | max_detections | best-scoring detections kept |
 | angle_kp, angle_kd | steering gain and its damper |
 | speed | throttle, 0 to 1; ships at 0.0 |
-| speed_kp | part of the way to the goal throttle covered in each 1/15 s |
-| safety_area | size of the target's box where the car stops, as a part of the picture |
+| speed_kp | slowing gain, 0 to 1. 0: constant speed until the stop size. 1: slows evenly to a stop there. A lower throttle applies at once; a higher one is eased in |
+| safety_area | size of the target's box where the car stops, as a part of the picture. The page shows it in pixels: the side of a square as large as the box |
 | stop_distance | meters ahead of the lidar; 0 turns the lidar stop off |
 | target_hold | seconds the last command is kept after the target is lost |
 | camera_topic, detections_topic | what the app reads |
@@ -137,4 +136,4 @@ The RACECAR Neo mux gates /drive on the RB bumper and zeroes output when /joy or
 
 ## Credits
 
-The controller, its setting names and its defaults follow the Pure Pursuit dashboard of the NeoRacer driver by the Neobotics Foundation.
+The controller, its setting names and its defaults follow the Pure Pursuit dashboard of the NeoRacer driver by the Neobotics Foundation, except `speed_kp`, which is a slowing gain here.

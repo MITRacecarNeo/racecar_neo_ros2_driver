@@ -47,6 +47,7 @@
     <span class="rcn-meta">offset <b id="err">-</b> &middot; size <b id="size">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; ahead <b id="ahead">-</b> &middot; detections <b id="fps">-</b> fps</span>
   </div>
   <span class="rcn-spacer"></span>
+  <label class="switch" title="Object detection on the Coral"><input type="checkbox" role="switch" id="detections" disabled><span>Detections</span></label>
   <button class="rcn-btn quiet small" onclick="reset()" title="Reload saved settings">Reset</button>
   <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
 </header>
@@ -54,8 +55,7 @@
 <main class="rcn-main">
 <div class="grid">
   <div class="rcn-section">
-    <div class="rcn-head"><h2>Camera</h2>
-      <label class="switch" title="Object detection on the Coral"><input type="checkbox" role="switch" id="detections" disabled><span>Detections</span></label></div>
+    <h2>Camera</h2>
     <img id="view" class="rcn-view" alt="Camera" title="Orange: target. Gray: other detections. Dashed: stop size">
   </div>
   <div class="rcn-section">
@@ -64,7 +64,7 @@
     <div class="active-model">Model <a href="#model" id="activeModel">-</a></div>
     <div class="rcn-chart" id="offsetChart" title="Offset from the picture center. -1: left edge. +1: right edge"></div>
     <div class="rcn-legend" id="offsetLegend"></div>
-    <div class="rcn-chart" id="sizeChart" title="Size of the target's box, as a part of the picture"></div>
+    <div class="rcn-chart" id="sizeChart" title="Size of the target's box: the side of a square as large as the box"></div>
     <div class="rcn-legend" id="sizeLegend"></div>
   </div>
 </div>
@@ -90,7 +90,6 @@
       <h3>4. Stopping</h3>
       <div id="sizeform"></div>
       <button class="rcn-btn quiet small" id="useSize" title="Set the stop size to the target's size now">Use current size</button>
-      <div id="stopform"></div>
     </div>
   </div>
   <div class="rcn-tools">
@@ -118,6 +117,11 @@
 const { $, setHtml, esc } = RcnUi;
 const { post, postJson } = RcnApi;
 const { timeChart, legendHtml, recentTicks } = RcnCharts;
+// The setting is the box's part of the picture; the page shows it as pixels, the
+// side of a square as large as the box.
+let res = [640, 480];
+const px = (part) => Math.round(Math.sqrt(part * res[0] * res[1]));
+const part = (side) => Math.min(1, Number((side * side / (res[0] * res[1])).toFixed(4)));
 const FORMS = [
   RcnTune.sliders($('detform'), [
     { key: 'score_threshold', label: 'Score threshold', tip: 'Lowest score that counts, 0 to 1', min: 0.4, max: 1, step: 0.01 },
@@ -129,14 +133,12 @@ const FORMS = [
   ]),
   RcnTune.sliders($('speedform'), [
     { key: 'speed', label: 'Speed', tip: 'Throttle, 0 to 1', min: 0, max: 1, step: 0.01 },
-    { key: 'speed_kp', label: 'Speed kp', tip: 'Proportional speed gain. Higher brakes and accelerates harder', min: 0, max: 1, step: 0.01 },
+    { key: 'speed_kp', label: 'Speed kp', tip: 'Slows the car as the target gets closer. 0: constant speed until the stop size', min: 0, max: 1, step: 0.01 },
   ]),
   RcnTune.sliders($('sizeform'), [
-    { key: 'safety_area', label: 'Stop size', tip: 'Size of the target\'s box where the car stops, as a part of the picture', min: 0.01, max: 1, step: 0.01 },
-  ]),
-  RcnTune.sliders($('stopform'), [
-    { key: 'stop_distance', label: 'Stop distance', tip: 'Stop for anything closer ahead of the lidar, in meters. 0: off', min: 0, max: 2, step: 0.05 },
-    { key: 'target_hold', label: 'Target hold', tip: 'Seconds the last command is kept after the target is lost', min: 0, max: 5, step: 0.1 },
+    { key: 'safety_area', label: 'Stop size (px)', tip: 'Size of the target\'s box where the car stops: the side of a square as large as the box', min: 55, max: 554, step: 1, show: px, read: part },
+    { key: 'stop_distance', label: 'Stop distance (m)', tip: 'Stop for anything closer ahead of the lidar. 0: off', min: 0, max: 2, step: 0.05 },
+    { key: 'target_hold', label: 'Target hold (s)', tip: 'Time the last command is kept after the target is lost', min: 0, max: 5, step: 0.1 },
   ]),
 ];
 
@@ -161,12 +163,13 @@ const STATES = {
 };
 const LOST = '<span><svg viewBox="0 0 22 8"><rect x="1" y="1" width="20" height="6" fill="var(--rcn-led-red)"/></svg>Target lost</span>';
 setHtml('offsetLegend', legendHtml([{ name: 'Offset (-1 left edge, +1 right edge)', style: 'a' }]) + LOST);
-setHtml('sizeLegend', legendHtml([{ name: 'Size', style: 'a' }, { name: 'Stop size', style: 'b' }]));
+setHtml('sizeLegend', legendHtml([{ name: 'Size (px)', style: 'a' }, { name: 'Stop size (px)', style: 'b' }]));
 let size = null, running = null, models = [];
 
 RcnApi.poll('state', 120, (d) => {
+  if (d.res[0]) res = d.res;
   const show = (id, v, unit = '') => { $(id).textContent = v === null ? '-' : `${v}${unit}`; };
-  show('err', d.error); show('size', d.size); show('steer', d.steer); show('thr', d.speed_cmd);
+  show('err', d.error); show('size', d.size === null ? null : px(d.size), ' px'); show('steer', d.steer); show('thr', d.speed_cmd);
   show('enc', d.enc_speed); show('ahead', d.ahead, ' m'); show('fps', d.det_fps);
   const [text, cls] = (STATES[d.state] || (() => ['-', '']))(d);
   $('state').textContent = text;
@@ -181,14 +184,14 @@ RcnApi.poll('state', 120, (d) => {
   const lost = hist.map((r) => [r[0], r[3]]);
   timeChart($('offsetChart'), now - 30, now,
     [{ name: 'Offset', style: 'a', axis: 'l', unit: '', digits: 2, pts: hist.map((r) => [r[0], r[1]]) }],
-    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [-1, 1] }, marks: d.marks, bands: lost });
-  const stop = d.params.safety_area;
+    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [-1, 1] }, marks: d.marks.map(([t, text]) => [t, text.replace(/safety_area ([\d.]+)/, (m, v) => `stop size ${px(v)} px`)]), bands: lost });
+  const stop = px(d.params.safety_area);
   timeChart($('sizeChart'), now - 30, now,
-    [{ name: 'Size', style: 'a', axis: 'l', unit: '', digits: 2, pts: hist.map((r) => [r[0], r[2]]) },
-     { name: 'Stop size', style: 'b', axis: 'l', unit: '', digits: 2, pts: hist.map((r) => [r[0], stop]) }],
-    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [0, Math.min(1, Math.ceil(stop * 20) / 10)] }, bands: lost });
+    [{ name: 'Size', style: 'a', axis: 'l', unit: ' px', digits: 0, pts: hist.map((r) => [r[0], px(r[2])]) },
+     { name: 'Stop size', style: 'b', axis: 'l', unit: ' px', digits: 0, pts: hist.map((r) => [r[0], stop]) }],
+    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [0, Math.ceil(stop * 1.5 / 50) * 50] }, bands: lost });
 });
-$('useSize').onclick = () => { if (size !== null) post('params', { safety_area: Math.max(0.01, Math.round(size * 100) / 100) }); };
+$('useSize').onclick = () => { if (size !== null) post('params', { safety_area: size }); };
 
 // ---- detections: the car's feature, as on the home page; a change restarts the sensors ----
 const detSwitch = $('detections');
@@ -278,10 +281,10 @@ RcnLogs.mount($('logs'), (rows, marks, name) => {
     info: `${name}: ${rows.length} rows, ${marks.length} changes, ${rows.filter((r) => r[6]).length} with the target lost`,
     series: [
       { name: 'Offset', style: 'a', axis: 'l', unit: '', digits: 2, pts: rows.map((r) => [r[0], r[1]]) },
-      { name: 'Size', style: 'b', axis: 'r', unit: '', digits: 2, minSpan: 0.1, pts: rows.map((r) => [r[0], r[2]]) },
+      { name: 'Size', style: 'b', axis: 'r', unit: ' px', digits: 0, minSpan: 50, pts: rows.map((r) => [r[0], px(r[2])]) },
     ],
     opts: { fixed: { l: [-1, 1] }, bands: lost },
-    legend: legendHtml([{ name: 'Offset (left)', style: 'a' }, { name: 'Size (right)', style: 'b' }]) + LOST,
+    legend: legendHtml([{ name: 'Offset (left)', style: 'a' }, { name: 'Size (px, right)', style: 'b' }]) + LOST,
   };
 });
 </script>

@@ -8,9 +8,10 @@ model on the Coral. Per detection message:
   score threshold -> class -> the best max_detections -> largest box = target
 
 The target's offset from the image center, -1 to 1, is the error; steering is
-angle_kp * error + angle_kd * (change in error). The throttle falls as the
-target's box grows and reaches 0 at safety_area. /drive is published at a
-fixed rate from a timer, which also applies the stops:
+angle_kp * error + angle_kd * (change in error). The throttle is speed,
+reduced by speed_kp as the target's box grows, and 0 from safety_area on.
+/drive is published at a fixed rate from a timer, which also applies the
+stops:
 
   - no target for target_hold seconds: the last command is held that long,
     then the car stops
@@ -63,7 +64,8 @@ import labkit  # noqa: E402, I100
 import webui  # noqa: E402
 
 CONFIG_DIR = BASE.parents[2] / 'config'
-PUBLISH_RATE_HZ = 15.0  # /drive rate, and the rate speed_kp and angle_kd are tuned at
+PUBLISH_RATE_HZ = 15.0  # /drive rate, and the rate angle_kd is tuned at
+SPEED_UP = 0.2  # part of the way to a higher throttle covered per tick; a lower one is immediate
 PREVIEW_RATE_HZ = 15.0
 HALF_CLEAR = 0.21  # meters either side of the car's center line: half its width plus margin
 MIN_POINTS = 3  # lidar points that make an obstacle; one or two are noise
@@ -215,7 +217,6 @@ def draw_overlay(
 ) -> None:
     """Draw the boxes, and the target's box at the stop size around its center."""
     h, w = img.shape[:2]
-    cv2.line(img, (w // 2, 0), (w // 2, h), GRAY, 1)
     for d in sorted(kept, key=lambda d: d is target):
         color = ORANGE if d is target else GRAY
         x0, y0 = int((d['cx'] - d['w'] / 2) * scale), int((d['cy'] - d['h'] / 2) * scale)
@@ -364,10 +365,9 @@ class CarFollowNode(Node):
             p = dict(_params)
         state = self.situation(p, now)
         if state in ('following', 'at_stop_size'):
-            goal = p['speed'] * max(0.0, 1.0 - self._size / p['safety_area'])
-            self._speed_cmd += p['speed_kp'] * (goal - self._speed_cmd)
-            if goal == 0.0 and self._speed_cmd < 0.01:
-                self._speed_cmd = 0.0
+            near = self._size / p['safety_area']
+            goal = p['speed'] * (1.0 - p['speed_kp'] * near) if near < 1.0 else 0.0
+            self._speed_cmd = min(goal, self._speed_cmd + SPEED_UP * (goal - self._speed_cmd))
         elif state != 'holding':
             self._speed_cmd = 0.0
             if state in ('no_target', 'detections_off'):

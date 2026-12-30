@@ -13,12 +13,12 @@ angle_kd: 0.1         # steering damper. Raise this if the car wobbles.
 # 3. Speed
 speed: 0.0            # throttle, 0 to 1. Ships at 0.0, so nothing drives until
                       # the slider is raised.
-speed_kp: 0.2         # throttle ramp toward the target speed, 15 times a second.
-                      # Higher brakes and accelerates harder.
+speed_kp: 1.0         # slowing gain, 0 to 1. 0 = constant speed until the stop
+                      # size. 1 = slows evenly to a stop there.
 
 # 4. Stopping
 safety_area: 0.15     # size of the target's box, as a part of the picture, where
-                      # the car stops. It slows as the box grows toward this.
+                      # the car stops
 stop_distance: 0.5    # meters ahead of the lidar. Anything closer in the car's
                       # path stops the car. 0 = off
 target_hold: 0.7      # seconds the last command is kept after the target is lost
