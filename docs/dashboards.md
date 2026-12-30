@@ -210,6 +210,8 @@ Follow a colored line with the camera; HSV thresholds tuned in the page.
 /odom ─▶ _odom_cb ─▶ measured speed ─▶ _state ─▶ GET /state
 ```
 
+- The search and the controller are `see_line` and `LineFollower` in
+  `racecar_neo_ros2_driver/behaviors.py`.
 - With no contour in the crop area the last command is held.
 - The mask preview shows the whole frame, not only the crop area: a threshold can
   only be judged against everything the camera sees.
@@ -217,19 +219,19 @@ Follow a colored line with the camera; HSV thresholds tuned in the page.
 
 ## wallfollow
 
-Follow walls with the lidar; two controllers, chosen by `mode` in the YAML (no
-switch in the page, since they read the tune panel differently).
+Follow walls with the lidar; two controllers, static and dynamic, chosen by
+Mode on the page.
 
 ```
                           tuning  mode: 0 static | 1 dynamic
                                     │
-/scan ─▶ _scan_cb ─▶ _student_deg ──┤
+/scan ─▶ _scan_cb ─▶ Scan ──────────┤
                                     │
       ┌─────────────────────────────┴───────────────────────────┐
       ▼                                                         ▼
    STATIC                                                    DYNAMIC
-   _mean_at(+look_angle, window)          candidate headings every SEARCH_STEP
-   _mean_at(-look_angle, window)          across +/- width of the nose
+   mean_at(+look_angle, window)           candidate headings every SEARCH_STEP
+   mean_at(-look_angle, window)           across +/- width of the nose
       │                                              │
    error = right - left  (setpoint 0)      obstacles inflated by HALF_CLEAR
       │                                    score = clearance
@@ -251,6 +253,8 @@ switch in the page, since they read the tune panel differently).
 
 - Distances are capped at `lookahead`, so an open doorway reads as `lookahead`
   rather than 12 m of empty room and does not dominate the score.
+- The controllers are `WallFollower` in `racecar_neo_ros2_driver/behaviors.py`. A mode
+  change starts the damper again, since the error changes its unit.
 - The lidar view draws the rays the controller used and the heading it chose,
   so a wrong turn is diagnosed by seeing which ray it believed.
 
@@ -259,15 +263,15 @@ switch in the page, since they read the tune panel differently).
 Follow an AR marker. The app finds the markers itself, on the CPU.
 
 ```
-/camera/color ─▶ _image_cb, 15 Hz ─▶ find_markers ─▶ pick_target ─┐
+/camera/color ─▶ _image_cb, 15 Hz ─▶ find_markers ─▶ pick_marker ─┐
                        │                                          │
                        └─▶ draw_overlay ─▶ GET /frame             ▼
 /scan ─▶ _scan_cb ─▶ distance_ahead ─────▶ situation ─▶ step ─▶ /drive
                                                           └────▶ GET /state
 ```
 
-- The controller, the stops and the page's routes are `scripts/followkit.py`,
-  shared with carfollow: `FollowNode` steers toward the target an app picks,
+- `scripts/followkit.py` is shared with carfollow: `FollowNode` applies the stops
+  and drives with `behaviors.TargetFollower` toward the target an app picks;
   `FollowHandler` serves the page.
 - A marker's size is its longest side, so a marker seen from the side does not
   look farther away and the car does not drive too close.
@@ -279,7 +283,7 @@ Follow an AR marker. The app finds the markers itself, on the CPU.
 Follow an object found by the detection model.
 
 ```
-/edgetpu/inference ─▶ _det_cb ─▶ pick_target ─▶ steer, box size ─┐
+/edgetpu/inference ─▶ _det_cb ─▶ pick_object ─▶ steer, box size ─┐
 /scan ─▶ _scan_cb ─▶ distance_ahead ─────────────────────────────┤
                                                                  ▼
              15 Hz timer ─▶ situation ─▶ step (throttle) ─▶ /drive

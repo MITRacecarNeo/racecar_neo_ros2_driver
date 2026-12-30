@@ -2,8 +2,9 @@
 The controller, stops and page routes shared by Car Follow and Marker Follow.
 
 An app finds things in the camera picture and picks its target; this file
-does the rest. A target is a dict with its center and size in camera pixels
-(cx, cy, w, h) and a label.
+does the rest, with TargetFollower from racecar_neo_ros2_driver/behaviors.py. A
+target is a dict with its center and size in camera pixels (cx, cy, w, h) and a
+label.
 
 The target's offset from the picture center, -1 to 1, is the error; steering is
 angle_kp * error + angle_kd * (change in error). The throttle is speed,
@@ -35,16 +36,14 @@ import labkit
 from nav_msgs.msg import Odometry
 import numpy as np
 from racecar_neo_ros2_driver import apps, frames, imaging
+from racecar_neo_ros2_driver.behaviors import STALE_SEC, TARGET_RATE_HZ, TargetFollower
 from racecar_neo_ros2_driver.lidar_path import distance_ahead
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, LaserScan
 import webui
 
-PUBLISH_RATE_HZ = 15.0  # /drive rate, and the rate angle_kd is tuned at
-SPEED_UP = 0.2  # part of the way to a higher throttle covered per tick; a lower one is immediate
 PREVIEW_RATE_HZ = 15.0
-STALE_SEC = 0.5  # sensor data older than this counts as missing
 HOME_TIMEOUT_SEC = 5.0
 # Overlay colors, BGR, matching the dashboard's tokens.
 ORANGE = (75, 154, 244)
@@ -63,17 +62,6 @@ CONTROL_KEYS = (
 )
 LOG_HEADER = 't,offset,size,steer,speed_cmd,speed_ms,lost'
 FEATURE_WORDS = {'camera': 'the camera', 'detections': 'detections'}
-
-
-def clean_control(p: dict[str, Any], smallest_stop: float) -> None:
-    """Clamp the controller's settings into range."""
-    p['speed'] = labkit.clamp_speed(p['speed'])
-    p['speed_kp'] = max(0.0, min(1.0, float(p['speed_kp'])))
-    p['angle_kp'] = max(0.0, float(p['angle_kp']))
-    p['angle_kd'] = max(0.0, float(p['angle_kd']))
-    p['safety_area'] = max(smallest_stop, min(1.0, float(p['safety_area'])))
-    p['stop_distance'] = max(0.0, float(p['stop_distance']))
-    p['target_hold'] = max(0.0, float(p['target_hold']))
 
 
 def first_state(silent: str) -> dict[str, Any]:
@@ -164,24 +152,17 @@ class FollowNode(Node):
         self.create_subscription(Image, camera, self._image_cb, qos_profile_sensor_data)
         self.create_subscription(LaserScan, '/scan', self._scan_cb, qos_profile_sensor_data)
         self.create_subscription(Odometry, '/odom', self._odom_cb, qos_profile_sensor_data)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._actuate)
+        self.create_timer(1.0 / TARGET_RATE_HZ, self._actuate)
 
         self.preview = b''
         self._mount = frames.laser_mount()
         self._res = (640, 480)
         self._last_preview = 0.0
         self._kept: list[dict[str, Any]] = []
-        self._target: dict[str, Any] | None = None
-        self._error = 0.0
-        self._size = 0.0
-        self._steer_cmd = 0.0
-        self._speed_cmd = 0.0
+        self.follower = TargetFollower()
         self._ahead: float | None = None
         self._enc = 0.0
-        # Monotonic seconds of the last message or sight; None before the first.
-        self._det_at: float | None = None
-        self._seen_at: float | None = None
-        self._scan_at: float | None = None
+        self._scan_at: float | None = None  # monotonic seconds; None before the first
         self._det_stamps: list[float] = []
 
     # -- what an app defines --
@@ -225,7 +206,7 @@ class FollowNode(Node):
         with self._lock:
             p = dict(self._tuning.params)
         small = imaging.fit_width(frame, int(p['preview_width']))
-        if self._det_at is not None and now - self._det_at < STALE_SEC:
+        if self.follower.live(now):
             self.overlay(small, small.shape[1] / frame.shape[1], p)
         self.preview = imaging.jpeg(small, int(p['preview_quality']))
 
@@ -235,75 +216,52 @@ class FollowNode(Node):
         """Pick the target and steer toward it."""
         with self._lock:
             p = dict(self._tuning.params)
-        self._det_at = now
         self._det_stamps = [t for t in self._det_stamps if now - t < 2.0] + [now]
-        self._kept, self._target = self.pick(found, p)
-        if self._target is not None:
-            width, height = self._res
-            error = (self._target['cx'] - width / 2) / (width / 2)
-            gap = now - self._seen_at if self._seen_at is not None else STALE_SEC
-            # The change per 1/15 s, whatever the detection rate; none after a
-            # gap, where the last error says nothing.
-            change = (error - self._error) / (gap * PUBLISH_RATE_HZ) if 0 < gap < STALE_SEC else 0
-            steer = p['angle_kp'] * error + p['angle_kd'] * change
-            self._steer_cmd = max(-1.0, min(1.0, steer))
-            self._error = error
-            self._size = self._target['w'] * self._target['h'] / (width * height)
-            self._seen_at = now
-        t, lost = labkit.now(), 0 if self._target is not None else 1
+        self._kept, target = self.pick(found, p)
+        f = self.follower
+        f.see(target, self._res, p, now)
+        t, lost = labkit.now(), 0 if target is not None else 1
         self._log.rows.append(
-            f'{t},{self._error:.4f},{self._size:.4f},{self._steer_cmd:.4f},'
-            f'{self._speed_cmd:.3f},{self._enc:.3f},{lost}\n'
+            f'{t},{f.error:.4f},{f.size:.4f},{f.steer:.4f},{f.speed:.3f},{self._enc:.3f},{lost}\n'
         )
-        self._log.hist.append([t, round(self._error, 4), round(self._size, 4), lost])
+        self._log.hist.append([t, round(f.error, 4), round(f.size, 4), lost])
 
     def situation(self, p: dict[str, Any], now: float) -> str:
         """Return what the car is doing: the first stop that applies, else following."""
-        live = self._det_at is not None and now - self._det_at <= STALE_SEC
-        held = self._seen_at is not None and now - self._seen_at <= p['target_hold']
         # A short silence, such as a model being loaded, is a lost target.
-        if not live and not held:
+        if not self.follower.live(now) and not self.follower.held(p, now):
             return self.silent
         if p['stop_distance'] > 0:
             if self._scan_at is None or now - self._scan_at > STALE_SEC:
                 return 'no_lidar'
             if self._ahead is not None and self._ahead < p['stop_distance']:
                 return 'too_close'
-        if self._target is None or not live:
-            return 'holding' if held else 'no_target'
-        return 'at_stop_size' if self._size >= p['safety_area'] else 'following'
+        return self.follower.situation(p, now)
 
     def _actuate(self) -> None:
         self.step(time.monotonic())
-        if self.drive_gate.allow(self._speed_cmd != 0.0):
-            self._pub.publish(labkit.drive_msg(self._speed_cmd, self._steer_cmd))
+        if self.drive_gate.allow(self.follower.speed != 0.0):
+            self._pub.publish(labkit.drive_msg(self.follower.speed, self.follower.steer))
 
     def step(self, now: float) -> None:
         """Update the throttle for the current situation."""
         with self._lock:
             p = dict(self._tuning.params)
         state = self.situation(p, now)
-        if state in ('following', 'at_stop_size'):
-            near = self._size / p['safety_area']
-            goal = p['speed'] * (1.0 - p['speed_kp'] * near) if near < 1.0 else 0.0
-            self._speed_cmd = min(goal, self._speed_cmd + SPEED_UP * (goal - self._speed_cmd))
-        elif state != 'holding':
-            self._speed_cmd = 0.0
-            if state in ('no_target', self.silent):
-                self._steer_cmd = 0.0
-        # The Stop button and a lowered slider act at once, during a hold too.
-        self._speed_cmd = labkit.clamp_speed(min(self._speed_cmd, p['speed']))
+        f = self.follower
+        # Nothing searched is no target: the wheels go straight.
+        f.drive('no_target' if state == self.silent else state, p)
         # The target on the page, None unless it is in view now.
-        target = self._target if state in ('following', 'at_stop_size', 'too_close') else None
+        target = f.target if state in ('following', 'at_stop_size', 'too_close') else None
         with self._lock:
             self._page.update(
                 {
                     'state': state,
                     'target': target['label'] if target else None,
-                    'error': round(self._error, 3) if target else None,
-                    'size': round(self._size, 4) if target else None,
-                    'steer': round(self._steer_cmd, 3),
-                    'speed_cmd': round(self._speed_cmd, 3),
+                    'error': round(f.error, 3) if target else None,
+                    'size': round(f.size, 4) if target else None,
+                    'steer': round(f.steer, 3),
+                    'speed_cmd': round(f.speed, 3),
                     'ahead': None if self._ahead is None else round(self._ahead, 2),
                     'res': list(self._res),
                     'det_fps': round(sum(now - t < 2.0 for t in self._det_stamps) / 2.0, 1),

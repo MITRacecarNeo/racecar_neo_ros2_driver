@@ -30,7 +30,7 @@ from urllib.parse import parse_qs, urlparse
 import cv2
 from diagnostic_msgs.msg import DiagnosticArray
 import numpy as np
-from racecar_neo_ros2_driver import apps, car_profile, detection_model
+from racecar_neo_ros2_driver import apps, behaviors, car_profile, detection_model
 import rclpy
 from rclpy.parameter import Parameter
 from rclpy.parameter_client import AsyncParameterClient
@@ -64,7 +64,7 @@ _state: dict[str, Any] = {**followkit.first_state('detections_off'), 'model': No
 
 def _clean(p: dict[str, Any]) -> None:
     """Clamp every tunable into its range. Caller holds _lock."""
-    followkit.clean_control(p, 0.01)
+    behaviors.clean_target(p, 0.01)
     p['score_threshold'] = max(0.0, min(1.0, float(p['score_threshold'])))
     p['max_detections'] = max(1, int(p['max_detections']))
 
@@ -106,19 +106,6 @@ def detections(msg: Detection2DArray) -> list[dict[str, Any]]:
     return found
 
 
-def pick_target(
-    found: list[dict[str, Any]], p: dict[str, Any]
-) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """Return the detections that count, best first, and the largest of them."""
-    kept = [
-        d
-        for d in found
-        if d['score'] >= p['score_threshold'] and p['target_class'] in ('', d['label'])
-    ]
-    kept = sorted(kept, key=lambda d: d['score'], reverse=True)[: p['max_detections']]
-    return kept, max(kept, key=lambda d: d['w'] * d['h'], default=None)
-
-
 def draw_overlay(
     img: np.ndarray,
     scale: float,
@@ -149,10 +136,10 @@ class CarFollowNode(followkit.FollowNode):
     def pick(
         self, found: list[dict[str, Any]], p: dict[str, Any]
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        return pick_target(found, p)
+        return behaviors.pick_object(found, p)
 
     def overlay(self, img: np.ndarray, scale: float, p: dict[str, Any]) -> None:
-        draw_overlay(img, scale, self._kept, self._target, p['safety_area'])
+        draw_overlay(img, scale, self._kept, self.follower.target, p['safety_area'])
 
     def more_state(self) -> dict[str, Any]:
         return {'model': MODELS.running()}

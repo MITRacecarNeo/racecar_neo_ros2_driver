@@ -14,6 +14,7 @@ from conftest import load_dashboard
 import cv2
 import numpy as np
 import pytest
+from racecar_neo_ros2_driver import behaviors
 
 mf = load_dashboard('markerfollow')
 W, H = 640, 480
@@ -44,7 +45,7 @@ def node(monkeypatch):
 def picture(*markers, kind='5x5'):
     """Return a camera picture with markers (id, center x, side) at mid height."""
     img = np.full((H, W, 3), 255, np.uint8)
-    dictionary = cv2.aruco.getPredefinedDictionary(mf.TYPES[kind])
+    dictionary = cv2.aruco.getPredefinedDictionary(behaviors.MARKER_TYPES[kind])
     make = getattr(cv2.aruco, 'generateImageMarker', None) or cv2.aruco.drawMarker
     for number, x, side in markers:
         x0, y0 = x - side // 2, H // 2 - side // 2
@@ -81,35 +82,35 @@ class TestSettings:
 
 class TestFindMarkers:
     def test_position_id_and_size(self):
-        (m,) = mf.find_markers(picture((7, 480, 120)), '5x5')
+        (m,) = behaviors.find_markers(picture((7, 480, 120)), '5x5')
         assert m['label'] == '7'
         assert (m['cx'], m['cy']) == pytest.approx((480, 240), abs=1.5)
         assert m['w'] == m['h'] == pytest.approx(120, abs=2)
 
     def test_the_other_type_is_not_found(self):
-        assert mf.find_markers(picture((7, 320, 120), kind='6x6'), '5x5') == []
-        assert mf.find_markers(picture((7, 320, 120), kind='6x6'), '6x6')[0]['label'] == '7'
+        assert behaviors.find_markers(picture((7, 320, 120), kind='6x6'), '5x5') == []
+        assert behaviors.find_markers(picture((7, 320, 120), kind='6x6'), '6x6')[0]['label'] == '7'
 
     def test_nothing_and_a_gray_picture(self):
-        assert mf.find_markers(np.full((H, W, 3), 128, np.uint8), '5x5') == []
+        assert behaviors.find_markers(np.full((H, W, 3), 128, np.uint8), '5x5') == []
         gray = cv2.cvtColor(picture((3, 320, 100)), cv2.COLOR_BGR2GRAY)
-        assert mf.find_markers(gray, '5x5')[0]['label'] == '3'
+        assert behaviors.find_markers(gray, '5x5')[0]['label'] == '3'
 
     def test_a_marker_seen_from_the_side_keeps_its_size(self):
         img = picture((7, 320, 160))
         narrow = cv2.resize(img, (W // 2, H), interpolation=cv2.INTER_AREA)
-        (m,) = mf.find_markers(narrow, '5x5')
+        (m,) = behaviors.find_markers(narrow, '5x5')
         assert m['w'] == pytest.approx(160, abs=3)
 
 
 class TestTarget:
     def test_the_largest_or_the_chosen_id(self, params):
-        found = mf.find_markers(picture((1, 150, 80), (2, 450, 140)), '5x5')
-        assert mf.pick_target(found, params)['label'] == '2'
+        found = behaviors.find_markers(picture((1, 150, 80), (2, 450, 140)), '5x5')
+        assert behaviors.pick_marker(found, params)['label'] == '2'
         params['target_marker'] = '1'
-        assert mf.pick_target(found, params)['label'] == '1'
+        assert behaviors.pick_marker(found, params)['label'] == '1'
         params['target_marker'] = '9'
-        assert mf.pick_target(found, params) is None
+        assert behaviors.pick_marker(found, params) is None
 
 
 class TestDrive:
@@ -124,48 +125,48 @@ class TestDrive:
     def test_toward_the_marker_and_slower_near_it(self, node, params):
         params['speed'] = 0.4
         self._run(node, picture((7, 480, 50)))
-        assert node._steer_cmd == pytest.approx(0.5, abs=0.02)  # right
-        assert node._speed_cmd == pytest.approx(0.3, abs=0.01)
+        assert node.follower.steer == pytest.approx(0.5, abs=0.02)  # right
+        assert node.follower.speed == pytest.approx(0.3, abs=0.01)
         assert mf._state['state'] == 'following' and mf._state['target'] == '7'
         assert mf._state['ids'] == [7]
 
     def test_stops_at_the_stop_size(self, node, params):
         params['speed'] = 0.4
         self._run(node, picture((7, 320, 130)))
-        assert node._speed_cmd == 0.0 and mf._state['state'] == 'at_stop_size'
+        assert node.follower.speed == 0.0 and mf._state['state'] == 'at_stop_size'
 
     def test_another_marker_is_not_followed(self, node, params):
         params.update(speed=0.4, target_marker='8')
         self._run(node, picture((7, 320, 60)))
-        assert node._speed_cmd == 0.0 and mf._state['state'] == 'no_target'
+        assert node.follower.speed == 0.0 and mf._state['state'] == 'no_target'
         assert mf._state['ids'] == [7]  # still listed to choose from
 
     def test_an_obstacle_stops_the_car(self, node, params):
         params['speed'] = 0.4
         node._ahead = 0.3
         self._run(node, picture((7, 320, 60)))
-        assert node._speed_cmd == 0.0 and mf._state['state'] == 'too_close'
+        assert node.follower.speed == 0.0 and mf._state['state'] == 'too_close'
 
     def test_a_silent_camera_stops_the_car(self, node, params):
         params['speed'] = 0.4
         t = self._run(node, picture((7, 320, 60)))
         node.step(t + 1)
         node.step(t + 1.1)
-        assert (node._speed_cmd, node._steer_cmd) == (0.0, 0.0)
+        assert (node.follower.speed, node.follower.steer) == (0.0, 0.0)
         assert mf._state['state'] == 'no_camera' and mf._state['ids'] == []
 
     def test_a_camera_picture_is_searched_and_drawn(self, node):
         frame = picture((7, 320, 100))
         msg = SimpleNamespace(width=W, height=H, encoding='bgr8', step=W * 3, data=frame.tobytes())
         node._image_cb(msg)
-        assert node._target['label'] == '7'
+        assert node.follower.target['label'] == '7'
         shown = cv2.imdecode(np.frombuffer(node.preview, np.uint8), cv2.IMREAD_COLOR)
         assert shown.shape[1] == 480
 
 
 class TestPreview:
     def test_target_others_and_stop_size_are_drawn(self):
-        found = mf.find_markers(picture((1, 150, 60), (2, 450, 90)), '5x5')
+        found = behaviors.find_markers(picture((1, 150, 60), (2, 450, 90)), '5x5')
         img = np.zeros((240, 320, 3), np.uint8)
         mf.draw_overlay(img, 0.5, found, max(found, key=lambda d: d['w']), 0.05)
         colors = {tuple(int(v) for v in c) for c in img.reshape(-1, 3)}

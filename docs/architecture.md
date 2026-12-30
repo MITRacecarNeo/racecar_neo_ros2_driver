@@ -714,6 +714,11 @@ the Edge TPU. Setting `model_path` and `labels_path` on the running node loads
 another model; Car Follow does this and keeps the choice in the car profile's
 `params/edgetpu.yaml`.
 
+`racecar_neo_ros2_driver/behaviors.py` holds what the driving behaviors see and
+how they steer: the line, the walls or the open heading, markers and detected
+objects. Line Follow, Wall Follow, Marker Follow and Car Follow all drive with it.
+It needs numpy and OpenCV only.
+
 `racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
 steps, repeats and functions, their unrolled order, the modblocks file, and the
 path an ideal car would drive. `step_runner.py` keeps the time of each step and

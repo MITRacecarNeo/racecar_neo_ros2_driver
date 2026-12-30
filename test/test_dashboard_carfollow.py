@@ -16,7 +16,7 @@ from types import SimpleNamespace
 from conftest import load_dashboard
 import numpy as np
 import pytest
-from racecar_neo_ros2_driver import car_profile, detection_model
+from racecar_neo_ros2_driver import behaviors, car_profile, detection_model
 from racecar_neo_ros2_driver.lidar_path import distance_ahead
 from sensor_msgs.msg import LaserScan
 import yaml
@@ -97,7 +97,7 @@ class TestTarget:
     def test_the_largest_of_the_best(self, params):
         params['max_detections'] = 2
         big_but_third = det(size=0.3, score=0.6)
-        kept, target = cf.pick_target(
+        kept, target = behaviors.pick_object(
             [big_but_third, det(size=0.02, score=0.9), det(size=0.04, score=0.8)], params
         )
         assert len(kept) == 2 and target['score'] == 0.8
@@ -105,19 +105,19 @@ class TestTarget:
     def test_low_scores_and_other_classes_do_not_count(self, params):
         params['target_class'] = 'car'
         found = [det(size=0.5, label='person'), det(size=0.4, score=0.45), det(size=0.01)]
-        kept, target = cf.pick_target(found, params)
+        kept, target = behaviors.pick_object(found, params)
         assert kept == [found[2]] and target is found[2]
 
     def test_none(self, params):
-        assert cf.pick_target([], params) == ([], None)
+        assert behaviors.pick_object([], params) == ([], None)
 
 
 class TestSteering:
     def test_toward_the_target(self, node):
         run(node, [det(x=0.75)])
-        assert node._steer_cmd == pytest.approx(0.5)  # right, angle_kp 1
+        assert node.follower.steer == pytest.approx(0.5)  # right, angle_kp 1
         run(node, [det(x=0.25)], t0=200)
-        assert node._steer_cmd == pytest.approx(-0.5)
+        assert node.follower.steer == pytest.approx(-0.5)
 
     def test_the_damper_does_not_depend_on_the_detection_rate(self, node, params):
         params.update(angle_kp=0.0, angle_kd=1.0)
@@ -125,100 +125,100 @@ class TestSteering:
         for rate in (15, 30):
             for i in range(10):  # the target crosses at a steady 0.5 per second
                 node.detected([det(x=0.5 + 0.25 * i / rate)], 1000.0 * rate + i / rate)
-            steer.append(node._steer_cmd)
+            steer.append(node.follower.steer)
         assert steer[0] == pytest.approx(0.5 / 15) and steer[1] == pytest.approx(steer[0])
 
     def test_no_jerk_when_the_target_returns_elsewhere(self, node, params):
         params['angle_kd'] = 4.0
         t = run(node, [det(x=0.1)])
         node.detected([det(x=0.6)], t + 5)
-        assert node._steer_cmd == pytest.approx(0.2)
+        assert node.follower.steer == pytest.approx(0.2)
 
 
 class TestSpeed:
     def test_slows_as_the_target_grows_and_stops_at_the_stop_size(self, node, params):
         params['speed'] = 0.4
         run(node, [det(size=0.05)], 4)
-        assert node._speed_cmd == pytest.approx(0.4 * 2 / 3, abs=0.01)
+        assert node.follower.speed == pytest.approx(0.4 * 2 / 3, abs=0.01)
         run(node, [det(size=0.15)], 4, t0=300)
-        assert node._speed_cmd == 0.0 and cf._state['state'] == 'at_stop_size'
+        assert node.follower.speed == 0.0 and cf._state['state'] == 'at_stop_size'
 
     def test_without_the_gain_the_speed_is_constant_until_the_stop_size(self, node, params):
         params.update(speed=0.4, speed_kp=0.0)
         for size in (0.01, 0.1, 0.149):
             run(node, [det(size=size)], 4)
-            assert node._speed_cmd == pytest.approx(0.4, abs=0.001)
+            assert node.follower.speed == pytest.approx(0.4, abs=0.001)
         node.detected([det(size=0.151)], 500)
         node.step(500)
-        assert node._speed_cmd == 0.0
+        assert node.follower.speed == 0.0
 
     def test_half_the_gain_slows_half_as_much(self, node, params):
         params.update(speed=0.4, speed_kp=0.5)
         run(node, [det(size=0.075)], 4)
-        assert node._speed_cmd == pytest.approx(0.3, abs=0.001)
+        assert node.follower.speed == pytest.approx(0.3, abs=0.001)
 
     def test_speeding_up_is_eased_and_slowing_is_immediate(self, node, params):
         params['speed'] = 0.5
         node.detected([det(size=0.0001)], 100)
         node.step(100)
-        assert 0 < node._speed_cmd <= 0.1
+        assert 0 < node.follower.speed <= 0.1
         run(node, [det(size=0.0001)], 4)
         node.detected([det(size=0.12)], 200)
         node.step(200)
-        assert node._speed_cmd == pytest.approx(0.1, abs=0.01)
+        assert node.follower.speed == pytest.approx(0.1, abs=0.01)
 
     def test_the_stop_button_is_immediate(self, node, params):
         params['speed'] = 0.5
         t = run(node, [det()])
         params['speed'] = 0.0
         node.step(t)
-        assert node._speed_cmd == 0.0
+        assert node.follower.speed == 0.0
 
 
 class TestStops:
     def test_a_lost_target_is_held_then_the_car_stops(self, node, params):
         params.update(speed=0.4, target_hold=0.7)
         t = run(node, [det(x=0.75)])
-        speed, steer = node._speed_cmd, node._steer_cmd
+        speed, steer = node.follower.speed, node.follower.steer
         run(node, [], 0.5, t0=t)
         assert cf._state['state'] == 'holding'
-        assert (node._speed_cmd, node._steer_cmd) == (speed, steer) and speed > 0
+        assert (node.follower.speed, node.follower.steer) == (speed, steer) and speed > 0
         run(node, [], 0.5, t0=t + 0.5)
         assert cf._state['state'] == 'no_target'
-        assert (node._speed_cmd, node._steer_cmd) == (0.0, 0.0)
+        assert (node.follower.speed, node.follower.steer) == (0.0, 0.0)
 
     def test_silent_detections_stop_the_car_too(self, node, params):
         params.update(speed=0.4, target_hold=0.7)
         t = run(node, [det()])
         node.step(t + 0.4)
-        assert node._speed_cmd > 0
+        assert node.follower.speed > 0
         node.step(t + 0.9)
-        assert node._speed_cmd == 0.0 and cf._state['state'] == 'detections_off'
+        assert node.follower.speed == 0.0 and cf._state['state'] == 'detections_off'
 
     def test_an_obstacle_stops_the_car_whatever_the_model_sees(self, node, params):
         params['speed'] = 0.4
         t = run(node, [det()])
         node._ahead = 0.4
         run(node, [det()], 0.1, t0=t)
-        assert node._speed_cmd == 0.0 and cf._state['state'] == 'too_close'
+        assert node.follower.speed == 0.0 and cf._state['state'] == 'too_close'
         run(node, [], 0.2, t0=t + 0.2)  # and during a hold
-        assert node._speed_cmd == 0.0
+        assert node.follower.speed == 0.0
         node._ahead = 0.6
         run(node, [det()], 0.2, t0=t + 1)
-        assert node._speed_cmd > 0
+        assert node.follower.speed > 0
 
     def test_no_lidar_data_stops_the_car(self, node, params):
         params['speed'] = 0.4
         for scan_at in (None, 90.0):
             node._scan_at = scan_at
             run(node, [det()])
-            assert node._speed_cmd == 0.0 and cf._state['state'] == 'no_lidar'
+            assert node.follower.speed == 0.0 and cf._state['state'] == 'no_lidar'
 
     def test_zero_turns_the_lidar_stop_off(self, node, params):
         params.update(speed=0.4, stop_distance=0.0)
         node._scan_at, node._ahead = None, 0.1
         run(node, [det()])
-        assert node._speed_cmd > 0
+        assert node.follower.speed > 0
 
 
 class TestDistanceAhead:

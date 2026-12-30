@@ -22,6 +22,7 @@
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--rcn-space-4); }
   @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
   #chart { height: 300px; }
+  #wallMode { display: block; width: 100%; margin-top: var(--rcn-space-1); }
 </style>
 </head>
 <body>
@@ -58,6 +59,8 @@
 
   <div class="rcn-section">
     <h2>Settings</h2>
+    <label class="rcn-slider" title="Static: keep the same distance to both walls. Dynamic: steer toward the most open heading">Mode
+      <select class="rcn-input" id="wallMode"><option value="0">Static</option><option value="1">Dynamic</option></select></label>
     <div id="form"></div>
     <div class="rcn-tools">
       <button class="rcn-btn primary small" onclick="saveTune()">Save</button>
@@ -97,6 +100,7 @@ function saveTune() { post('save').then(() => RcnUi.toast('Saved.')); }
 function loadTune() { post('load'); }
 function reset() { post('load'); }
 function stopCar() { post('params', { speed: 0 }); }
+$('wallMode').onchange = (e) => { post('params', { mode: Number(e.target.value) }); e.target.blur(); };
 
 // ---- lidar: the scan, plus the windows or arc the controller reads ----
 const lidar = RcnLidar.view($('lidar'), $('lidarRange'));
@@ -119,7 +123,8 @@ function drawLidar(scan, ov) {
 }
 
 RcnApi.poll('state', 120, (d) => {
-  mode = (d.params.mode == 1 || d.params.mode === 'dynamic') ? 'dynamic' : 'static';
+  mode = d.params.mode === 1 ? 'dynamic' : 'static';
+  if (document.activeElement !== $('wallMode')) $('wallMode').value = d.params.mode;
   const ov = d.overlay || {};
   $('mode').textContent = mode;
   $('err').textContent = ov.error ?? '-';
@@ -139,7 +144,7 @@ RcnApi.poll('state', 120, (d) => {
   timeChart($('chart'), now - 30, now,
     [{ name: 'Error', style: 'a', axis: 'l', unit: cm ? 'cm' : '', digits: cm ? 0 : 2, minSpan: cm ? 5 : 0.1,
        pts: hist.map((r) => [r[0], cm ? r[1] * 100 : r[1]]) }],
-    recentTicks(now, 10), { gapSec: 0.5, marks: d.marks });
+    recentTicks(now, 10), { gapSec: 0.5, marks: d.marks.map(([t, text]) => [t, text.replace(/\bmode ([01])\b/, (m, v) => (v === '1' ? 'dynamic' : 'static'))]) });
   setHtml('chartLegend', legendHtml([{ name: cm ? 'Error (cm): right minus left, setpoint 0' : 'Error (-1 to 1), setpoint 0', style: 'a' }]));
 });
 

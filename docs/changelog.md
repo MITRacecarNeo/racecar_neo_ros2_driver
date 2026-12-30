@@ -6,6 +6,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- Wall Follow: Mode on the page switches between static and dynamic, and Save
+  keeps it. It was set in the file only.
 - Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or
   6x6, any or one ID. It uses the camera without the Coral. Steering, speed and
   stops are the same as in Car Follow (`scripts/followkit.py`).

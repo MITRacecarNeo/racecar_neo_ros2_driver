@@ -25,7 +25,7 @@ from typing import Any
 
 import cv2
 import numpy as np
-from racecar_neo_ros2_driver import apps
+from racecar_neo_ros2_driver import apps, behaviors
 import rclpy
 
 PORT = apps.port('markerfollow')
@@ -37,9 +37,6 @@ from followkit import GRAY, ORANGE  # noqa: E402
 import labkit  # noqa: E402
 import webui  # noqa: E402
 
-# The marker types of the student library's get_ar_markers.
-TYPES = {'5x5': cv2.aruco.DICT_5X5_250, '6x6': cv2.aruco.DICT_6X6_250}
-IDS = 250
 SMALLEST_STOP = 0.001  # about 18 pixels
 
 TUNE_KEYS = followkit.CONTROL_KEYS
@@ -52,11 +49,13 @@ _state: dict[str, Any] = {**followkit.first_state('no_camera'), 'ids': []}
 
 def _clean(p: dict[str, Any]) -> None:
     """Clamp every tunable into its range. Caller holds _lock."""
-    followkit.clean_control(p, SMALLEST_STOP)
-    if p['marker_type'] not in TYPES:
+    behaviors.clean_target(p, SMALLEST_STOP)
+    if p['marker_type'] not in behaviors.MARKER_TYPES:
         p['marker_type'] = '5x5'
     text = str(p['target_marker']).strip()
-    p['target_marker'] = str(int(text)) if text.isdecimal() and int(text) < IDS else ''
+    p['target_marker'] = (
+        str(int(text)) if text.isdecimal() and int(text) < behaviors.MARKER_IDS else ''
+    )
 
 
 # Shipped defaults in markerfollow.yaml; saved tuning in the car profile
@@ -72,45 +71,6 @@ TUNING = labkit.Tuning(
 )
 _params = TUNING.params
 LOG = labkit.RunLog('markerfollow', followkit.LOG_HEADER, _marks)
-
-
-# -- the target --
-
-
-def find_markers(frame: np.ndarray, marker_type: str) -> list[dict[str, Any]]:
-    """Return the markers in a picture, each as a square with its longest side."""
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
-    dictionary = cv2.aruco.getPredefinedDictionary(TYPES[marker_type])
-    if hasattr(cv2.aruco, 'ArucoDetector'):
-        detector = cv2.aruco.ArucoDetector(dictionary, cv2.aruco.DetectorParameters())
-        corners, ids, _ = detector.detectMarkers(gray)
-    else:  # OpenCV before 4.7, as on the car
-        corners, ids, _ = cv2.aruco.detectMarkers(
-            gray, dictionary, parameters=cv2.aruco.DetectorParameters_create()
-        )
-    found = []
-    for quad, marker in zip(corners, [] if ids is None else ids.ravel(), strict=True):
-        points = quad.reshape(4, 2)
-        sides = np.linalg.norm(points - np.roll(points, -1, axis=0), axis=1)
-        side = float(max(sides[0] + sides[2], sides[1] + sides[3]) / 2)
-        cx, cy = points.mean(axis=0)
-        found.append(
-            {
-                'cx': float(cx),
-                'cy': float(cy),
-                'w': side,
-                'h': side,
-                'label': str(int(marker)),
-                'corners': points,
-            }
-        )
-    return found
-
-
-def pick_target(found: list[dict[str, Any]], p: dict[str, Any]) -> dict[str, Any] | None:
-    """Return the largest marker with the target ID."""
-    wanted = [d for d in found if p['target_marker'] in ('', d['label'])]
-    return max(wanted, key=lambda d: d['w'], default=None)
 
 
 def draw_overlay(
@@ -139,15 +99,15 @@ class MarkerFollowNode(followkit.FollowNode):
     def look(self, frame: np.ndarray, now: float) -> None:
         with _lock:
             marker_type = _params['marker_type']
-        self.detected(find_markers(frame, marker_type), now)
+        self.detected(behaviors.find_markers(frame, marker_type), now)
 
     def pick(
         self, found: list[dict[str, Any]], p: dict[str, Any]
     ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        return found, pick_target(found, p)
+        return found, behaviors.pick_marker(found, p)
 
     def overlay(self, img: np.ndarray, scale: float, p: dict[str, Any]) -> None:
-        draw_overlay(img, scale, self._kept, self._target, p['safety_area'])
+        draw_overlay(img, scale, self._kept, self.follower.target, p['safety_area'])
 
     def more_state(self) -> dict[str, Any]:
         live = _state['state'] != self.silent
