@@ -17,10 +17,10 @@ All notable changes to this project will be documented in this file. The format 
 - `edgetpu_node` reads YOLO26, YOLO11, YOLOv8 and YOLOv9-s models compiled for
   the Edge TPU, takes class names from the model, and loads another model when
   `model_path` is set (`racecar_neo_ros2_driver/detection_model.py`).
-- Car Follow: a Detections switch, the same feature as the Detections tile on
+- Car Follow: a Detections button, the same feature as the Detections tile on
   the home page (8080 `/api/features`). Stop size is shown in pixels.
 - Camera Label datasets: named groups of pictures, each with its own labels and
-  classes. A Save to list beside Snap picks the dataset; selected pictures,
+  classes. A Save to list beside Capture picks the dataset; selected pictures,
   labeled or not, move between datasets. Pictures from earlier versions are in
   Unsorted. Datasets are folders in `datasets/camlabel/`.
 - Camera Label: Download dataset (one dataset's labeled pictures, labels and

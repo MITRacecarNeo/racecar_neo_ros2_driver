@@ -18,7 +18,7 @@ stops:
   - something in the car's path closer than stop_distance on the lidar, or no
     lidar data while stop_distance is set
 
-The Detections switch asks the 8080 home page, which turns the feature on or
+The Detections button asks the 8080 home page, which turns the feature on or
 off for the whole car by restarting teleop.
 
 The page also lists the detection models, loads one into edgetpu_node, and

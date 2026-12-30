@@ -60,13 +60,13 @@ The change in offset is counted per 1/15 s whatever rate the model runs at, so a
 | No target | no target for longer | stopped, wheels straight |
 | Too close | the lidar sees something within `stop_distance` in the car's path, 0.21 m either side of its center line | stopped |
 | No lidar data | no scan for 0.5 s while `stop_distance` is set | stopped |
-| Detections off | the Detections switch is off | stopped, wheels straight |
-| Restarting the sensors | the switch was changed | stopped, wheels straight |
+| Detections off | detections are turned off | stopped, wheels straight |
+| Restarting the sensors | detections were turned on or off | stopped, wheels straight |
 | No detection data | detections are on and nothing arrives | stopped, wheels straight |
 
 ## Dashboard
 
-- Camera: the target in orange, other detections in gray, and the stop size as a dashed box around the target. The Detections switch turns object detection on or off for the whole car, like the Detections tile on the home page. The change restarts teleop, so the camera, the lidar and the controller stop for some seconds.
+- Camera: the target in orange, other detections in gray, and the stop size as a dashed box around the target. The Detections button turns object detection on or off for the whole car, like the Detections tile on the home page. The change restarts teleop, so the camera, the lidar and the controller stop for some seconds.
 - State: what the car does now, the active model, the target's offset, and its size against the stop size.
 - Settings: every slider applies while it is dragged. Use current size sets the stop size to the target's size now.
 - Model: the models on the car, their classes, input size and measured time per picture. Use loads a model without a restart and keeps the choice for later starts. Upload adds a model. Delete removes an uploaded one that is not in use.

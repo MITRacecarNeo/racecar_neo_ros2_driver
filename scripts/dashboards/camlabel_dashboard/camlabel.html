@@ -48,6 +48,8 @@
   .tile .pick span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--rcn-radius-sm); background: var(--rcn-bg); }
   .tag { position: absolute; left: var(--rcn-space-2); bottom: var(--rcn-space-2); display: inline-flex; align-items: center; gap: var(--rcn-space-1); padding: 2px var(--rcn-space-2); border-radius: var(--rcn-radius-sm); background: var(--rcn-bg); color: var(--rcn-text); font: 600 13px/18px var(--rcn-font-sans); pointer-events: none; }
   .tag svg { width: 14px; height: 14px; }
+  .steps { margin: var(--rcn-space-3) 0 0; padding-left: var(--rcn-space-6); color: var(--rcn-text-muted); }
+  .steps li + li { margin-top: var(--rcn-space-1); }
   .snap { display: flex; align-items: end; gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
   .snap .field { flex: 1; min-width: 0; }
   .snap .rcn-btn { min-height: 44px; }
@@ -56,7 +58,7 @@
 
   /* Editor: the picture as large as the screen allows, its boxes beside it */
   #editor { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--rcn-space-4); align-items: start; }
-  #lab { display: block; max-width: 100%; margin: 0 auto; background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); cursor: crosshair; touch-action: none; }
+  #lab { display: block; max-width: 100%; margin: 0 auto; background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; }
   #boxes { list-style: none; margin: var(--rcn-space-2) 0 0; padding: 0; }
   #boxes li { display: flex; align-items: center; gap: var(--rcn-space-2); min-height: 44px; border-bottom: 1px solid var(--rcn-border); }
   #boxes li span { flex: 1; overflow-wrap: anywhere; }
@@ -123,18 +125,24 @@
       <h2>Camera</h2>
       <img id="cam" class="rcn-view" alt="Live camera picture">
       <div class="snap">
-        <button class="rcn-btn primary" id="snap" title="Snap (Space)">Snap</button>
+        <button class="rcn-btn primary" id="snap" title="Capture (Space)">Capture</button>
         <label class="field">Save to
           <select class="rcn-input" id="snapTo"></select></label>
       </div>
     </div>
     <div class="rcn-section">
       <h2>Training</h2>
-      <div class="note">Download the dataset. Connect this computer to the internet. Open the training notebook. When it finishes, reconnect to the car and upload the model in Car Follow.</div>
       <div class="rcn-tools">
         <button class="rcn-btn small" id="download" title="Labeled pictures, labels and class names (.zip)">Download dataset</button>
         <a class="rcn-btn small" id="notebook" target="_blank" rel="noopener" title="Opens in Google Colab">Training notebook</a>
       </div>
+      <ol class="steps">
+        <li>Download the dataset to your machine.</li>
+        <li>Connect this computer to the internet.</li>
+        <li>Open the training notebook.</li>
+        <li>Proceed through the training notebook as instructed. Upload the dataset, train the model, analyze the results, then export the model weights.</li>
+        <li>Upload the exported model weights into Car Follow.</li>
+      </ol>
     </div>
   </div>
 </div>
@@ -151,8 +159,8 @@
     <canvas id="lab" width="640" height="480" aria-label="Picture with its boxes"></canvas>
   </div>
   <div class="rcn-section">
-    <h2>Boxes</h2>
-    <div class="note">Type the class name. Click one corner of the box. Click the opposite corner.</div>
+    <h2>How to Label</h2>
+    <div class="note">Choose a class name for the box. Then click and drag on the screen to create a box with that label. If there are no objects in the image, press "Save labels" to continue.</div>
     <label class="field">Class name for new boxes
       <input id="cls" class="rcn-input" type="text" list="classNames" autocomplete="off" maxlength="60"></label>
     <datalist id="classNames"></datalist>
@@ -409,7 +417,7 @@ function drawBoxes() {
   setHtml('boxes', boxes.map((b, i) => {
     const [color, dash] = classStyle(b.cls);
     return `<li><svg class="key" viewBox="0 0 28 12"><path d="M0 6h28" stroke="${color}" stroke-width="4" stroke-dasharray="${dash.join(' ')}"/></svg><span>${esc(b.cls)}</span><button data-remove="${i}" aria-label="Remove box ${i + 1}, ${esc(b.cls)}">${icon('cross')}</button></li>`;
-  }).join('') || `<li class="none">${saved ? 'No objects' : 'No boxes. Save without boxes when the picture has no object.'}</li>`);
+  }).join('') || `<li class="none">${saved ? 'No objects' : 'No boxes'}</li>`);
   drawLab();
 }
 $('boxes').onclick = (e) => {
@@ -511,7 +519,17 @@ function saveLabels() {
   saves = saves.then(() => storeLabels(body, drawn, before));
   if (relabel) drawBoxes(); else advance(p.v);
 }
-$('save').onclick = saveLabels;
+// Saves when the press is lifted: Safari can drop the click that follows a drawn box.
+let savePress = false, savedAt = -Infinity;
+$('save').onpointerdown = (e) => { savePress = e.isPrimary && e.button === 0; };
+$('save').onpointercancel = () => { savePress = false; };
+$('save').onpointerup = (e) => {
+  const r = $('save').getBoundingClientRect();
+  const on = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (savePress && on) { savedAt = e.timeStamp; saveLabels(); }
+  savePress = false;
+};
+$('save').onclick = (e) => { if (e.timeStamp - savedAt > 700) saveLabels(); };  // keyboard and assistive tools
 $('deletePicture').onclick = async () => {
   const { id, v } = current;
   if (await ask('Delete this picture?', 'Delete')) removePicture(id, v);
@@ -545,7 +563,6 @@ function keepPending() {
 }
 lab.onpointerdown = (e) => {
   if (current === null || !ready) return;
-  e.preventDefault();
   lab.setPointerCapture(e.pointerId);  // a drag may end outside the picture
   if (!drag && !$('cls').value.trim()) { toast('Type the class name first.'); $('cls').focus(); return; }
   $('cls').blur();
@@ -556,6 +573,7 @@ lab.onpointerdown = (e) => {
   if (!drag) drag = { x0: x, y0: y, x, y, w: 0, h: 0 }; else sizePending(x, y);
   drawLab();
 };
+lab.onmousedown = (e) => e.preventDefault();  // the class name field keeps its focus
 lab.onpointermove = (e) => {
   if (!drag) return;
   const held = e.pointerType === 'mouse' ? e.buttons > 0 : true;
@@ -583,7 +601,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 refresh();
-// Pictures snapped or labeled from another computer show up too.
+// Pictures captured or labeled from another computer show up too.
 setInterval(() => { if (!document.hidden && !waiting && current === null && !document.querySelector('dialog[open]') && document.activeElement.tagName !== 'SELECT') refresh(); }, 3000);
 </script>
 </body>

@@ -3,7 +3,7 @@
 RACECAR Neo camera label dashboard: collect pictures, label them, download a YOLO dataset.
 
 Port 8085 (stdlib HTTP + rclpy):
-  Collect: Snap saves the current camera frame to the chosen dataset.
+  Collect: Capture saves the current camera frame to the chosen dataset.
   Label:   open a picture, draw boxes, save. An unlabeled picture moves from
            unlabeled/ to images/, with a YOLO label file in labels/
            (class_id cx cy w h, normalized); classes.txt stays in sync.

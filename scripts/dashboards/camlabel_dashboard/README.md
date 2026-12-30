@@ -27,7 +27,7 @@ Camlabel only reads the camera, so it runs alongside a lab dashboard.
 ## Workflow
 
 1. Create a dataset: **New dataset**. Every picture belongs to one dataset; Unsorted is always there.
-2. Collect: **Snap** (or the space bar) saves the full camera frame to the dataset under **Save to**. The list always shows the open dataset, so choosing another one there opens it.
+2. Collect: **Capture** (or the space bar) saves the full camera frame to the dataset under **Save to**. The list always shows the open dataset, so choosing another one there opens it.
 3. Label: click a picture. Type the class name. Click two opposite corners of the box, or drag. **Save labels** (or Enter) opens the next unlabeled picture at once and saves in the background; "Saved." confirms it. A picture that could not be saved opens again with its boxes. Saving without boxes marks the picture as having no objects. A labeled picture opens the same way and can be changed.
 4. Sort: select pictures with their check boxes (Shift-click selects a range), then choose a dataset under **Move to**. Labels move with the picture.
 

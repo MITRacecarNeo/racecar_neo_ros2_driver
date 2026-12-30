@@ -21,9 +21,7 @@
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rcn-space-4); }
   @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
   #offsetChart, #sizeChart { height: 150px; margin-top: var(--rcn-space-3); }
-  .switch { display: inline-flex; align-items: center; gap: var(--rcn-space-2); cursor: pointer; font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); }
-  .switch input { width: 18px; height: 18px; margin: 0; }
-  .switch:has(:disabled) { opacity: 0.45; cursor: default; }
+  #detections[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }
   .active-model { margin-top: var(--rcn-space-3); font-weight: 600; color: var(--rcn-text-muted); }
   .tunecols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rcn-space-4) var(--rcn-space-6); }
   @media (max-width: 1100px) { .tunecols { grid-template-columns: 1fr 1fr; } }
@@ -47,7 +45,7 @@
     <span class="rcn-meta">offset <b id="err">-</b> &middot; size <b id="size">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; ahead <b id="ahead">-</b> &middot; detections <b id="fps">-</b> fps</span>
   </div>
   <span class="rcn-spacer"></span>
-  <label class="switch" title="Object detection on the Coral"><input type="checkbox" role="switch" id="detections" disabled><span>Detections</span></label>
+  <button class="rcn-btn quiet small" id="detections" aria-pressed="false" title="Object detection on the Coral" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#target"/></svg>Detections</button>
   <button class="rcn-btn quiet small" onclick="reset()" title="Reload saved settings">Reset</button>
   <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
 </header>
@@ -194,18 +192,18 @@ RcnApi.poll('state', 120, (d) => {
 $('useSize').onclick = () => { if (size !== null) post('params', { safety_area: size }); };
 
 // ---- detections: the car's feature, as on the home page; a change restarts the sensors ----
-const detSwitch = $('detections');
+const detButton = $('detections');
 function showFeature(f) {
   if (f.message && f.message !== feature.message) RcnUi.toast(f.message);
   feature = f;
-  detSwitch.checked = f.state === 'activating' ? f.wanted : f.state === 'active';
-  detSwitch.disabled = !['active', 'inactive'].includes(f.state);
+  detButton.setAttribute('aria-pressed', f.state === 'activating' ? !!f.wanted : f.state === 'active');
+  detButton.disabled = !['active', 'inactive'].includes(f.state);
 }
 const featurePoll = RcnApi.poll('detections', 2000, showFeature, () => showFeature({ state: 'unknown', message: '' }));
-detSwitch.onchange = async () => {
-  const on = detSwitch.checked;
-  if (!confirm(on ? `Turn on detections${feature.camera ? '' : ' and the camera'}?` : 'Turn off detections?')) { detSwitch.checked = !on; return; }
-  detSwitch.disabled = true;
+detButton.onclick = async () => {
+  const on = feature.state !== 'active';
+  if (!confirm(on ? `Turn on detections${feature.camera ? '' : ' and the camera'}?` : 'Turn off detections?')) return;
+  detButton.disabled = true;
   const res = await postJson('detections', { on });
   if (!res.ok) RcnUi.toast(res.message);
   featurePoll.now();
