@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-RACECAR Neo camera label dashboard: collect frames, then label them, YOLO out.
+RACECAR Neo camera label dashboard: collect frames, label them, download the YOLO dataset.
 
-Two-stage workflow on port 8085 (stdlib HTTP + rclpy, wallfollow pattern):
+Three-stage workflow on port 8085 (stdlib HTTP + rclpy, wallfollow pattern):
   Collect: Snap saves the current camera frame to unlabeled/.
   Label:   pick an unlabeled image, drag boxes, save. The file moves to
            images/ with a YOLO label file in labels/ (class_id cx cy w h,
            normalized) and classes.txt stays in sync.
+  Train:   /dataset.zip downloads the labeled images; the page links the
+           training notebook (camlabel.yaml), which runs off the car.
 
 Everything is written under datasets/camlabel in the data root, created at
 startup when absent.
@@ -21,8 +23,10 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 import threading
 from typing import Any
+import zipfile
 
 import cv2
 import numpy as np
@@ -46,6 +50,7 @@ UNLABELED = DATASET / 'unlabeled'
 IMAGES = DATASET / 'images'
 LABELS = DATASET / 'labels'
 
+DATASET_ZIP = 'camlabel_dataset.zip'
 CACHE_FOREVER = 'max-age=31536000, immutable'
 
 _lock = threading.Lock()  # latest frame
@@ -55,7 +60,7 @@ _preview = b''
 _cam_res = [0, 0]
 _thumbs: dict[str, bytes] = {}
 
-_cfg: dict[str, Any] = {'preview_width': 320, 'preview_quality': 45}
+_cfg: dict[str, Any] = {'preview_width': 320, 'preview_quality': 45, 'notebook': ''}
 try:
     _cfg.update(yaml.safe_load((BASE / 'camlabel.yaml').read_text()) or {})
 except OSError:
@@ -175,9 +180,12 @@ class Handler(webui.AppHandler):
                     'preview_width': int(_cfg['preview_width']),
                     'unlabeled': _entries(UNLABELED, 'u*.jpg'),
                     'labeled': _entries(IMAGES, 'img*.jpg'),
+                    'notebook': str(_cfg['notebook'] or ''),
                 }
             )
             self.send(200, body.encode(), 'application/json')
+        elif self.path == '/dataset.zip':
+            self._send_dataset()
         elif self.path.startswith('/uimg?'):
             self._send_file(UNLABELED / f'u{self._query_n()}.jpg')
         elif self.path.startswith('/img?'):
@@ -259,11 +267,32 @@ class Handler(webui.AppHandler):
         else:
             self.send_error(404)
 
+    def _send_dataset(self) -> None:
+        """Send the labeled images, their labels and classes.txt as one ZIP file."""
+        if not _nums(IMAGES, 'img*.jpg'):
+            self.send_error(404)
+            return
+        with tempfile.NamedTemporaryFile(dir=DATASET, prefix='.dataset-', suffix='.zip') as f:
+            with _fs_lock:
+                write_dataset(Path(f.name))
+            self.send_file(Path(f.name), 'application/zip', download=DATASET_ZIP)
+
     def _send_file(self, f: Path) -> None:
         if f.is_file():
             self.send(200, f.read_bytes(), 'image/jpeg', cache=CACHE_FOREVER)
         else:
             self.send_error(404)
+
+
+def write_dataset(target: Path) -> None:
+    """Write the training set as a ZIP file; an image without boxes keeps its empty label file."""
+    with zipfile.ZipFile(target, 'w') as z:  # stored: a JPEG does not compress further
+        classes = DATASET / 'classes.txt'
+        z.writestr('classes.txt', classes.read_text() if classes.exists() else '')
+        for n in _nums(IMAGES, 'img*.jpg'):
+            z.write(IMAGES / f'img{n}.jpg', f'images/img{n}.jpg')
+            label = LABELS / f'img{n}.txt'
+            z.writestr(f'labels/img{n}.txt', label.read_text() if label.is_file() else '')
 
 
 def _ensure_dataset() -> None:

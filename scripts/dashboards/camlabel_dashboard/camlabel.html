@@ -70,6 +70,15 @@
 </div>
 
 <div class="rcn-section">
+  <h2 class="stepped"><span class="step">3</span>Train</h2>
+  <div class="note">Download the dataset. Connect this computer to the internet. Open the training notebook. When it finishes, reconnect to the car and upload the model in Car Follow.</div>
+  <div class="rcn-tools">
+    <button class="rcn-btn primary small" id="dataset" onclick="location.href = 'dataset.zip'" title="Labeled images, labels and class names (.zip)">Download dataset</button>
+    <a class="rcn-btn quiet small" id="notebook" target="_blank" rel="noopener" title="Opens in Google Colab">Training notebook</a>
+  </div>
+</div>
+
+<div class="rcn-section">
   <h2>Unlabeled images (<span id="ucount2">0</span>)</h2>
   <div class="thumbs" id="uthumbs"></div>
 </div>
@@ -272,6 +281,9 @@ function refresh() {
     labeled = d.labeled.map(([n, v]) => (lv[n] = v, n));
     for (const id of ['ucount', 'ucount2']) document.getElementById(id).textContent = unlabeled.length;
     for (const id of ['lcount', 'lcount2']) document.getElementById(id).textContent = labeled.length;
+    document.getElementById('dataset').disabled = !labeled.length;
+    document.getElementById('notebook').hidden = !d.notebook;
+    document.getElementById('notebook').href = d.notebook;
     document.getElementById('res').textContent = d.cam[0] ? `${d.cam[0]}x${d.cam[1]}` : '-';
     document.getElementById('pres').textContent =
       d.cam[0] ? `${d.preview_width}x${Math.round(d.preview_width * d.cam[1] / d.cam[0])}` : `${d.preview_width}px`;

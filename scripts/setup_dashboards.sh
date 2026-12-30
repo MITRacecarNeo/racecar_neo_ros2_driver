@@ -9,8 +9,8 @@
 # Usage:
 #   setup_dashboards.sh                render and install the units
 #
-# Units install stopped and disabled. webteleop, linefollow and wallfollow
-# publish /drive and fight the mux if a second one runs, so enabling is per
+# Units install stopped and disabled. webteleop, linefollow, wallfollow
+# and carfollow publish /drive and fight the mux if a second one runs, so enabling is per
 # unit and deliberate:
 # `racecar service enable wallfollow`.
 #

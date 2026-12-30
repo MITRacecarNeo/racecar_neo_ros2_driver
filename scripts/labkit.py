@@ -31,7 +31,9 @@ T0 = time.monotonic()
 COALESCE_SEC = 1.0
 # The live chart is about 420 px wide; send an even sample of the history.
 HIST_POINTS = 300
+MAX_TEXT = 80
 _SCALAR = re.compile(r'^([A-Za-z_]\w*):([ \t]*)[-\d.eE+]+(.*)$')
+_TEXT = re.compile(r'^([A-Za-z_]\w*):([ \t]*)"[^"]*"(.*)$')
 _LOG_NAME = re.compile(r'Log(\d+)\.csv$')
 
 
@@ -85,12 +87,25 @@ def rewrite_numbers(text: str, values: dict[str, Any], add: Sequence[str] = ()) 
     return ''.join(out)
 
 
+def rewrite_texts(text: str, values: dict[str, str]) -> str:
+    """Return yaml `text` with each `key: "..."` line in `values` set, missing keys appended."""
+    out, left = [], dict(values)
+    for raw in text.splitlines():
+        m = _TEXT.match(raw)
+        if m and m[1] in left:
+            raw = f'{m[1]}:{m[2]}{json.dumps(left.pop(m[1]))}{m[3]}'
+        out.append(raw)
+    out += [f'{key}: {json.dumps(value)}' for key, value in left.items()]
+    return '\n'.join(out) + '\n'
+
+
 class Tuning:
     """
     A lab dashboard's settings.
 
     `keys` are the tunables the page may post, in page order; `int_keys` of
-    them are whole numbers. `clean` clamps the whole dict into range and runs
+    them are whole numbers. `text_keys` are tunables that hold text, written as
+    `key: "text"` in the file. `clean` clamps the whole dict into range and runs
     under the lock. `fixed` keys are never written by save (a setting chosen
     by editing the file).
     """
@@ -105,12 +120,14 @@ class Tuning:
         clean: Callable[[dict[str, Any]], None] = lambda p: None,
         int_keys: Sequence[str] = (),
         fixed: Sequence[str] = (),
+        text_keys: Sequence[str] = (),
     ) -> None:
         self.defaults = defaults
         self.path = car_profile.dashboard_settings(name)
         self.keys = tuple(keys)
         self.int_keys = frozenset(int_keys)
         self.fixed = frozenset(fixed)
+        self.text_keys = tuple(text_keys)
         self.params: dict[str, Any] = {}
         self._lock = lock
         self._marks = marks
@@ -134,6 +151,8 @@ class Tuning:
         with self._lock:
             values = {k: v for k, v in self.params.items() if k not in self.fixed}
             text = rewrite_numbers(self.path.read_text(), values, add=self.keys)
+            if self.text_keys:
+                text = rewrite_texts(text, {k: str(values[k]) for k in self.text_keys})
         car_profile.write_text(self.path, text)
 
     def update(self, data: dict[str, Any]) -> list[str]:
@@ -143,9 +162,18 @@ class Tuning:
             for k in self.keys:
                 if k in data:
                     self.params[k] = int(data[k]) if k in self.int_keys else float(data[k])
+            for k in self.text_keys:
+                if k in data:
+                    # A quote or a line break would break the file's `key: "text"` line.
+                    self.params[k] = re.sub(r'["\\\x00-\x1f]', '', str(data[k]))[:MAX_TEXT]
             self._clean(self.params)
             changed = [
                 f'{k} {self.params[k]:g}' for k in self.keys if before.get(k) != self.params[k]
+            ]
+            changed += [
+                f'{k} {self.params[k] or "all"}'
+                for k in self.text_keys
+                if before.get(k) != self.params[k]
             ]
             if changed:
                 self._marks.add(', '.join(changed))

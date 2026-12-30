@@ -296,7 +296,7 @@ follows the same rule. The mux is unchanged.
 `racecar_neo_ros2_driver/drive_lease.py` lets one source at a time publish
 `/drive`: a record in `/run/racecar/drive_lease.json` with the holder and a
 heartbeat, free once the heartbeat is 1 s old. `DriveGate` is the check before
-every publish (Web Teleop, Line Follow, Wall Follow, the Drive panels);
+every publish (Web Teleop, Line Follow, Wall Follow, Car Follow, the Drive panels);
 dynamics calibration and `nav_bridge_node` use `DriveLease`. The first to take
 it holds it; the second is refused with the holder's name. A source refused or
 cut off while moving stays off until its command is zero. Without the folder
@@ -638,10 +638,10 @@ the rule grants exactly the startable apps.
 
 ### Lab dashboards
 
-Four dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
+Five dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
 by `scripts/setup_dashboards.sh`: `webteleop` on 8081, `linefollow` on 8082,
-`wallfollow` on 8083 and `camlabel` on 8085, beside the driver's own dashboard
-on 8080 and the map viewer on 8084. The first three publish `/drive` and so
+`wallfollow` on 8083, `carfollow` on 8094 and `camlabel` on 8085, beside the
+driver's own dashboard on 8080 and the map viewer on 8084. The first four publish `/drive` and so
 are mutually exclusive; a second publisher fights the mux, and both
 `racecar service start` and the 8080 apps page (`open_app` in
 `scripts/dashboard.py`) keep one at a time. Autonomy is exclusive with them
@@ -699,11 +699,18 @@ sources are fresh within `source_timeout_sec`, and passes a single source
 through untouched when only one is. RealSense bias correction is applied in the
 subscription callback, once per message.
 
-`edgetpu_node` infers at `inference_rate_hz` (15) rather than at the camera's
+`edgetpu_node` infers at `inference_rate_hz` (30) rather than at the camera's
 60 fps. Frames above the rate are dropped before the decode, and the
 stale-input watchdog still stamps every frame, so it reports on the camera
 rather than on the rate gate. `diagnose.py`'s nominal for
 `/edgetpu/inference` tracks the same number.
+
+`racecar_neo_ros2_driver/detection_model.py` holds what a model file is: the
+shipped and uploaded files, class names, the check before a file is used, and
+the decoding of EfficientDet, YOLO and YOLOv9 outputs. It needs neither ROS nor
+the Edge TPU. Setting `model_path` and `labels_path` on the running node loads
+another model; Car Follow does this and keeps the choice in the car profile's
+`params/edgetpu.yaml`.
 
 ## Display path
 
@@ -750,10 +757,10 @@ patterns on `/dotmatrix/pixels`.
 | `/pit/stall` | `diagnostic_msgs/DiagnosticStatus` (latched, on change; state, name, seconds_left, trips) | `pit_node` | user code, test logs |
 | `/odom` | `nav_msgs/Odometry` | `pit_node` | lab dashboards, user code |
 | `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | user code |
-| `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, user code |
+| `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, `carfollow`, `camlabel`, user code |
 | `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, user code |
-| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, user code |
-| `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, user code |
+| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `carfollow`, user code |
+| `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, `carfollow`, user code |
 | `/dotmatrix/text`, `/dotmatrix/pixels` | `std_msgs/String`, `UInt8MultiArray` | user code | `dotmatrix_node` |
 | `/dotmatrix/frame`, `/led/pixels` | `std_msgs/UInt8MultiArray` | `dotmatrix_node`, user code | `pit_node` |
 | `/dotmatrix/alert`, `/led/alert` | `std_msgs/UInt8MultiArray` (8 x 24 pixels, one byte each; 84 RGB triplets) | `battery_guard.py` | `pit_node` |
@@ -988,8 +995,8 @@ which `autonomy_node` writes each second, so a crash loses at most the time
 since the last autosave. `scripts/polkit/49-racecar-autonomy.rules` lets the
 `racecar` user start, stop, and restart this one unit without sudo.
 
-Beside them: the three lab-dashboard units (`racecar-webteleop`,
-`racecar-linefollow`, `racecar-wallfollow`), rendered by
+Beside them: the driving lab-dashboard units (`racecar-webteleop`,
+`racecar-linefollow`, `racecar-wallfollow`, `racecar-carfollow`), rendered by
 `setup_dashboards.sh` and installed disabled, and
 `scripts/racecar-eth-monitor.service`, a diagnostic that no setup phase
 installs.
@@ -1336,6 +1343,7 @@ under the root, created if absent. The student library's
 | `bags/` | `scripts/racecar_log.py` (`RACECAR_LOG_DIR`, `--dir` override) |
 | `maps/` | `maps.py`, `scripts/map_control.py` (`RACECAR_MAP_ROOT` overrides) |
 | `datasets/camlabel/` | the camlabel dashboard |
+| `models/detection/` | detection models uploaded in the carfollow dashboard |
 | `dashboards/<name>/` | lab dashboard CSV logs |
 | `slam_eval/` | `scripts/validation/slam_eval.py`, `slam_session.py` |
 | `images/` | lab programs, through the library's `rc_utils.get_data_dir("images")` |
@@ -1443,8 +1451,8 @@ racecar_neo_ros2_driver/
 │   │                          check); run from source
 │   └── dashboards/            lab-dashboard checkouts (gitignored)
 ├── test/                      pytest suite (ament convention; not tests/)
-├── models/                    EdgeTPU models: COCO EfficientDet-Lite0 (default)
-│                              and the single-class generic model, with labels
+├── models/                    EdgeTPU models: single-class car EfficientDet-Lite0
+│                              (default) and the COCO one, with labels
 ├── depend/                    vendored Coral debs and wheels
 ├── resource/                  ament index marker
 ├── docs/                      this file, changelog, troubleshooting,

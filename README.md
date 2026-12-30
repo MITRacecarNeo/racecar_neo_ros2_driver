@@ -84,7 +84,7 @@ Display node subscribes:
 Safety and uptime layers:
 - **Mux** enforces speed/steer limits and gates commands behind controller bumpers; zeroes output on joystick disconnect (500 ms timeout).
 - **Watchdog** (`scripts/watchdog.py`) supervises 7 nodes with two liveness signals (ROS topic + the node's entry-point path in `/proc`) and restarts a node when either fails. A 60 s startup grace, backoff of 30, 60, 120 and 240 s between restarts, and a give-up after 5 restarts that do not hold 60 s, re-armed by replugging the device or restarting teleop. Logs on state changes only, skips subsystems disabled at launch, and writes `~/logs/latest/watchdog_state.json`, which `racecar status` and the dashboard read. SIGTERM to SIGKILL escalation, FastRTPS SHM orphan sweep every 60 s, Pi 5 PMIC under-voltage alarm. Restart is skipped when the device is physically missing.
-- **Seven core systemd units** (`racecar-{data,teleop,watchdog,dashboard,jupyter,mapview,battery-guard}.service`), enabled at boot. `racecar-data` records the data root first; the watchdog is wired with `BindsTo=` so it stops with teleop, and `Wants=` so it starts with teleop. `racecar-autonomy.service` installs disabled and starts on demand. Four more units carry the lab dashboards; they install disabled and start from the 8080 apps page.
+- **Seven core systemd units** (`racecar-{data,teleop,watchdog,dashboard,jupyter,mapview,battery-guard}.service`), enabled at boot. `racecar-data` records the data root first; the watchdog is wired with `BindsTo=` so it stops with teleop, and `Wants=` so it starts with teleop. `racecar-autonomy.service` installs disabled and starts on demand. Five more units carry the lab dashboards; they install disabled and start from the 8080 apps page.
 - **Launch wrapper** (`scripts/launch_teleop.sh`) creates `~/logs/<timestamp>/`, updates `~/logs/latest` atomically, sweeps FastRTPS SHM orphans, and `exec`s `ros2 launch` so systemd tracks the launch PID directly.
 - **Battery guard** (`scripts/battery_guard.py`, `racecar-battery-guard.service`) warns at 15 minutes of battery left and turns the car off safely at 7.1 V; see [Low-battery shutdown](#low-battery-shutdown).
 - **Web dashboard** at `http://<robot>:8080`: 9 node cards, 9 topic-rate rows, System Health (data drive, RTC battery, Pi under-voltage alarm), watchdog log tail. Auto-refresh.
@@ -468,7 +468,7 @@ through each of these addresses.
 
 **Addresses.** Every app has a name address on port 80 as well as its port:
 `/home/`, `/profile/`, `/jupyter/`, `/files/`, `/terminal/`, `/webteleop/`,
-`/linefollow/`, `/wallfollow/`, `/camlabel/`, `/mapper/`. The names come
+`/linefollow/`, `/wallfollow/`, `/carfollow/`, `/camlabel/`, `/mapper/`. The names come
 from the `path` field of `config/apps.yaml`; `racecar setup web` writes the
 nginx site after an app is added.
 
@@ -603,7 +603,7 @@ refreshes every 60 s, since the cell voltage changes over weeks.
 
 ## Lab dashboards
 
-Four browser-based labs in `scripts/dashboards/`, installed as `racecar-*`
+Five browser-based labs in `scripts/dashboards/`, installed as `racecar-*`
 systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 [docs/dashboards.md](docs/dashboards.md).
 
@@ -612,6 +612,7 @@ systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 | `webteleop` | 8081 | `/camera/color`, `/camera/depth`, `/scan`, `/odom`, `/edgetpu/inference` | `/drive` |
 | `linefollow` | 8082 | `/camera/color`, `/odom` | `/drive` |
 | `wallfollow` | 8083 | `/scan`, `/odom` | `/drive` |
+| `carfollow` | 8094 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom` | `/drive`; stores uploaded models in `models/detection/` under the [data root](#car-data) |
 | `camlabel` | 8085 | `/camera/color` | nothing; saves frames and labels to `datasets/camlabel/` under the [data root](#car-data) |
 
 Install (also runs as phase 12 of `setup_all.sh`):
@@ -623,8 +624,8 @@ racecar setup dashboards          # install the units, stopped and disabled
 The install also stops, disables and removes the units of the three retired
 dashboards (`eps`, `pursuit`, `smartfollow`) if a car still has them.
 
-`webteleop`, `linefollow` and `wallfollow` publish `/drive`, so only one runs
-at a time. `camlabel` runs alongside any of them.
+`webteleop`, `linefollow`, `wallfollow` and `carfollow` publish `/drive`, so only
+one runs at a time. `camlabel` runs alongside any of them.
 
 Run one:
 
@@ -635,7 +636,7 @@ racecar service logs wallfollow
 racecar service stop wallfollow
 ```
 
-**One at a time.** All three publish `/drive`, and a second publisher fights the
+**One at a time.** All four publish `/drive`, and a second publisher fights the
 mux, so `racecar service start` stops the others before starting the one you
 asked for. Units install disabled; `racecar service enable <name>` makes one
 survive a reboot, and bare `racecar service enable` covers only the core six.
@@ -648,6 +649,12 @@ zeroes the output when `/joy` or the active source goes stale. See
 [car profile](#car-profile); the shipped `<name>.yaml` keeps the defaults. Expect to
 retune `max_mps`, `kp`, `kd`, `lookahead` and the `linefollow` HSV thresholds
 per car. Logs go to `dashboards/<name>/` under the [data root](#car-data).
+
+**Detection models.** Car Follow lists the models on the car, loads one while
+detections run, and takes uploads. Camera Label downloads the labeled pictures
+and links the training notebook, which runs in Google Colab on a computer with
+an internet connection. Steps:
+`scripts/dashboards/carfollow_dashboard/README.md`, "Model Training".
 
 ## Autonomy gate
 

@@ -334,16 +334,18 @@ document.querySelector('main').addEventListener('click', (e) => {
       : `Stop localizing and open ${app.name}?`;
     if (!confirm(ask)) return;
   }
-  const needsCamera = app.needs === 'camera' && !live(app) && featureState('camera') === 'inactive';
-  if (needsCamera && !confirm(`Turn on the camera and open ${app.name}?`)) return;
+  const turnOn = !live(app) && app.needs && featureState(app.needs) === 'inactive' ? app.needs : '';
+  const both = turnOn === 'detections' && featureState('camera') !== 'active';
+  if (turnOn && !confirm(`Turn on ${both ? 'detections and the camera' : featureWords(turnOn)} and open ${app.name}?`)) return;
   // Opened from the click so the browser allows the new tab.
   window.open(`launch?app=${encodeURIComponent(app.id)}`, '_blank');
-  if (needsCamera) setFeature({ feature: 'camera', on: true });
+  if (turnOn) setFeature({ feature: turnOn, on: true });
 });
 
 // -- features: camera and detections restart teleop; autonomy is its own service --
 let features = [];
 let featureMessage = '';
+const featureWords = (id) => (id === 'camera' ? 'the camera' : 'detections');
 function featureState(id) { return (features.find((f) => f.id === id) || {}).state; }
 function renderFeatures(view) {
   if (!view) return;
@@ -400,13 +402,15 @@ $('features').addEventListener('click', (e) => {
   if (!f || f.state === 'activating') return;
   if (f.id === 'autonomy') { autonomyClick(f); return; }
   const on = f.state !== 'active';
-  const what = f.id === 'camera' ? 'the camera' : f.name.toLowerCase();
-  let ask = `Turn ${on ? 'on' : 'off'} ${what}?`;
+  let ask = `Turn on ${featureWords(f.id)}?`;
   if (on && f.id === 'detections' && featureState('camera') !== 'active') ask = 'Turn on detections and the camera?';
-  if (!on && f.id === 'camera') {
-    const both = featureState('detections') === 'active' ? 'the camera and detections' : 'the camera';
-    const users = apps.filter((a) => a.needs === 'camera' && live(a)).map((a) => a.name);
-    ask = users.length ? `Turn off ${both} while ${users.join(' and ')} ${users.length > 1 ? 'use' : 'uses'} it?` : `Turn off ${both}?`;
+  if (!on) {
+    // Detections stop with the camera, so its users include theirs.
+    const camera = f.id === 'camera';
+    const both = camera && featureState('detections') === 'active';
+    const what = both ? 'the camera and detections' : featureWords(f.id);
+    const users = apps.filter((a) => (camera ? a.needs : a.needs === f.id) && live(a)).map((a) => a.name);
+    ask = users.length ? `Turn off ${what} while ${users.join(' and ')} ${users.length > 1 ? 'use' : 'uses'} ${both || !camera ? 'them' : 'it'}?` : `Turn off ${what}?`;
   }
   if (confirm(ask)) setFeature({ feature: f.id, on });
 });

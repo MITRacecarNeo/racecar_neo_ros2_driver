@@ -589,6 +589,7 @@ class TestDashboardScript:
         'teleop_dashboard': ('racecar-webteleop', '8081'),
         'linefollow_dashboard': ('racecar-linefollow', '8082'),
         'wallfollow_dashboard': ('racecar-wallfollow', '8083'),
+        'carfollow_dashboard': ('racecar-carfollow', '8094'),
         'camlabel_dashboard': ('racecar-camlabel', '8085'),
     }
 
@@ -597,7 +598,7 @@ class TestDashboardScript:
         return self.SCRIPT.read_text()
 
     def test_never_enables_or_starts(self, text):
-        # All three publish /drive; enabling them all would put three
+        # Four of them publish /drive; enabling them all would put four
         # publishers on the mux at boot.
         assert 'systemctl enable' not in text
         assert 'systemctl start' not in text
@@ -673,7 +674,7 @@ class TestDashboardScript:
             assert retired in flake8
             assert retired in pep257
             assert pyproject.count(retired) == 3  # black, ruff, mypy
-        for shipped in ('teleop', 'linefollow', 'wallfollow', 'camlabel'):
+        for shipped in ('teleop', 'linefollow', 'wallfollow', 'carfollow', 'camlabel'):
             assert f'{shipped}_dashboard' not in flake8 + pep257 + pyproject
 
     def _retired(self, tmp_path, installed):

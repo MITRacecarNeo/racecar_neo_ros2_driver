@@ -97,6 +97,7 @@ def test_pages_link_shared_files_with_the_asset_version(webui):
         scripts / 'dashboards' / 'teleop_dashboard' / 'teleop.html',
         scripts / 'dashboards' / 'linefollow_dashboard' / 'linefollow.html',
         scripts / 'dashboards' / 'wallfollow_dashboard' / 'wallfollow.html',
+        scripts / 'dashboards' / 'carfollow_dashboard' / 'carfollow.html',
         scripts / 'dashboards' / 'camlabel_dashboard' / 'camlabel.html',
         scripts / 'terminal.html',
         scripts / 'terminal_login.html',
@@ -115,6 +116,7 @@ def test_lab_pages_show_a_closed_screen():
         'teleop_dashboard/teleop.html',
         'linefollow_dashboard/linefollow.html',
         'wallfollow_dashboard/wallfollow.html',
+        'carfollow_dashboard/carfollow.html',
         'camlabel_dashboard/camlabel.html',
     ):
         text = (dashboards / page).read_text()
@@ -127,6 +129,7 @@ def test_driving_lab_pages_keep_the_override_alive():
         'teleop_dashboard/teleop.html',
         'linefollow_dashboard/linefollow.html',
         'wallfollow_dashboard/wallfollow.html',
+        'carfollow_dashboard/carfollow.html',
     ):
         assert 'ui/override.js?v=' in (dashboards / page).read_text(), page
 
@@ -139,6 +142,7 @@ PAGES = (
     'dashboards/teleop_dashboard/teleop.html',
     'dashboards/linefollow_dashboard/linefollow.html',
     'dashboards/wallfollow_dashboard/wallfollow.html',
+    'dashboards/carfollow_dashboard/carfollow.html',
     'dashboards/camlabel_dashboard/camlabel.html',
     'terminal.html',
     'capture.html',
@@ -184,6 +188,7 @@ def test_driving_pages_show_who_drives():
         'dashboards/teleop_dashboard/teleop.html': 'Web Teleop',
         'dashboards/linefollow_dashboard/linefollow.html': 'Line Follow',
         'dashboards/wallfollow_dashboard/wallfollow.html': 'Wall Follow',
+        'dashboards/carfollow_dashboard/carfollow.html': 'Car Follow',
     }
     for page in PAGES:
         text = (scripts / page).read_text()
@@ -205,6 +210,7 @@ def test_override_banner_only_on_8080_and_driving_pages():
         'dashboards/teleop_dashboard/teleop.html',
         'dashboards/linefollow_dashboard/linefollow.html',
         'dashboards/wallfollow_dashboard/wallfollow.html',
+        'dashboards/carfollow_dashboard/carfollow.html',
     }
     for page in (*PAGES, 'terminal_login.html'):
         assert ('ui/override.js?v=' in (scripts / page).read_text()) == (page in driving), page
@@ -552,6 +558,7 @@ LABS = {
     'teleop': 'teleop_dashboard/teleop',
     'linefollow': 'linefollow_dashboard/linefollow',
     'wallfollow': 'wallfollow_dashboard/wallfollow',
+    'carfollow': 'carfollow_dashboard/carfollow',
 }
 
 

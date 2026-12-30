@@ -24,7 +24,7 @@
 #   exclusive   publishes /drive: one runs at a time, and mapping or
 #               localization stops it
 #   startable   8080 may start it (polkit grants start and stop)
-#   needs       a feature it needs on (camera)
+#   needs       a feature it needs on (camera, or detections with the camera)
 #   dir, script lab dashboards only: folder under scripts/dashboards/ and the
 #               script the rendered unit runs (setup_dashboards.sh)
 
@@ -176,6 +176,20 @@ apps:
     desc: Follow walls with the lidar
     dir: wallfollow_dashboard
     script: wallfollow.py
+
+  - id: carfollow
+    name: Car Follow
+    icon: target
+    port: 8094
+    path: carfollow
+    group: dashboards
+    unit: racecar-carfollow
+    exclusive: true
+    startable: true
+    desc: Follow a car or another object with a detection model
+    needs: detections
+    dir: carfollow_dashboard
+    script: carfollow.py
 
   - id: mapview
     name: Mapper

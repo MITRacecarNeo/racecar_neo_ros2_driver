@@ -25,7 +25,7 @@ class TestRegistry:
             assert set(REQUIRED) <= set(a), a['id']
             assert a['group'] in ('core', 'tools', 'dashboards', 'autonomy'), a['id']
             assert isinstance(a['exclusive'], bool) and isinstance(a['startable'], bool)
-            assert a['needs'] in (None, 'camera'), a['id']
+            assert a['needs'] in (None, 'camera', 'detections'), a['id']
 
     def test_ids_ports_and_units_are_unique(self):
         listed = apps.all_apps()
@@ -54,11 +54,11 @@ class TestRegistry:
 
     def test_driving_apps_are_the_exclusive_ones(self):
         ids = [a['id'] for a in apps.driving_apps()]
-        assert ids == ['webteleop', 'linefollow', 'wallfollow', 'planner']
+        assert ids == ['webteleop', 'linefollow', 'wallfollow', 'carfollow', 'planner']
 
     def test_manual_driving_apps_leave_out_autonomy(self):
         ids = [a['id'] for a in apps.manual_driving_apps()]
-        assert ids == ['webteleop', 'linefollow', 'wallfollow']
+        assert ids == ['webteleop', 'linefollow', 'wallfollow', 'carfollow']
 
     def test_callers_get_copies(self):
         apps.all_apps()[0]['name'] = 'changed'
@@ -106,6 +106,7 @@ class TestCli:
             'racecar-webteleop\t8081',
             'racecar-linefollow\t8082',
             'racecar-wallfollow\t8083',
+            'racecar-carfollow\t8094',
             'racecar-planner\t8090',
         ]
 

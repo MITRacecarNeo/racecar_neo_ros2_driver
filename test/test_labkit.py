@@ -4,6 +4,7 @@ import threading
 
 from conftest import load_script
 import pytest
+import yaml
 
 labkit = load_script('labkit')
 
@@ -87,6 +88,22 @@ class TestRewriteNumbers:
 
     def test_booleans_are_left_alone(self):
         assert labkit.rewrite_numbers('on: 1\n', {'on': True}) == 'on: 1\n'
+
+
+class TestRewriteTexts:
+    def test_sets_the_text_and_keeps_the_comment(self):
+        text = labkit.rewrite_texts('kind: ""   # what\nspeed: 1\n', {'kind': 'stop sign'})
+        assert text == 'kind: "stop sign"   # what\nspeed: 1\n'
+
+    def test_appends_a_key_the_file_lacks(self):
+        assert labkit.rewrite_texts('speed: 1\n', {'kind': 'car'}) == 'speed: 1\nkind: "car"\n'
+
+    def test_a_posted_text_cannot_break_the_file(self, tuning):
+        tuning.text_keys = ('kind',)
+        tuning.params['kind'] = ''
+        assert tuning.update({'kind': 'a"\nspeed: 9\\'}) == ['kind aspeed: 9']
+        tuning.save()
+        assert yaml.safe_load(tuning.path.read_text())['kind'] == 'aspeed: 9'
 
 
 class TestTuning:

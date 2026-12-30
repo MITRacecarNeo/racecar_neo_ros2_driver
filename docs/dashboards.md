@@ -1,7 +1,7 @@
 # Lab dashboards
 
 Internals of the lab dashboards in `scripts/dashboards/`: webteleop
-(8081), linefollow (8082), and wallfollow (8083). camlabel (8085) is
+(8081), linefollow (8082), wallfollow (8083), and carfollow (8094). camlabel (8085) is
 described in its own README. Install and use: README,
 "Lab dashboards". Unit install: `scripts/setup_dashboards.sh`.
 
@@ -14,6 +14,7 @@ described in its own README. Install and use: README,
 - [webteleop](#webteleop)
 - [linefollow](#linefollow)
 - [wallfollow](#wallfollow)
+- [carfollow](#carfollow)
 - [Tests](#tests)
 
 ## Shared structure
@@ -96,8 +97,8 @@ in front reports at raw 180, one off the car's right at raw +90. Helpers in
 `racecar_neo_ros2_driver/frames.py`: `laser_mount()`, `student_deg()`,
 `raw_rad()` and `student_scan()`; the map viewer and 8080 Overview read the
 same mount. Indices and angles come from each message's `angle_min` and
-`angle_increment`, so nothing assumes a sweep width. webteleop and wallfollow
-read the lidar; linefollow does not. The student library's `LidarReal` turns
+`angle_increment`, so nothing assumes a sweep width. webteleop, wallfollow
+and carfollow read the lidar; linefollow does not. The student library's `LidarReal` turns
 its samples by the same yaw, read from the base_link to laser transform on
 `/tf_static`.
 
@@ -249,8 +250,34 @@ switch in the page, since they read the tune panel differently).
 - The lidar view draws the rays the controller used and the heading it chose,
   so a wrong turn is diagnosed by seeing which ray it believed.
 
+## carfollow
+
+Follow an object found by the detection model.
+
+```
+/edgetpu/inference ─▶ _det_cb ─▶ pick_target ─▶ steer, box size ─┐
+/scan ─▶ _scan_cb ─▶ distance_ahead ─────────────────────────────┤
+                                                                 ▼
+             15 Hz timer ─▶ situation ─▶ step (throttle) ─▶ /drive
+                                                                 │
+/camera/color ─▶ _image_cb ─▶ draw_overlay ─▶ GET /frame         ▼
+/diagnostics ─▶ _diag_cb ─▶ model name, ms ─▶ GET /models   GET /state
+
+POST /models/use ─▶ set model_path, labels_path on edgetpu_node
+                       └─ accepted ─▶ params/edgetpu.yaml in the car profile
+POST /models/upload ─▶ .part file ─▶ detection_model.problem ─▶ models/detection/
+```
+
+- `situation` returns the first stop that applies; the timer applies it, so a
+  silent topic stops the car as a lost target does.
+- `angle_kd` works on the change per 1/15 s, whatever the detection rate.
+- `edgetpu_node` loads a model in its parameter callback and refuses one it
+  cannot run, keeping the old one. The choice is saved only after it loads.
+- A saved model that no longer loads at start is replaced by the shipped one,
+  with an error in the log.
+
 ## Tests
 
-`test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`, and
-`test_dashboard_wallfollow.py` load each module by path and need no ROS graph,
+`test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`,
+`test_dashboard_wallfollow.py` and `test_dashboard_carfollow.py` load each module by path and need no ROS graph,
 camera, or browser.

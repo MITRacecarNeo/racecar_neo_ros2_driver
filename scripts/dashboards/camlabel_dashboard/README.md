@@ -8,7 +8,7 @@ Image capture and labeling as a service for the RACECAR Neo, on port 8085. Stude
 - [Workflow](#workflow)
 - [Settings](#settings)
 - [Dataset](#dataset)
-- [Training parameters](#training-parameters)
+- [Training](#training)
 
 ## Service control
 
@@ -44,10 +44,14 @@ Saved on the car in `datasets/camlabel/` under the data root (`racecar data path
 - `images/imgN.jpg`: the frame as captured, full camera resolution JPEG, no boxes burned in
 - `labels/imgN.txt`: YOLO format, one line per box: `class_id cx cy w h`, normalized 0..1
 - `classes.txt`: one class name per line, id = line number
-- `train_params.txt`: training parameters saved from the dashboard
 
 This layout trains directly with ultralytics by pointing a data.yaml at it.
 
-## Training parameters
+## Training
 
-The bottom card holds the common YOLO parameters (model, epochs, batch, image size, learning rate, splits, augmentations), each with a short description. Save params writes them to `train_params.txt` in that folder. A rough training time estimate for a Jetson Orin Nano updates live as values change.
+1. Click **Download dataset**. The ZIP file holds `images/`, `labels/` and `classes.txt`.
+2. Connect the computer to the internet. Click **Training notebook**.
+3. Run the notebook. It trains a YOLO26n model and compiles it for the Edge TPU.
+4. Reconnect to the car. Upload the model in Car Follow.
+
+`notebook` in `camlabel.yaml` sets the notebook's address. Details: the Car Follow README, "Model Training".

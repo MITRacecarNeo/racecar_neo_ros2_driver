@@ -8,11 +8,8 @@ import pytest
 from racecar_neo_ros2_driver.edgetpu_node import (
     EdgeTPUNode,
     image_msg_to_rgb,
-    load_labels,
-    map_output_tensors,
     pauses_for,
     resize_rgb,
-    roles_from_names,
 )
 from sensor_msgs.msg import Image
 
@@ -75,56 +72,6 @@ class TestResizeRgb:
         assert out.shape == (16, 16, 3)
 
 
-class TestLoadLabels:
-    def test_one_per_line(self, tmp_path):
-        f = tmp_path / 'labels.txt'
-        f.write_text('cat\ndog\nbird\n')
-        assert load_labels(str(f)) == {0: 'cat', 1: 'dog', 2: 'bird'}
-
-    def test_blank_lines_skipped_but_indices_consume_position(self, tmp_path):
-        # Blank lines are dropped but still advance the class index.
-        f = tmp_path / 'labels.txt'
-        f.write_text('cat\n\ndog\n')
-        labels = load_labels(str(f))
-        assert labels == {0: 'cat', 2: 'dog'}
-
-    def test_strips_whitespace(self, tmp_path):
-        f = tmp_path / 'labels.txt'
-        f.write_text('  cat  \n  dog  \n')
-        assert load_labels(str(f)) == {0: 'cat', 1: 'dog'}
-
-
-class TestMapOutputTensors:
-    @staticmethod
-    def _od(shape):
-        # Mimic the dict shape returned by tflite get_output_details().
-        return {'shape': np.array(shape)}
-
-    def test_efficientdet_lite_layout(self):
-        # EfficientDet-Lite0 emits (1,25) scores, (1,25,4) boxes, (1,) count, (1,25) classes.
-        details = [
-            self._od((1, 25)),  # scores
-            self._od((1, 25, 4)),  # boxes
-            self._od((1,)),  # count
-            self._od((1, 25)),  # classes
-        ]
-        boxes, scores, classes, count = map_output_tensors(details)
-        assert boxes == 1
-        assert scores == 0
-        assert classes == 3
-        assert count == 2
-
-    def test_missing_boxes_raises(self):
-        details = [self._od((1, 25)), self._od((1, 25)), self._od((1,))]
-        with pytest.raises(ValueError):
-            map_output_tensors(details)
-
-    def test_missing_scores_raises(self):
-        details = [self._od((1, 25, 4)), self._od((1,))]
-        with pytest.raises(ValueError):
-            map_output_tensors(details)
-
-
 class _Gate:
     """The rate gate alone, without a node, a TPU or a ROS graph."""
 
@@ -154,9 +101,14 @@ class TestInferenceRateCap:
         assert g._rate_limited(now=100.0) is False  # inferred
         assert g._rate_limited(now=100.05) is True  # too soon
         assert g._rate_limited(now=100.09) is True  # still too soon
-        # 100.10 - 100.0 falls just short of 0.1 in binary float, so the
-        # first frame past the interval is 100.11.
-        assert g._rate_limited(now=100.11) is False  # a full interval on
+        assert g._rate_limited(now=100.10) is False  # a full interval on
+
+    def test_a_frame_a_little_early_is_kept(self):
+        """A 60 fps camera jitters; at 30 Hz every second frame must still count."""
+        g = _Gate(30.0)
+        jitter = [0.0, 0.002, -0.001, 0.001, -0.002]
+        kept = [n for n in range(60) if not g._rate_limited(100.0 + n / 60 + jitter[n % 5])]
+        assert kept == list(range(0, 60, 2))
 
     def test_zero_disables_the_cap(self):
         g = _Gate(0.0)
@@ -170,9 +122,9 @@ class TestInferenceRateCap:
 
 
 class TestShippedConfig:
-    def test_the_shipped_config_caps_at_15(self):
+    def test_the_shipped_config_caps_at_30(self):
         cfg = (MODELS.parent / 'config' / 'edgetpu.yaml').read_text()
-        assert re.search(r'^\s*inference_rate_hz:\s*15\.0\s*$', cfg, re.M)
+        assert re.search(r'^\s*inference_rate_hz:\s*30\.0\s*$', cfg, re.M)
 
     def test_the_diagnostic_nominal_matches_the_cap(self):
         """A nominal above the cap would fail a healthy car."""
@@ -187,82 +139,6 @@ class TestShippedConfig:
     def test_the_shipped_score_threshold(self):
         cfg = (MODELS.parent / 'config' / 'edgetpu.yaml').read_text()
         assert re.search(r'^\s*score_threshold:\s*0\.4\s*$', cfg, re.M)
-
-
-def _named(shape, suffix):
-    return {'shape': np.array(shape), 'name': f'StatefulPartitionedCall:{suffix}'}
-
-
-class TestRolesFromNames:
-    """
-    The name suffix is what separates scores from classes.
-
-    Both share the shape (1, N), so shape alone can only guess by position,
-    and the two models this repository ships report them in opposite orders.
-    """
-
-    def test_names_beat_position(self):
-        # The COCO model's order: boxes, classes, scores, count. Position
-        # would call index 1 the scores; the name says it is the classes.
-        details = [_named((1, 25, 4), 3), _named((1, 25), 2), _named((1, 25), 1), _named((1,), 0)]
-        boxes, scores, classes, count = map_output_tensors(details)
-        assert (boxes, scores, classes, count) == (0, 2, 1, 3)
-
-    def test_shapes_must_agree_with_the_names(self):
-        # A name claiming :3 on a tensor that is not (1, N, 4) is not
-        # trustworthy, so the mapping falls back to shape.
-        details = [_named((1, 25), 3), _named((1, 25), 2), _named((1, 25, 4), 1), _named((1,), 0)]
-        assert roles_from_names(details) is None
-
-    def test_unnamed_outputs_fall_back_to_shape(self):
-        details = [
-            {'shape': np.array((1, 25, 4))},
-            {'shape': np.array((1, 25))},
-            {'shape': np.array((1, 25))},
-            {'shape': np.array((1,))},
-        ]
-        assert roles_from_names(details) is None
-        assert map_output_tensors(details) == (0, 1, 2, 3)
-
-    def test_duplicate_suffixes_are_rejected(self):
-        details = [_named((1, 25, 4), 3), _named((1, 25), 1), _named((1, 25), 1), _named((1,), 0)]
-        assert roles_from_names(details) is None
-
-
-class TestShippedModels:
-    """
-    Pin the mapping against the real files, not a hand-written stub.
-
-    Both models are EdgeTPU-compiled, so they cannot be run without the
-    accelerator, but their output metadata reads on any machine.
-    """
-
-    @staticmethod
-    def _details(name):
-        tflite = pytest.importorskip('tflite_runtime.interpreter')
-        path = MODELS / name
-        if not path.is_file():
-            pytest.skip(f'{name} not present')
-        return tflite.Interpreter(model_path=str(path)).get_output_details()
-
-    @pytest.mark.parametrize(
-        'model',
-        [
-            'efficientdet_lite0_320_coco_edgetpu.tflite',
-            'efficientdet_lite0_generic_edgetpu.tflite',
-        ],
-    )
-    def test_scores_and_classes_are_not_swapped(self, model):
-        details = self._details(model)
-        _, scores, classes, _ = map_output_tensors(details)
-        assert details[scores]['name'].endswith(':1')
-        assert details[classes]['name'].endswith(':2')
-
-    def test_coco_labels_cover_every_class_the_model_can_emit(self):
-        labels = load_labels(str(MODELS / 'coco_labels.txt'))
-        assert len(labels) == 90
-        assert labels[0] == 'person'
-        assert labels[2] == 'car'
 
 
 class _Pausable:

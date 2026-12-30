@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- Car Follow (Dashboards, port 8094): the car follows an object found by a
+  detection model on the Coral, with a choice of class. It stops at a set
+  target size, for anything close ahead on the lidar, and after the target is
+  lost for a set time.
+- Detection models on the Car Follow page: a list with classes and time per
+  image, upload with a check of the file, and a change of model without a
+  restart. The choice is kept in the car profile.
+- `edgetpu_node` reads YOLO26, YOLO11, YOLOv8 and YOLOv9-s models compiled for
+  the Edge TPU, takes class names from the model, and loads another model when
+  `model_path` is set (`racecar_neo_ros2_driver/detection_model.py`).
+- Camera Label: Download dataset (labeled pictures, labels and class names as
+  one ZIP file) and a link to the training notebook.
 - `racecar check drive`, and Drive check on the Checks page: one short drive
   rates the odometry and steering values against the lidar and names the
   calibration to repeat. Its verdict counts as both calibrations' check.
@@ -98,6 +110,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Detections start with the car-only model and run at up to 30 Hz (15 before).
+  The COCO model with 90 classes is chosen on the Car Follow page.
 - Handbook: every page rewritten with the browser steps first and the result to
   look for after each step. The ESC throttle calibration uses the released
   firmware files, and the dynamics calibration after it is optional.

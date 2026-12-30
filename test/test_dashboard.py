@@ -334,18 +334,18 @@ class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
         assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8092, 8093, 8081, 8082,
-                         8083, 8084, 8090]  # fmt: skip
+                         8083, 8094, 8084, 8090]  # fmt: skip
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
                   for g in ('core', 'tools', 'dashboards', 'autonomy')}  # fmt: skip
         assert groups == {
             'core': ['profile', 'jupyter', 'files'],
             'tools': ['terminal', 'browser', 'camlabel', 'capture', 'review', 'simlink'],
-            'dashboards': ['webteleop', 'linefollow', 'wallfollow'],
+            'dashboards': ['webteleop', 'linefollow', 'wallfollow', 'carfollow'],
             'autonomy': ['mapview', 'planner'],
         }
         assert next(a for a in dashboard.APPS if a['id'] == 'mapview')['name'] == 'Mapper'
         exclusive = [a['id'] for a in dashboard.APPS if a['exclusive']]
-        assert exclusive == ['webteleop', 'linefollow', 'wallfollow', 'planner']
+        assert exclusive == ['webteleop', 'linefollow', 'wallfollow', 'carfollow', 'planner']
         startable = [a['id'] for a in dashboard.APPS if a['startable']]
         assert startable == [
             'terminal',
@@ -357,6 +357,7 @@ class TestHome:
             'webteleop',
             'linefollow',
             'wallfollow',
+            'carfollow',
             'planner',
         ]
 
@@ -534,6 +535,7 @@ class TestHome:
             'racecar-webteleop',
             'racecar-linefollow',
             'racecar-wallfollow',
+            'racecar-carfollow',
             'racecar-camlabel',
             'racecar-terminal',
         ):
@@ -950,8 +952,8 @@ TELEOP, AUTONOMY = 'racecar-teleop.service', 'racecar-autonomy.service'
 class TestFeatures:
     def test_tiles(self, dashboard):
         assert [f['id'] for f in dashboard.FEATURES] == ['camera', 'detections', 'autonomy']
-        needs = [a['id'] for a in dashboard.APPS if a.get('needs') == 'camera']
-        assert needs == ['camlabel', 'linefollow']
+        needs = {a['id']: a['needs'] for a in dashboard.APPS if a['needs']}
+        assert needs == {'camlabel': 'camera', 'linefollow': 'camera', 'carfollow': 'detections'}
 
     def test_states(self, dashboard):
         wanted = {'camera': True, 'detections': False}
@@ -1080,7 +1082,8 @@ class TestFeatureEndpoint:
     def test_page_has_features(self, dashboard):
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
         assert 'id="features"' in html and 'id="autosheet"' in html
-        assert '`Turn on the camera and open ${app.name}?`' in html
+        # An app that needs a feature turns it on from its tile, detections with the camera.
+        assert "'detections and the camera'" in html and 'setFeature({ feature: turnOn' in html
         assert 'The car stops for about 15 seconds.' not in html
 
 

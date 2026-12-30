@@ -113,7 +113,7 @@ SENSOR_TOPICS = [
     TopicSpec('/battery/current', 'Battery current', 200.0, PIT_FLOOR_FRAC),
     TopicSpec('/rc/channels', 'FlySky RC', 200.0, PIT_FLOOR_FRAC),
     # Capped by edgetpu_node's inference_rate_hz, not by the camera.
-    TopicSpec('/edgetpu/inference', 'Coral inference', 15.0),
+    TopicSpec('/edgetpu/inference', 'Coral inference', 30.0),
     TopicSpec('/joy', 'Controller', 16.0),
 ]
 

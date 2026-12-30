@@ -318,14 +318,20 @@ confirmed, the fix belongs in the firmware; until then `imu.mag_scale`
 `config/edgetpu.yaml`: `inference_rate_hz`, `score_threshold`;
 `racecar_neo_ros2_driver/edgetpu_node.py` `_rate_limited`.
 
-The color stream runs at 60 fps, and nothing downstream reads detections faster
-than a dashboard redraws them. Frames above `inference_rate_hz` (15) are
+The color stream runs at 60 fps. Frames above `inference_rate_hz` (30) are
 dropped before the image decode, where the cost is. `frames_dropped` in the
-node's `/diagnostics` entry counts them. On 2026-09-22 the node held 14.7 Hz at
-59 to 67 ms per inference with the Pi throttled for under-voltage, so there is
-little headroom above the cap on this car. That throttling came from a bad
-supply wire, since replaced; see
-[Root cause and repair](#root-cause-and-repair).
+node's `/diagnostics` entry counts them.
+
+Measured on the reference car on 2026-12-29 with a recorded 640x480 picture at
+60 fps, inference time and detection rate:
+
+| Model at 320x320 | Time | Rate |
+|---|---|---|
+| YOLO26n | 12.7 ms | 30 Hz |
+| Cars (EfficientDet-Lite0, one class) | 19.5 ms | 30 Hz |
+| COCO objects (EfficientDet-Lite0, 90 classes) | 40 ms | 20 Hz |
+
+A loaded CPU lowers the rate. Lower `inference_rate_hz` to free CPU time.
 
 `score_threshold` 0.4 is the Coral examples' default and the value the COCO
 model was evaluated at. At 0.5 an ordinary indoor scene reported no detections.
