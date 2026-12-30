@@ -190,6 +190,20 @@ apps:
     dir: wallfollow_dashboard
     script: wallfollow.py
 
+  - id: markerfollow
+    name: Marker Follow
+    icon: marker
+    port: 8096
+    path: markerfollow
+    group: dashboards
+    unit: racecar-markerfollow
+    exclusive: true
+    startable: true
+    desc: Follow an AR marker with the camera
+    needs: camera
+    dir: markerfollow_dashboard
+    script: markerfollow.py
+
   - id: carfollow
     name: Car Follow
     icon: target

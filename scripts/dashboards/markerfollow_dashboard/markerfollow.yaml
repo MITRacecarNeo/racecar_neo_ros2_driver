@@ -1,0 +1,28 @@
+# RACECAR Neo Marker Follow parameters.
+# Save on the dashboard writes them to the car profile; Load reads them back.
+
+# 1. Marker
+marker_type: "5x5"    # ArUco markers to look for: "5x5" or "6x6", IDs 0 to 249
+target_marker: ""     # ID of the marker to follow. "" = every marker
+
+# 2. Steering
+angle_kp: 1.0         # steering strength on the target's horizontal offset
+angle_kd: 0.1         # steering damper. Raise this if the car wobbles.
+
+# 3. Speed
+speed: 0.0            # throttle, 0 to 1. Ships at 0.0, so nothing drives until
+                      # the slider is raised.
+speed_kp: 1.0         # slowing gain, 0 to 1. 0 = constant speed until the stop
+                      # size. 1 = slows evenly to a stop there.
+
+# 4. Stopping
+safety_area: 0.0326   # size of the marker, its longest side squared as a part
+                      # of the picture, where the car stops (100 pixels)
+stop_distance: 0.5    # meters ahead of the lidar. Anything closer in the car's
+                      # path stops the car. 0 = off
+target_hold: 0.7      # seconds the last command is kept after the target is lost
+
+camera_topic: /camera/color
+
+preview_width: 480    # live view width sent to the browser, pixels
+preview_quality: 50   # live view jpeg quality, 1 to 100

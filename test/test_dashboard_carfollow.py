@@ -17,11 +17,13 @@ from conftest import load_dashboard
 import numpy as np
 import pytest
 from racecar_neo_ros2_driver import car_profile, detection_model
+from racecar_neo_ros2_driver.lidar_path import distance_ahead
 from sensor_msgs.msg import LaserScan
 import yaml
 
 BASE = Path(__file__).resolve().parents[1] / 'scripts' / 'dashboards' / 'carfollow_dashboard'
 cf = load_dashboard('carfollow')
+followkit = cf.followkit
 W, H = 640, 480
 TICK = 1 / 15
 
@@ -41,7 +43,7 @@ def params(monkeypatch, tmp_path):
 
 @pytest.fixture
 def node(monkeypatch):
-    monkeypatch.setattr(cf.Node, '__init__', lambda self, name: None)
+    monkeypatch.setattr(cf.followkit.Node, '__init__', lambda self, name: None)
     monkeypatch.setattr(cf, 'AsyncParameterClient', lambda *a: None)
     for name in ('create_publisher', 'create_subscription', 'create_timer'):
         monkeypatch.setattr(cf.CarFollowNode, name, lambda self, *a, **k: None, raising=False)
@@ -237,16 +239,16 @@ class TestDistanceAhead:
 
     def test_measured_along_the_path(self):
         wall = [(1.0, y) for y in (-0.1, -0.05, 0.0, 0.05, 0.1)]
-        assert cf.distance_ahead(self._scan(wall, math.pi), self.MOUNT) == pytest.approx(
+        assert distance_ahead(self._scan(wall, math.pi), self.MOUNT) == pytest.approx(
             1.0, abs=0.01
         )
 
     def test_beside_and_behind_do_not_count(self):
         points = [(0.5, 0.3), (0.5, 0.35), (0.5, 0.4), (-0.3, 0.0), (-0.3, 0.05), (-0.3, -0.05)]
-        assert cf.distance_ahead(self._scan(points, math.pi), self.MOUNT) is None
+        assert distance_ahead(self._scan(points, math.pi), self.MOUNT) is None
 
     def test_two_points_are_noise(self):
-        assert cf.distance_ahead(self._scan([(0.4, 0), (0.4, 0.1)], math.pi), self.MOUNT) is None
+        assert distance_ahead(self._scan([(0.4, 0), (0.4, 0.1)], math.pi), self.MOUNT) is None
 
 
 class TestPreview:
@@ -255,7 +257,7 @@ class TestPreview:
         target = det(size=0.05)
         cf.draw_overlay(img, 0.5, [target, det(x=0.2, size=0.02)], target, 0.15)
         colors = {tuple(int(v) for v in c) for c in img.reshape(-1, 3)}
-        assert {cf.ORANGE, cf.GOLD, cf.GRAY} <= colors
+        assert {followkit.ORANGE, followkit.GOLD, followkit.GRAY} <= colors
 
     def test_nothing_is_drawn_without_detections(self):
         img = np.zeros((240, 320, 3), np.uint8)
@@ -420,18 +422,18 @@ class TestDetectionsSwitch:
     }
 
     def test_shows_the_cars_feature(self, monkeypatch):
-        monkeypatch.setattr(cf, 'home_page', lambda path: self.VIEW)
-        assert cf.detection_feature() == {
+        monkeypatch.setattr(followkit, 'home_page', lambda path: self.VIEW)
+        assert followkit.feature('detections') == {
             'state': 'inactive',
             'wanted': False,
-            'camera': True,
+            'on': ['camera'],
             'message': 'Could not turn on detections.',
         }
 
     def test_no_home_page(self, monkeypatch):
-        monkeypatch.setattr(cf, 'home_page', lambda *a: None)
-        assert cf.detection_feature()['state'] == 'unknown'
-        assert cf.set_detections(True) == 'The home page does not answer.'
+        monkeypatch.setattr(followkit, 'home_page', lambda *a: None)
+        assert followkit.feature('detections')['state'] == 'unknown'
+        assert followkit.set_feature('detections', True) == 'The home page does not answer.'
 
     def test_asks_the_home_page_and_passes_on_a_refusal(self, monkeypatch):
         asked = []
@@ -448,11 +450,11 @@ class TestDetectionsSwitch:
 
         server = cf.webui.ThreadingHTTPServer(('127.0.0.1', 0), Home)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        monkeypatch.setattr(cf.apps, 'home_port', lambda: server.server_port)
+        monkeypatch.setattr(followkit.apps, 'home_port', lambda: server.server_port)
         try:
-            assert cf.detection_feature()['camera'] is True
-            assert cf.set_detections(False) == ''
-            assert cf.set_detections(True) == 'Another change is running.'
+            assert followkit.feature('detections')['on'] == ['camera']
+            assert followkit.set_feature('detections', False) == ''
+            assert followkit.set_feature('detections', True) == 'Another change is running.'
         finally:
             server.shutdown()
             server.server_close()

@@ -468,7 +468,7 @@ through each of these addresses.
 
 **Addresses.** Every app has a name address on port 80 as well as its port:
 `/home/`, `/profile/`, `/jupyter/`, `/files/`, `/terminal/`, `/webteleop/`,
-`/linefollow/`, `/wallfollow/`, `/carfollow/`, `/instructionfollow/`, `/camlabel/`,
+`/linefollow/`, `/wallfollow/`, `/markerfollow/`, `/carfollow/`, `/instructionfollow/`, `/camlabel/`,
 `/mapper/`. The names come from the `path` field of `config/apps.yaml`; `racecar setup web` writes the
 nginx site after an app is added.
 
@@ -612,6 +612,7 @@ systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 | `webteleop` | 8081 | `/camera/color`, `/camera/depth`, `/scan`, `/odom`, `/edgetpu/inference` | `/drive` |
 | `linefollow` | 8082 | `/camera/color`, `/odom` | `/drive` |
 | `wallfollow` | 8083 | `/scan`, `/odom` | `/drive` |
+| `markerfollow` | 8096 | `/camera/color`, `/scan`, `/odom` | `/drive` |
 | `carfollow` | 8094 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom` | `/drive`; stores uploaded models in `models/detection/` under the [data root](#car-data) |
 | `instructionfollow` | 8095 | `/scan`, `/odom/integrated`, `/mux/state` | `/drive`; stores programs in `programs/` under the [data root](#car-data) |
 | `camlabel` | 8085 | `/camera/color` | nothing; saves pictures and labels, sorted into datasets, to `datasets/camlabel/` under the [data root](#car-data) |
@@ -625,7 +626,7 @@ racecar setup dashboards          # install the units, stopped and disabled
 The install also stops, disables and removes the units of the three retired
 dashboards (`eps`, `pursuit`, `smartfollow`) if a car still has them.
 
-`webteleop`, `linefollow`, `wallfollow`, `carfollow` and `instructionfollow`
+`webteleop`, `linefollow`, `wallfollow`, `markerfollow`, `carfollow` and `instructionfollow`
 publish `/drive`, so only one runs at a time. `camlabel` runs alongside any of them.
 
 Run one:

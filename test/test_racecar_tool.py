@@ -234,6 +234,7 @@ class TestService:
             'racecar-webteleop',
             'racecar-linefollow',
             'racecar-wallfollow',
+            'racecar-markerfollow',
             'racecar-carfollow',
             'racecar-instructionfollow',
             'racecar-camlabel',
@@ -250,6 +251,7 @@ class TestService:
             ('webteleop', '8081'),
             ('linefollow', '8082'),
             ('wallfollow', '8083'),
+            ('markerfollow', '8096'),
             ('carfollow', '8094'),
             ('instructionfollow', '8095'),
             ('camlabel', '8085'),
@@ -295,7 +297,7 @@ class TestService:
     def test_top_level_help_lists_three_dashboards(self):
         out = _run('help').stdout
         assert 'Dashboards: webteleop, linefollow, wallfollow, carfollow,' in out
-        assert '                        instructionfollow, camlabel' in out
+        assert '                        markerfollow, instructionfollow, camlabel' in out
         assert "install the lab dashboards' units" in out
         assert 'seven' not in out
 

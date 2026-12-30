@@ -295,12 +295,12 @@ class TestEveryPublisher:
         labs = 'scripts/dashboards'
         assert found - retired == {
             'racecar_neo_ros2_driver/nav_bridge_node.py',
+            'scripts/followkit.py',  # Car Follow and Marker Follow
             'scripts/mapview.py',
             'scripts/calibration/calibrate_dynamics.py',
             f'{labs}/teleop_dashboard/teleop.py',
             f'{labs}/linefollow_dashboard/linefollow.py',
             f'{labs}/wallfollow_dashboard/wallfollow.py',
-            f'{labs}/carfollow_dashboard/carfollow.py',
             f'{labs}/instructionfollow_dashboard/instructionfollow.py',
         }
         for path in found - retired:

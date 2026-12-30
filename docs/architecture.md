@@ -296,7 +296,7 @@ follows the same rule. The mux is unchanged.
 `racecar_neo_ros2_driver/drive_lease.py` lets one source at a time publish
 `/drive`: a record in `/run/racecar/drive_lease.json` with the holder and a
 heartbeat, free once the heartbeat is 1 s old. `DriveGate` is the check before
-every publish (Web Teleop, Line Follow, Wall Follow, Car Follow,
+every publish (Web Teleop, Line Follow, Wall Follow, Marker Follow, Car Follow,
 Instructions, the Drive panels);
 dynamics calibration and `nav_bridge_node` use `DriveLease`. The first to take
 it holds it; the second is refused with the holder's name. A source refused or
@@ -639,11 +639,11 @@ the rule grants exactly the startable apps.
 
 ### Lab dashboards
 
-Six dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
+Seven dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
 by `scripts/setup_dashboards.sh`: `webteleop` on 8081, `linefollow` on 8082,
-`wallfollow` on 8083, `carfollow` on 8094, `instructionfollow` on 8095 and
+`wallfollow` on 8083, `markerfollow` on 8096, `carfollow` on 8094, `instructionfollow` on 8095 and
 `camlabel` on 8085, beside the driver's own dashboard on 8080 and the map
-viewer on 8084. The first five publish `/drive` and so
+viewer on 8084. The first six publish `/drive` and so
 are mutually exclusive; a second publisher fights the mux, and both
 `racecar service start` and the 8080 apps page (`open_app` in
 `scripts/dashboard.py`) keep one at a time. Autonomy is exclusive with them
@@ -766,9 +766,9 @@ patterns on `/dotmatrix/pixels`.
 | `/pit/stall` | `diagnostic_msgs/DiagnosticStatus` (latched, on change; state, name, seconds_left, trips) | `pit_node` | user code, test logs |
 | `/odom` | `nav_msgs/Odometry` | `pit_node` | lab dashboards, user code |
 | `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | `instructionfollow`, user code |
-| `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, `carfollow`, `camlabel`, user code |
+| `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, `markerfollow`, `carfollow`, `camlabel`, user code |
 | `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, user code |
-| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `carfollow`, `instructionfollow`, user code |
+| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `markerfollow`, `carfollow`, `instructionfollow`, user code |
 | `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, `carfollow`, user code |
 | `/dotmatrix/text`, `/dotmatrix/pixels` | `std_msgs/String`, `UInt8MultiArray` | user code | `dotmatrix_node` |
 | `/dotmatrix/frame`, `/led/pixels` | `std_msgs/UInt8MultiArray` | `dotmatrix_node`, user code | `pit_node` |
@@ -1005,7 +1005,7 @@ since the last autosave. `scripts/polkit/49-racecar-autonomy.rules` lets the
 `racecar` user start, stop, and restart this one unit without sudo.
 
 Beside them: the driving lab-dashboard units (`racecar-webteleop`,
-`racecar-linefollow`, `racecar-wallfollow`, `racecar-carfollow`,
+`racecar-linefollow`, `racecar-wallfollow`, `racecar-markerfollow`, `racecar-carfollow`,
 `racecar-instructionfollow`), rendered by
 `setup_dashboards.sh` and installed disabled, and
 `scripts/racecar-eth-monitor.service`, a diagnostic that no setup phase

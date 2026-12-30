@@ -55,14 +55,14 @@ The change in offset is counted per 1/15 s whatever rate the model runs at, so a
 
 | State | Cause | Car |
 |---|---|---|
-| At the stop size | the target's box reached `safety_area` | stopped |
-| Target lost | no target for less than `target_hold` | keeps the last command |
-| No target | no target for longer | stopped, wheels straight |
-| Safety stop: too close | the lidar sees something within `stop_distance` in the car's path, 0.21 m either side of its center line | stopped |
-| No lidar data | no scan for 0.5 s while `stop_distance` is set | stopped |
-| Detections off | detections are turned off | stopped, wheels straight |
-| Restarting the sensors | detections were turned on or off | stopped, wheels straight |
-| No detection data | detections are on and nothing arrives | stopped, wheels straight |
+| At Stop Size | the target's box reached `safety_area` | stopped |
+| Target Lost | no target for less than `target_hold` | keeps the last command |
+| No Target in View | no target for longer | stopped, wheels straight |
+| Safety Stop | the lidar sees something within `stop_distance` in the car's path, 0.21 m either side of its center line | stopped |
+| No Lidar Data | no scan for 0.5 s while `stop_distance` is set | stopped |
+| Detections Off | detections are turned off | stopped, wheels straight |
+| Restarting Sensors | detections were turned on or off | stopped, wheels straight |
+| No Detection Data | detections are on and nothing arrives | stopped, wheels straight |
 
 ## Dashboard
 

@@ -14,6 +14,8 @@ os.environ['RACECAR_DRIVE_LEASE_DIR'] = '/nonexistent/drive-lease'
 SCRIPTS = Path(__file__).resolve().parent.parent / 'scripts'
 # Script folders searched by load_script, in order.
 SCRIPT_DIRS = (SCRIPTS, SCRIPTS / 'calibration', SCRIPTS / 'validation')
+# The calibration tools import each other by name.
+sys.path.append(str(SCRIPTS / 'calibration'))
 
 
 def load_script(name: str) -> ModuleType:

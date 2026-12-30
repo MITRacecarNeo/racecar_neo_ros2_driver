@@ -1,7 +1,8 @@
 # Lab dashboards
 
 Internals of the lab dashboards in `scripts/dashboards/`: webteleop
-(8081), linefollow (8082), wallfollow (8083), carfollow (8094), and
+(8081), linefollow (8082), wallfollow (8083), markerfollow (8096),
+carfollow (8094), and
 instructionfollow (8095). camlabel (8085) is
 described in its own README. Install and use: README,
 "Lab dashboards". Unit install: `scripts/setup_dashboards.sh`.
@@ -15,6 +16,7 @@ described in its own README. Install and use: README,
 - [webteleop](#webteleop)
 - [linefollow](#linefollow)
 - [wallfollow](#wallfollow)
+- [markerfollow](#markerfollow)
 - [carfollow](#carfollow)
 - [instructionfollow](#instructionfollow)
 - [Tests](#tests)
@@ -100,7 +102,7 @@ in front reports at raw 180, one off the car's right at raw +90. Helpers in
 `raw_rad()` and `student_scan()`; the map viewer and 8080 Overview read the
 same mount. Indices and angles come from each message's `angle_min` and
 `angle_increment`, so nothing assumes a sweep width. webteleop, wallfollow,
-carfollow and instructionfollow read the lidar; linefollow does not. The student library's `LidarReal` turns
+markerfollow, carfollow and instructionfollow read the lidar; linefollow does not. The student library's `LidarReal` turns
 its samples by the same yaw, read from the base_link to laser transform on
 `/tf_static`.
 
@@ -252,6 +254,26 @@ switch in the page, since they read the tune panel differently).
 - The lidar view draws the rays the controller used and the heading it chose,
   so a wrong turn is diagnosed by seeing which ray it believed.
 
+## markerfollow
+
+Follow an AR marker. The app finds the markers itself, on the CPU.
+
+```
+/camera/color ─▶ _image_cb, 15 Hz ─▶ find_markers ─▶ pick_target ─┐
+                       │                                          │
+                       └─▶ draw_overlay ─▶ GET /frame             ▼
+/scan ─▶ _scan_cb ─▶ distance_ahead ─────▶ situation ─▶ step ─▶ /drive
+                                                          └────▶ GET /state
+```
+
+- The controller, the stops and the page's routes are `scripts/followkit.py`,
+  shared with carfollow: `FollowNode` steers toward the target an app picks,
+  `FollowHandler` serves the page.
+- A marker's size is its longest side, so a marker seen from the side does not
+  look farther away and the car does not drive too close.
+- One search takes about 9 ms at 640x480 on the car, so it runs at the preview
+  rate rather than at the camera's.
+
 ## carfollow
 
 Follow an object found by the detection model.
@@ -315,6 +337,7 @@ last GET /state ─▶ page open ───────────────�
 ## Tests
 
 `test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`,
-`test_dashboard_wallfollow.py`, `test_dashboard_carfollow.py` and
+`test_dashboard_wallfollow.py`, `test_dashboard_markerfollow.py`,
+`test_dashboard_carfollow.py` and
 `test_dashboard_instructionfollow.py` load each module by path and need no ROS graph,
 camera, or browser.

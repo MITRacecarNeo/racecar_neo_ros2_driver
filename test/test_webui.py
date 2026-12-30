@@ -97,6 +97,7 @@ def test_pages_link_shared_files_with_the_asset_version(webui):
         scripts / 'dashboards' / 'teleop_dashboard' / 'teleop.html',
         scripts / 'dashboards' / 'linefollow_dashboard' / 'linefollow.html',
         scripts / 'dashboards' / 'wallfollow_dashboard' / 'wallfollow.html',
+        scripts / 'dashboards' / 'markerfollow_dashboard' / 'markerfollow.html',
         scripts / 'dashboards' / 'carfollow_dashboard' / 'carfollow.html',
         scripts / 'dashboards' / 'instructionfollow_dashboard' / 'instructionfollow.html',
         scripts / 'dashboards' / 'camlabel_dashboard' / 'camlabel.html',
@@ -117,6 +118,7 @@ def test_lab_pages_show_a_closed_screen():
         'teleop_dashboard/teleop.html',
         'linefollow_dashboard/linefollow.html',
         'wallfollow_dashboard/wallfollow.html',
+        'markerfollow_dashboard/markerfollow.html',
         'carfollow_dashboard/carfollow.html',
         'instructionfollow_dashboard/instructionfollow.html',
         'camlabel_dashboard/camlabel.html',
@@ -131,6 +133,7 @@ def test_driving_lab_pages_keep_the_override_alive():
         'teleop_dashboard/teleop.html',
         'linefollow_dashboard/linefollow.html',
         'wallfollow_dashboard/wallfollow.html',
+        'markerfollow_dashboard/markerfollow.html',
         'carfollow_dashboard/carfollow.html',
         'instructionfollow_dashboard/instructionfollow.html',
     ):
@@ -145,6 +148,7 @@ PAGES = (
     'dashboards/teleop_dashboard/teleop.html',
     'dashboards/linefollow_dashboard/linefollow.html',
     'dashboards/wallfollow_dashboard/wallfollow.html',
+    'dashboards/markerfollow_dashboard/markerfollow.html',
     'dashboards/carfollow_dashboard/carfollow.html',
     'dashboards/instructionfollow_dashboard/instructionfollow.html',
     'dashboards/camlabel_dashboard/camlabel.html',
@@ -192,6 +196,7 @@ def test_driving_pages_show_who_drives():
         'dashboards/teleop_dashboard/teleop.html': 'Web Teleop',
         'dashboards/linefollow_dashboard/linefollow.html': 'Line Follow',
         'dashboards/wallfollow_dashboard/wallfollow.html': 'Wall Follow',
+        'dashboards/markerfollow_dashboard/markerfollow.html': 'Marker Follow',
         'dashboards/carfollow_dashboard/carfollow.html': 'Car Follow',
         'dashboards/instructionfollow_dashboard/instructionfollow.html': 'Instructions',
     }
@@ -215,6 +220,7 @@ def test_override_banner_only_on_8080_and_driving_pages():
         'dashboards/teleop_dashboard/teleop.html',
         'dashboards/linefollow_dashboard/linefollow.html',
         'dashboards/wallfollow_dashboard/wallfollow.html',
+        'dashboards/markerfollow_dashboard/markerfollow.html',
         'dashboards/carfollow_dashboard/carfollow.html',
         'dashboards/instructionfollow_dashboard/instructionfollow.html',
     }
@@ -564,6 +570,7 @@ LABS = {
     'teleop': 'teleop_dashboard/teleop',
     'linefollow': 'linefollow_dashboard/linefollow',
     'wallfollow': 'wallfollow_dashboard/wallfollow',
+    'markerfollow': 'markerfollow_dashboard/markerfollow',
     'carfollow': 'carfollow_dashboard/carfollow',
     'instructionfollow': 'instructionfollow_dashboard/instructionfollow',
 }

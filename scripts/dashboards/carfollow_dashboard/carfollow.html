@@ -148,16 +148,17 @@ function stopCar() { post('params', { speed: 0 }); }
 RcnUi.frames($('view'), 'frame', 100);
 
 // ---- state ----
-let feature = { state: 'unknown', message: '' };
-const DETECTIONS = { inactive: ['Detections off', ''], activating: ['Restarting the sensors', ''] };
+let feature = { state: 'unknown', message: '', on: [] };
+const DETECTIONS = { inactive: ['Detections Off', ''], activating: ['Restarting Sensors', ''] };
+const title = (words) => words.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 const STATES = {
-  following: (d) => [`Following ${d.target || 'the target'}`, ''],
-  at_stop_size: () => ['At the stop size', ''],
-  holding: () => ['Target lost', 'accent'],
-  no_target: () => ['No target', ''],
-  too_close: () => ['Safety stop: too close', 'err'],
-  no_lidar: () => ['No lidar data', 'err'],
-  detections_off: () => DETECTIONS[feature.state] || ['No detection data', 'err'],
+  following: (d) => [`Following ${title(d.target || 'target')}`, ''],
+  at_stop_size: () => ['At Stop Size', ''],
+  holding: () => ['Target Lost', 'accent'],
+  no_target: () => ['No Target in View', ''],
+  too_close: () => ['Safety Stop', 'err'],
+  no_lidar: () => ['No Lidar Data', 'err'],
+  detections_off: () => DETECTIONS[feature.state] || ['No Detection Data', 'err'],
 };
 const LOST = '<span><svg viewBox="0 0 22 8"><rect x="1" y="1" width="20" height="6" fill="var(--rcn-led-red)"/></svg>Target lost</span>';
 setHtml('offsetLegend', legendHtml([{ name: 'Offset (-1 left edge, +1 right edge)', style: 'a' }]) + LOST);
@@ -199,10 +200,10 @@ function showFeature(f) {
   detButton.setAttribute('aria-pressed', f.state === 'activating' ? !!f.wanted : f.state === 'active');
   detButton.disabled = !['active', 'inactive'].includes(f.state);
 }
-const featurePoll = RcnApi.poll('detections', 2000, showFeature, () => showFeature({ state: 'unknown', message: '' }));
+const featurePoll = RcnApi.poll('detections', 2000, showFeature, () => showFeature({ state: 'unknown', message: '', on: [] }));
 detButton.onclick = async () => {
   const on = feature.state !== 'active';
-  if (!confirm(on ? `Turn on detections${feature.camera ? '' : ' and the camera'}?` : 'Turn off detections?')) return;
+  if (!confirm(on ? `Turn on detections${feature.on.includes('camera') ? '' : ' and the camera'}?` : 'Turn off detections?')) return;
   detButton.disabled = true;
   const res = await postJson('detections', { on });
   if (!res.ok) RcnUi.toast(res.message);

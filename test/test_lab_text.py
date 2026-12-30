@@ -82,6 +82,10 @@ def test_removed_wordings_stay_out(name):
         ('dashboards/linefollow_dashboard/linefollow.html', ('Angle kp', 'Crop top', 'Min area')),
         ('dashboards/wallfollow_dashboard/wallfollow.html', ('Kp', 'Look angle', 'Side weight')),
         (
+            'dashboards/markerfollow_dashboard/markerfollow.html',
+            ('Marker type', 'Target marker', 'Stop size', 'Safety stop distance (m)'),
+        ),
+        (
             'dashboards/carfollow_dashboard/carfollow.html',
             ('Score threshold', 'Stop size', 'Safety stop distance (m)'),
         ),

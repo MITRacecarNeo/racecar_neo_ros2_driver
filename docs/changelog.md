@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or
+  6x6, any or one ID. It uses the camera without the Coral. Steering, speed and
+  stops are the same as in Car Follow (`scripts/followkit.py`).
 - Instructions (Dashboards, port 8095): build a drive program from blocks,
   each a time, a speed and an angle, with repeats and named functions. The page
   shows the steps still to run, the ideal path, the real path from odometry, the

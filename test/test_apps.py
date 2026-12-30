@@ -63,13 +63,21 @@ class TestRegistry:
             'instructionfollow',
             'linefollow',
             'wallfollow',
+            'markerfollow',
             'carfollow',
             'planner',
         ]
 
     def test_manual_driving_apps_leave_out_autonomy(self):
         ids = [a['id'] for a in apps.manual_driving_apps()]
-        assert ids == ['webteleop', 'instructionfollow', 'linefollow', 'wallfollow', 'carfollow']
+        assert ids == [
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'markerfollow',
+            'carfollow',
+        ]
 
     def test_callers_get_copies(self):
         apps.all_apps()[0]['name'] = 'changed'
@@ -118,6 +126,7 @@ class TestCli:
             'racecar-instructionfollow\t8095',
             'racecar-linefollow\t8082',
             'racecar-wallfollow\t8083',
+            'racecar-markerfollow\t8096',
             'racecar-carfollow\t8094',
             'racecar-planner\t8090',
         ]
