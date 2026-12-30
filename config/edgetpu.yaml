@@ -4,7 +4,8 @@ edgetpu_node:
     # profile (params/edgetpu.yaml), which wins over this file.
     # Paths are resolved against the package share dir if relative.
     # Shipped, both EfficientDet-Lite0 at 320x320 for the Edge TPU:
-    #   models/efficientdet_lite0_generic_edgetpu.tflite   one class, car
+    #   models/efficientdet_lite0_generic_edgetpu.tflite   one class, car;
+    #                                                      trained for BWSI 2026
     #   models/efficientdet_lite0_320_coco_edgetpu.tflite  90 COCO classes,
     #                                                      from google-coral/test_data
     # An empty labels_path takes the class names from the model.

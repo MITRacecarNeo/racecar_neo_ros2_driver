@@ -613,7 +613,7 @@ systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 | `linefollow` | 8082 | `/camera/color`, `/odom` | `/drive` |
 | `wallfollow` | 8083 | `/scan`, `/odom` | `/drive` |
 | `carfollow` | 8094 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom` | `/drive`; stores uploaded models in `models/detection/` under the [data root](#car-data) |
-| `camlabel` | 8085 | `/camera/color` | nothing; saves frames and labels to `datasets/camlabel/` under the [data root](#car-data) |
+| `camlabel` | 8085 | `/camera/color` | nothing; saves pictures and labels, sorted into datasets, to `datasets/camlabel/` under the [data root](#car-data) |
 
 Install (also runs as phase 12 of `setup_all.sh`):
 

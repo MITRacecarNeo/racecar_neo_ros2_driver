@@ -17,6 +17,9 @@ fixed rate from a timer, which also applies the stops:
   - something in the car's path closer than stop_distance on the lidar, or no
     lidar data while stop_distance is set
 
+The Detections switch asks the 8080 home page, which turns the feature on or
+off for the whole car by restarting teleop.
+
 The page also lists the detection models, loads one into edgetpu_node, and
 takes uploads. The choice is kept in the car profile (params/edgetpu.yaml).
 
@@ -34,7 +37,9 @@ import sys
 import threading
 import time
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlparse
+from urllib.request import Request, urlopen
 
 from ackermann_msgs.msg import AckermannDriveStamped
 import cv2
@@ -68,6 +73,7 @@ LOAD_TIMEOUT_SEC = 20.0
 MAX_MODEL_BYTES = 40 * 1024 * 1024
 DETECTOR = 'edgetpu_node'
 DIAGNOSTIC = 'EdgeTPU Inference'
+HOME_TIMEOUT_SEC = 5.0
 PARAMS_HEADER = '# Detection model chosen on the Car Follow page.\n'
 # Overlay colors, BGR, matching the dashboard's tokens.
 ORANGE = (75, 154, 244)
@@ -530,6 +536,49 @@ class Models:
 MODELS = Models()
 
 
+# -- the Detections feature --
+
+
+def home_page(path: str, body: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Ask the home page on this car; None when it does not answer."""
+    request = Request(
+        f'http://127.0.0.1:{apps.home_port()}{path}',
+        data=None if body is None else json.dumps(body).encode(),
+        headers={'Content-Type': 'application/json'},
+    )
+    try:
+        with urlopen(request, timeout=HOME_TIMEOUT_SEC) as r:
+            return json.load(r)
+    except HTTPError as e:  # a refusal carries its reason
+        try:
+            return json.load(e)
+        except ValueError:
+            return None
+    except (OSError, ValueError):
+        return None
+
+
+def detection_feature() -> dict[str, Any]:
+    """Return the switch: state (active, activating, inactive, unknown) and what it asks for."""
+    view = home_page('/api/features') or {}
+    items = {f['id']: f for f in view.get('items', [])}
+    found = items.get('detections', {})
+    return {
+        'state': found.get('state', 'unknown'),
+        'wanted': bool(found.get('wanted')),
+        'camera': items.get('camera', {}).get('state') == 'active',
+        'message': view.get('job', {}).get('message', ''),
+    }
+
+
+def set_detections(on: bool) -> str:
+    """Turn detections on or off; return what went wrong, '' when the change started."""
+    reply = home_page('/api/feature', {'feature': 'detections', 'on': on})
+    if reply is None:
+        return 'The home page does not answer.'
+    return '' if reply.get('ok') else str(reply.get('message') or 'Could not change detections.')
+
+
 class Handler(webui.AppHandler):
     max_body = MAX_MODEL_BYTES
     node: CarFollowNode
@@ -550,6 +599,8 @@ class Handler(webui.AppHandler):
             with _lock:
                 body = json.dumps({**_state, 'params': _params, 'marks': list(_marks)})
             self.send(200, body.encode(), 'application/json')
+        elif self.path == '/detections':
+            self.send_json(detection_feature())
         elif self.path == '/models':
             self.send_json(MODELS.listed())
         elif not LOG.get(self):
@@ -570,6 +621,9 @@ class Handler(webui.AppHandler):
             TUNING.save()
         elif self.path == '/load':
             TUNING.load()
+        elif self.path == '/detections':
+            self._answer(set_detections(self.read_json().get('on') is True))
+            return
         elif self.path == '/models/use':
             self._answer(MODELS.use(str(self.read_json().get('file')), self.node))
             return

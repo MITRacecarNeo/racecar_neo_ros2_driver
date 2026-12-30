@@ -385,3 +385,52 @@ class TestServer:
     def test_page(self, ask):
         code, body = ask('GET', '/')
         assert code == 200 and b'data-app="Car Follow"' in body
+
+
+class TestDetectionsSwitch:
+    VIEW = {
+        'items': [
+            {'id': 'camera', 'state': 'active', 'wanted': True},
+            {'id': 'detections', 'state': 'inactive', 'wanted': False},
+        ],
+        'job': {'busy': False, 'message': 'Could not turn on detections.'},
+    }
+
+    def test_shows_the_cars_feature(self, monkeypatch):
+        monkeypatch.setattr(cf, 'home_page', lambda path: self.VIEW)
+        assert cf.detection_feature() == {
+            'state': 'inactive',
+            'wanted': False,
+            'camera': True,
+            'message': 'Could not turn on detections.',
+        }
+
+    def test_no_home_page(self, monkeypatch):
+        monkeypatch.setattr(cf, 'home_page', lambda *a: None)
+        assert cf.detection_feature()['state'] == 'unknown'
+        assert cf.set_detections(True) == 'The home page does not answer.'
+
+    def test_asks_the_home_page_and_passes_on_a_refusal(self, monkeypatch):
+        asked = []
+
+        class Home(cf.webui.AppHandler):
+            def do_GET(self):
+                self.send_json(TestDetectionsSwitch.VIEW)
+
+            def do_POST(self):
+                asked.append((self.path, self.read_json()))
+                ok = len(asked) == 1
+                message = '' if ok else 'Another change is running.'
+                self.send_json({'ok': ok, 'message': message}, 200 if ok else 400)
+
+        server = cf.webui.ThreadingHTTPServer(('127.0.0.1', 0), Home)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(cf.apps, 'home_port', lambda: server.server_port)
+        try:
+            assert cf.detection_feature()['camera'] is True
+            assert cf.set_detections(False) == ''
+            assert cf.set_detections(True) == 'Another change is running.'
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert asked[0] == ('/api/feature', {'feature': 'detections', 'on': False})

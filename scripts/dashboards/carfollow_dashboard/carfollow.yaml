@@ -17,7 +17,7 @@ speed_kp: 0.2         # throttle ramp toward the target speed, 15 times a second
                       # Higher brakes and accelerates harder.
 
 # 4. Stopping
-safety_area: 0.15     # size of the target's box, as a part of the image, where
+safety_area: 0.15     # size of the target's box, as a part of the picture, where
                       # the car stops. It slows as the box grows toward this.
 stop_distance: 0.5    # meters ahead of the lidar. Anything closer in the car's
                       # path stops the car. 0 = off

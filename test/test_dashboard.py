@@ -1277,6 +1277,10 @@ class TestBatteryEndpoints:
         assert status == 200 and server.cors == 'http://127.0.0.1:8084'
         assert body['battery']['estimate']['shutdown_in'] == 42.0
 
+    def test_features_for_the_car_follow_switch(self, server, dashboard, monkeypatch):
+        monkeypatch.setattr(dashboard, 'features_view', lambda: {'items': [], 'job': {}})
+        assert server('GET', '/api/features') == (200, {'items': [], 'job': {}})
+
     def test_stall_for_a_lab_page(self, server, dashboard, monkeypatch):
         class Sampler:
             def stall(self):

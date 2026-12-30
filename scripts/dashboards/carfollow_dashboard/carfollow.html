@@ -21,6 +21,9 @@
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rcn-space-4); }
   @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
   #offsetChart, #sizeChart { height: 150px; margin-top: var(--rcn-space-3); }
+  .switch { display: inline-flex; align-items: center; gap: var(--rcn-space-2); cursor: pointer; font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); }
+  .switch input { width: 18px; height: 18px; margin: 0; }
+  .switch:has(:disabled) { opacity: 0.45; cursor: default; }
   .active-model { margin-top: var(--rcn-space-3); font-weight: 600; color: var(--rcn-text-muted); }
   .tunecols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rcn-space-4) var(--rcn-space-6); }
   @media (max-width: 1100px) { .tunecols { grid-template-columns: 1fr 1fr; } }
@@ -51,16 +54,17 @@
 <main class="rcn-main">
 <div class="grid">
   <div class="rcn-section">
-    <h2>Camera</h2>
+    <div class="rcn-head"><h2>Camera</h2>
+      <label class="switch" title="Object detection on the Coral"><input type="checkbox" role="switch" id="detections" disabled><span>Detections</span></label></div>
     <img id="view" class="rcn-view" alt="Camera" title="Orange: target. Gray: other detections. Dashed: stop size">
   </div>
   <div class="rcn-section">
     <h2>State</h2>
     <div class="rcn-state" id="state">-</div>
     <div class="active-model">Model <a href="#model" id="activeModel">-</a></div>
-    <div class="rcn-chart" id="offsetChart" title="Offset from the image center. -1: left edge. +1: right edge"></div>
+    <div class="rcn-chart" id="offsetChart" title="Offset from the picture center. -1: left edge. +1: right edge"></div>
     <div class="rcn-legend" id="offsetLegend"></div>
-    <div class="rcn-chart" id="sizeChart" title="Size of the target's box, as a part of the image"></div>
+    <div class="rcn-chart" id="sizeChart" title="Size of the target's box, as a part of the picture"></div>
     <div class="rcn-legend" id="sizeLegend"></div>
   </div>
 </div>
@@ -100,7 +104,7 @@
     <button class="rcn-btn quiet small" id="upload" title="Edge TPU model file (.tflite)">Upload</button></div>
   <input type="file" id="file" accept=".tflite" hidden>
   <div class="scroll"><table id="models">
-    <thead><tr><th>Name</th><th>Classes</th><th>Input</th><th>Time per image</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Classes</th><th>Input</th><th>Time per picture</th><th></th></tr></thead>
     <tbody id="rows"></tbody>
   </table></div>
   <div class="rcn-caption" id="modelMsg" role="status"></div>
@@ -128,7 +132,7 @@ const FORMS = [
     { key: 'speed_kp', label: 'Speed kp', tip: 'Proportional speed gain. Higher brakes and accelerates harder', min: 0, max: 1, step: 0.01 },
   ]),
   RcnTune.sliders($('sizeform'), [
-    { key: 'safety_area', label: 'Stop size', tip: 'Size of the target\'s box where the car stops, as a part of the image', min: 0.01, max: 1, step: 0.01 },
+    { key: 'safety_area', label: 'Stop size', tip: 'Size of the target\'s box where the car stops, as a part of the picture', min: 0.01, max: 1, step: 0.01 },
   ]),
   RcnTune.sliders($('stopform'), [
     { key: 'stop_distance', label: 'Stop distance', tip: 'Stop for anything closer ahead of the lidar, in meters. 0: off', min: 0, max: 2, step: 0.05 },
@@ -144,6 +148,8 @@ function stopCar() { post('params', { speed: 0 }); }
 RcnUi.frames($('view'), 'frame', 100);
 
 // ---- state ----
+let feature = { state: 'unknown', message: '' };
+const DETECTIONS = { inactive: ['Detections off', ''], activating: ['Restarting the sensors', ''] };
 const STATES = {
   following: (d) => [`Following ${d.target || 'the target'}`, ''],
   at_stop_size: () => ['At the stop size', ''],
@@ -151,7 +157,7 @@ const STATES = {
   no_target: () => ['No target', ''],
   too_close: () => ['Too close', 'err'],
   no_lidar: () => ['No lidar data', 'err'],
-  detections_off: () => ['No detection data', 'err'],
+  detections_off: () => DETECTIONS[feature.state] || ['No detection data', 'err'],
 };
 const LOST = '<span><svg viewBox="0 0 22 8"><rect x="1" y="1" width="20" height="6" fill="var(--rcn-led-red)"/></svg>Target lost</span>';
 setHtml('offsetLegend', legendHtml([{ name: 'Offset (-1 left edge, +1 right edge)', style: 'a' }]) + LOST);
@@ -183,6 +189,24 @@ RcnApi.poll('state', 120, (d) => {
     recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [0, Math.min(1, Math.ceil(stop * 20) / 10)] }, bands: lost });
 });
 $('useSize').onclick = () => { if (size !== null) post('params', { safety_area: Math.max(0.01, Math.round(size * 100) / 100) }); };
+
+// ---- detections: the car's feature, as on the home page; a change restarts the sensors ----
+const detSwitch = $('detections');
+function showFeature(f) {
+  if (f.message && f.message !== feature.message) RcnUi.toast(f.message);
+  feature = f;
+  detSwitch.checked = f.state === 'activating' ? f.wanted : f.state === 'active';
+  detSwitch.disabled = !['active', 'inactive'].includes(f.state);
+}
+const featurePoll = RcnApi.poll('detections', 2000, showFeature, () => showFeature({ state: 'unknown', message: '' }));
+detSwitch.onchange = async () => {
+  const on = detSwitch.checked;
+  if (!confirm(on ? `Turn on detections${feature.camera ? '' : ' and the camera'}?` : 'Turn off detections?')) { detSwitch.checked = !on; return; }
+  detSwitch.disabled = true;
+  const res = await postJson('detections', { on });
+  if (!res.ok) RcnUi.toast(res.message);
+  featurePoll.now();
+};
 
 // ---- target class: the active model's, and the saved one when it has no such class ----
 function syncClass(value) {

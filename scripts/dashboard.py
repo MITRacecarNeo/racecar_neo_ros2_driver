@@ -1660,6 +1660,9 @@ class DashboardHandler(webui.AppHandler):
                     'setup': setup_view(),
                 },
             )
+        elif url.path == '/api/features':
+            # For Car Follow's Detections switch; does not start the monitor.
+            self.send_json(features_view())
         elif url.path == '/api/battery':
             origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
             cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}

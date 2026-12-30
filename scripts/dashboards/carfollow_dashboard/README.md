@@ -42,7 +42,7 @@ Saved tuning goes to `dashboards/carfollow.yaml` in the car profile
                                                               |
                          best max_detections, largest box = target
                                                               |
-        offset = (target center - image center) / (half the width)   -1..+1
+        offset = (target center - picture center) / (half the width)   -1..+1
         steer  = angle_kp * offset + angle_kd * (change in offset)
         goal   = speed * (1 - box size / safety_area)
         throttle moves toward the goal by speed_kp, 15 times a second
@@ -61,21 +61,23 @@ The change in offset is counted per 1/15 s whatever rate the model runs at, so a
 | No target | no target for longer | stopped, wheels straight |
 | Too close | the lidar sees something within `stop_distance` in the car's path, 0.21 m either side of its center line | stopped |
 | No lidar data | no scan for 0.5 s while `stop_distance` is set | stopped |
-| No detection data | detections are off or starting | stopped, wheels straight |
+| Detections off | the Detections switch is off | stopped, wheels straight |
+| Restarting the sensors | the switch was changed | stopped, wheels straight |
+| No detection data | detections are on and nothing arrives | stopped, wheels straight |
 
 ## Dashboard
 
-- Camera: the target in orange, other detections in gray, and the stop size as a dashed box around the target.
+- Camera: the target in orange, other detections in gray, and the stop size as a dashed box around the target. The Detections switch turns object detection on or off for the whole car, like the Detections tile on the home page. The change restarts teleop, so the camera, the lidar and the controller stop for some seconds.
 - State: what the car does now, the active model, the target's offset, and its size against the stop size.
 - Settings: every slider applies while it is dragged. Use current size sets the stop size to the target's size now.
-- Model: the models on the car, their classes, input size and measured time per image. Use loads a model without a restart and keeps the choice for later starts. Upload adds a model. Delete removes an uploaded one that is not in use.
+- Model: the models on the car, their classes, input size and measured time per picture. Use loads a model without a restart and keeps the choice for later starts. Upload adds a model. Delete removes an uploaded one that is not in use.
 - Logs: saves the live chart to LogN.csv and draws a saved one.
 
 ## Model Training
 
 The car has no internet connection in normal use, so training runs on another computer.
 
-1. Open Camera Label on the home page. Capture and label pictures of the object. Include some pictures without it.
+1. Open Camera Label on the home page. Create a dataset. Capture and label pictures of the object in it. Include some pictures without it.
 2. Click **Download dataset**.
 3. Connect the computer to the internet. Click **Training notebook**. It opens in Google Colab.
 4. Run the notebook's cells in order. The last cell downloads a file whose name ends in `_edgetpu.tflite`.
@@ -84,11 +86,11 @@ The car has no internet connection in normal use, so training runs on another co
 
 On a car with an internet connection, the Browser app can do every step without changing networks. In it, open Camera Label at `http://localhost:8085`, the notebook, and Car Follow at `http://localhost:8094`. Sign out of Google afterward: everyone who uses the car shares that browser.
 
-The notebook is `src/train_yolo/train_yolo26_edgetpu.ipynb` in the `tpu-experiments` repository. `camlabel.yaml` holds its address.
+The notebook is `src/train_yolo/train_yolo26_edgetpu.ipynb` in the `racecar-neo-training-notebook` repository. `camlabel.yaml` holds its address.
 
 ## Model Files
 
-Shipped: `Cars` (one class) and `COCO objects` (90 everyday classes), both EfficientDet-Lite0. Uploaded files are stored in `models/detection/` under the data root; the choice is stored in `params/edgetpu.yaml` in the car profile.
+Shipped: `Cars` (one class) and `COCO objects` (90 everyday classes), both EfficientDet-Lite0; sources in `models/README.md`. Uploaded files are stored in `models/detection/` under the data root; the choice is stored in `params/edgetpu.yaml` in the car profile.
 
 A model must be compiled for the Edge TPU, take a color picture, and have one of these outputs:
 
@@ -119,7 +121,7 @@ Park the car with the object in view, speed at 0.
 | angle_kp, angle_kd | steering gain and its damper |
 | speed | throttle, 0 to 1; ships at 0.0 |
 | speed_kp | part of the way to the goal throttle covered in each 1/15 s |
-| safety_area | size of the target's box where the car stops, as a part of the image |
+| safety_area | size of the target's box where the car stops, as a part of the picture |
 | stop_distance | meters ahead of the lidar; 0 turns the lidar stop off |
 | target_hold | seconds the last command is kept after the target is lost |
 | camera_topic, detections_topic | what the app reads |
