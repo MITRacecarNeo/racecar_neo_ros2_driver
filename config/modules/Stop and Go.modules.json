@@ -1,0 +1,26 @@
+{
+  "format": "racecar-neo-modules",
+  "version": 1,
+  "max_speed": 0.25,
+  "stop_distance": 0.5,
+  "start": "s1",
+  "states": [
+    {
+      "id": "s1",
+      "name": "Follow Walls",
+      "module": "wall_follow",
+      "speed": 100,
+      "transitions": [
+        {"when": "distance", "settings": {"meters": 1.5}, "to": "s2"}
+      ]
+    },
+    {
+      "id": "s2",
+      "name": "Wait",
+      "module": "stop",
+      "transitions": [
+        {"when": "time", "settings": {"seconds": 3}, "to": "s1"}
+      ]
+    }
+  ]
+}

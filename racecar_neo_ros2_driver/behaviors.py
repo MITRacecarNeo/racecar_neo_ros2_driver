@@ -131,12 +131,14 @@ class LineFollower:
     speed: float = 0.0
     error: float = 0.0
     found: bool = False
+    _started: bool = False
 
     def look(self, frame: np.ndarray, p: dict[str, Any]) -> LineSight:
         sight = see_line(frame, p)
         self.found = sight.error is not None
         if sight.error is not None:
-            change = sight.error - self.error
+            change = sight.error - self.error if self._started else 0.0
+            self._started = True
             self.steer = clamp(p['angle_kp'] * sight.error + p['angle_kd'] * change, -1.0, 1.0)
             # speed_kp slows the car as the line drifts from the center.
             slowed = p['speed'] * max(0.0, 1.0 - p['speed_kp'] * abs(sight.error))
@@ -260,8 +262,9 @@ class WallFollower:
                 'right': round(right, 2),
                 'la': reach,
             }
-        # The two modes measure the error in different units.
-        if self._mode is not None and mode != self._mode:
+        # The two modes measure the error in different units, and the first
+        # error is no change.
+        if mode != self._mode:
             self.error = error
         self._mode = mode
         self.steer = clamp(p['kp'] * error + p['kd'] * (error - self.error), -1.0, 1.0)
@@ -427,6 +430,24 @@ def pick_marker(found: list[dict[str, Any]], p: dict[str, Any]) -> dict[str, Any
     """Return the largest marker with the target ID; '' is every ID."""
     wanted = [d for d in found if p['target_marker'] in ('', d['label'])]
     return max(wanted, key=lambda d: d['w'], default=None)
+
+
+def read_detections(msg: Any) -> list[dict[str, Any]]:
+    """Return the detections of a Detection2DArray message, boxes in camera pixels."""
+    found = []
+    for d in msg.detections:
+        best = d.results[0].hypothesis if d.results else None
+        found.append(
+            {
+                'cx': d.bbox.center.position.x,
+                'cy': d.bbox.center.position.y,
+                'w': d.bbox.size_x,
+                'h': d.bbox.size_y,
+                'score': round(float(best.score), 3) if best else 1.0,
+                'label': str(best.class_id) if best else '',
+            }
+        )
+    return found
 
 
 def pick_object(

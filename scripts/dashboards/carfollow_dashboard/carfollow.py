@@ -88,24 +88,6 @@ LOG = labkit.RunLog('carfollow', followkit.LOG_HEADER, _marks)
 # -- the target --
 
 
-def detections(msg: Detection2DArray) -> list[dict[str, Any]]:
-    """Return the message's detections, boxes in camera pixels."""
-    found = []
-    for d in msg.detections:
-        best = d.results[0].hypothesis if d.results else None
-        found.append(
-            {
-                'cx': d.bbox.center.position.x,
-                'cy': d.bbox.center.position.y,
-                'w': d.bbox.size_x,
-                'h': d.bbox.size_y,
-                'score': round(float(best.score), 3) if best else 1.0,
-                'label': str(best.class_id) if best else '',
-            }
-        )
-    return found
-
-
 def draw_overlay(
     img: np.ndarray,
     scale: float,
@@ -152,7 +134,7 @@ class CarFollowNode(followkit.FollowNode):
                     MODELS.reported(values.get('model', ''), values.get('avg_inference_ms', ''))
 
     def _det_cb(self, msg: Detection2DArray) -> None:
-        self.detected(detections(msg), time.monotonic())
+        self.detected(behaviors.read_detections(msg), time.monotonic())
 
     def load_model(self, path: str) -> str:
         """Load a model into edgetpu_node; return what went wrong, '' when it runs."""

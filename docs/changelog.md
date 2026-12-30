@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Added
 
+- Modules programs (`.modules.json`): states that follow a line, walls, a marker, a
+  detected object or a drive program, and transitions between them.
+  `scripts/racecar_modules.py` checks and runs one from the terminal
+  (`docs/modules.md`).
 - Wall Follow: Mode on the page switches between static and dynamic, and Save
   keeps it. It was set in the file only.
 - Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or

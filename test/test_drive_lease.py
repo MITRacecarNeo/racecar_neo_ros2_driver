@@ -296,6 +296,7 @@ class TestEveryPublisher:
         assert found - retired == {
             'racecar_neo_ros2_driver/nav_bridge_node.py',
             'scripts/followkit.py',  # Car Follow and Marker Follow
+            'scripts/modulekit.py',
             'scripts/mapview.py',
             'scripts/calibration/calibrate_dynamics.py',
             f'{labs}/teleop_dashboard/teleop.py',

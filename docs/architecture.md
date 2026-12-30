@@ -719,6 +719,11 @@ how they steer: the line, the walls or the open heading, markers and detected
 objects. Line Follow, Wall Follow, Marker Follow and Car Follow all drive with it.
 It needs numpy and OpenCV only.
 
+`module_program.py` and `module_runner.py` hold Modules programs: states that each
+run one of these behaviors, and the transitions between them. `scripts/modulekit.py`
+is their ROS node and `scripts/racecar_modules.py` runs one from the terminal
+(`docs/modules.md`).
+
 `racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
 steps, repeats and functions, their unrolled order, the modblocks file, and the
 path an ideal car would drive. `step_runner.py` keeps the time of each step and
