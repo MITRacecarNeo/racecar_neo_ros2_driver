@@ -28,7 +28,6 @@ from collections import deque
 import json
 import math
 from pathlib import Path
-import re
 import sys
 import threading
 import time
@@ -37,12 +36,10 @@ from urllib.parse import unquote
 
 from ackermann_msgs.msg import AckermannDriveStamped
 from nav_msgs.msg import Odometry
-from racecar_neo_ros2_driver import apps, car_profile, data_root, frames, steering, step_program
+from racecar_neo_ros2_driver import apps, data_root, frames, step_program
 from racecar_neo_ros2_driver.lidar_path import distance_ahead, distance_behind
-from racecar_neo_ros2_driver.nav import SpeedMap
-from racecar_neo_ros2_driver.nav_bridge_node import DEFAULTS as BAND
-from racecar_neo_ros2_driver.nav_bridge_node import speed_map
 from racecar_neo_ros2_driver.qos import LATCHED
+from racecar_neo_ros2_driver.run_trace import SETTLE_SEC, STILL_MPS, STILL_SEC, Trace
 from racecar_neo_ros2_driver.step_program import ProgramError, Step
 from racecar_neo_ros2_driver.step_runner import DONE, PAUSED, RUNNING, StepRunner
 import rclpy
@@ -50,29 +47,23 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import String
-import yaml
 
 PORT = apps.port('instructionfollow')
 BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
 import labkit  # noqa: E402, I100
+import programkit  # noqa: E402
 import webui  # noqa: E402
 
-CONFIG_DIR = BASE.parents[2] / 'config'
 RATE_HZ = 50.0
 STALE_SEC = 0.5  # sensor data older than this counts as missing
 MUX_STALE_SEC = 1.5  # mux_node reports twice a second
 PAGE_GONE_SEC = 2.5  # the page asks for the state several times a second
-TRACE_STEP_M = 0.015
-STILL_MPS = 0.02
-STILL_SEC = 0.3  # standing this long ends a run's trace
-SETTLE_SEC = 3.0  # and this long after the last step in any case
 KEPT_RUNS = 3  # earlier runs on the map
 LOG_EVERY = 5  # ticks per log row
 MAX_FILE = 1024 * 1024
 SUFFIX = '.blocks.json'
-PROGRAM_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9 _-]{0,39}')
 SHIPPED = BASE / 'programs'
 
 _lock = threading.RLock()
@@ -101,56 +92,6 @@ LOG = labkit.RunLog(
 )
 
 
-def car_model() -> tuple[SpeedMap, steering.SteeringTable]:
-    """Return the car's speed band and steering table, the stock table until it is calibrated."""
-    band = {**BAND, **car_profile.node_params('nav_bridge', 'nav_bridge_node', CONFIG_DIR)}
-    throttle = car_profile.node_params('throttle', 'throttle_node', CONFIG_DIR)
-    table = steering.load()
-    if table is None:
-        stock = yaml.safe_load((CONFIG_DIR / 'calibration_stock.yaml').read_text())
-        table = steering.from_params(stock['steering']['steering_table'])
-    assert table is not None
-    return speed_map(band, throttle), table
-
-
-# -- the driven path --
-
-
-class Trace:
-    """The path of one run from the odometry, in the frame of the car's pose at the start."""
-
-    def __init__(self, number: int, origin: tuple[float, float, float]) -> None:
-        self.number = number
-        self.origin = origin
-        self.points: list[list[float]] = [[0.0, 0.0]]
-        self.ends: list[list[float]] = []  # the pose at the end of each step
-        self.pose = [0.0, 0.0, 0.0]
-        self.gap: tuple[float, float] | None = None
-        self.closed = False
-
-    def add(self, pose: tuple[float, float, float]) -> None:
-        dx, dy = pose[0] - self.origin[0], pose[1] - self.origin[1]
-        c, s = math.cos(self.origin[2]), math.sin(self.origin[2])
-        turn = math.remainder(pose[2] - self.origin[2], math.tau)
-        self.pose = [
-            round(dx * c + dy * s, 4),
-            round(dy * c - dx * s, 4),
-            # Unwrapped, so a spiral keeps its turns.
-            round(self.pose[2] + math.remainder(turn - self.pose[2], math.tau), 4),
-        ]
-        last = self.points[-1]
-        if math.hypot(self.pose[0] - last[0], self.pose[1] - last[1]) >= TRACE_STEP_M:
-            self.points.append([round(v, 3) for v in self.pose[:2]])
-
-    def shown(self) -> dict[str, Any]:
-        return {
-            'number': self.number,
-            'points': [*self.points, [round(v, 3) for v in self.pose[:2]]],
-            'ends': self.ends,
-            'gap': None if self.gap is None else [round(self.gap[0], 3), round(self.gap[1], 1)],
-        }
-
-
 class InstructionFollowNode(Node):
     def __init__(self) -> None:
         super().__init__('instructionfollow')
@@ -164,7 +105,7 @@ class InstructionFollowNode(Node):
         self.create_subscription(String, '/mux/state', self._mux_cb, LATCHED)
         self.create_timer(1.0 / RATE_HZ, self._actuate)
 
-        self.speeds, self.table = car_model()
+        self.speeds, self.table = programkit.car_model()
         self.runner = StepRunner()
         self.top_speed = 0.0  # of the program being run
         self.ideal: list[list[float]] = []  # its pose at the end of each step
@@ -367,20 +308,7 @@ def programs_dir() -> Path:
     return data_root.data_dir('programs')
 
 
-def program_files() -> dict[str, Path]:
-    """Return the stored programs by name; one of the car's own hides a shipped one."""
-    found = {}
-    for folder in (SHIPPED, programs_dir()):
-        for f in sorted(folder.glob(f'*{SUFFIX}')):
-            found[f.name.removesuffix(SUFFIX)] = f
-    return found
-
-
-def listed() -> list[dict[str, Any]]:
-    return [
-        {'name': name, 'shipped': f.parent == SHIPPED, 'time': f.stat().st_mtime}
-        for name, f in sorted(program_files().items(), key=lambda item: item[0].lower())
-    ]
+SHELF = programkit.Shelf(SUFFIX, SHIPPED, lambda: programs_dir())
 
 
 def opened(text: str) -> dict[str, Any]:
@@ -398,34 +326,6 @@ def file_text(body: dict[str, Any]) -> str:
     return json.dumps(step_program.to_file(body['program'], body['max_speed']), indent=2) + '\n'
 
 
-def store(name: Any, text: str, replace: bool) -> tuple[int, str]:
-    """Store a program; return the HTTP status and the reason for a refusal."""
-    if not isinstance(name, str) or not PROGRAM_NAME.fullmatch(name.strip()):
-        return 400, 'Use letters, digits, spaces, _ and - in the name, a letter or digit first.'
-    name = name.strip()
-    if (SHIPPED / f'{name}{SUFFIX}').exists():
-        return 400, 'A program that comes with the car has this name.'
-    target = programs_dir() / f'{name}{SUFFIX}'
-    if target.exists() and not replace:
-        return 409, 'exists'
-    part = target.with_name(f'.{name}.part')
-    try:
-        part.write_text(text)
-        part.replace(target)
-    except OSError as e:
-        part.unlink(missing_ok=True)
-        return 500, f'The car could not save the program: {e.strerror}.'
-    return 200, ''
-
-
-def delete(name: str) -> str:
-    f = program_files().get(name)
-    if f is None or f.parent == SHIPPED:
-        return 'The program is no longer on the car.'
-    f.unlink()
-    return ''
-
-
 class Handler(webui.AppHandler):
     max_body = MAX_FILE
     node: InstructionFollowNode
@@ -441,9 +341,9 @@ class Handler(webui.AppHandler):
         elif self.path == '/runs':
             self.send_json(self.node.kept())
         elif self.path == '/programs':
-            self.send_json(listed())
+            self.send_json(SHELF.listed())
         elif self.path.startswith('/programs/'):
-            f = program_files().get(unquote(self.path.removeprefix('/programs/')))
+            f = SHELF.files().get(unquote(self.path.removeprefix('/programs/')))
             if f is None:
                 self._answer('The program is no longer on the car.', 404)
             else:
@@ -499,7 +399,7 @@ class Handler(webui.AppHandler):
         return {'ok': not wrong, 'message': wrong}
 
     def _save(self, body: dict[str, Any]) -> dict[str, Any]:
-        code, wrong = store(body.get('name'), file_text(body), body.get('replace') is True)
+        code, wrong = SHELF.store(body.get('name'), file_text(body), body.get('replace') is True)
         return {'ok': code == 200, 'message': wrong}
 
     def do_POST(self) -> None:
@@ -522,7 +422,7 @@ class Handler(webui.AppHandler):
             body = self.read_json()
             self._try(lambda: work[self.path](body))
         elif self.path == '/programs/delete':
-            self._answer(delete(str(self.read_json().get('name'))))
+            self._answer(SHELF.delete(str(self.read_json().get('name'))))
         elif self.path == '/params':
             TUNING.update(self.read_json())
             self._answer('')

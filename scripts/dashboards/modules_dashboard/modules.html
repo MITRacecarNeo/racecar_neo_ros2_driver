@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en" data-app="Modules">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modules - RACECAR Neo</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/override.js?v={{asset}}" defer></script>
+<script src="ui/driving.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/api.js?v={{asset}}"></script>
+<script src="ui/charts.js?v={{asset}}"></script>
+<script src="ui/logs.js?v={{asset}}"></script>
+<script src="ui/mapview_core.js?v={{asset}}"></script>
+<script src="ui/path_map.js?v={{asset}}"></script>
+<script src="ui/program_files.js?v={{asset}}"></script>
+<script src="ui/state_graph.js?v={{asset}}"></script>
+<style>
+  /* Canvas colors, read by the scripts. */
+  :root { --map-unknown: #232228; --map-outline: #231f20; --map-x: #f63c47; --map-y: #ffb84a; --map-line: #3b3947; --path-ideal: #e3e3eb; --path-driven: #f49a4b; --path-old: #8a8a9c; }
+  .work { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 13fr) minmax(0, 7fr); gap: var(--rcn-space-4); height: max(760px, calc(100vh - 104px)); }
+  .work > .rcn-section { display: flex; flex-direction: column; min-height: 0; padding: var(--rcn-space-3); }
+  .rcn-main > .rcn-section { padding: var(--rcn-space-3); }
+  .bar { display: flex; align-items: center; gap: var(--rcn-space-2); min-height: 40px; }
+  .bar .rcn-btn { min-height: 40px; }
+  .bar .rcn-spacer { flex: 1; }
+  .bar h2 { font-size: 20px; line-height: 28px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar .tools { display: flex; flex: none; gap: var(--rcn-space-2); }
+  .bar.play { flex-wrap: wrap; margin-top: var(--rcn-space-2); }
+  .bar .name { font-weight: 600; color: var(--rcn-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .speed { display: flex; align-items: center; gap: var(--rcn-space-2); flex: 1 1 220px; min-width: 0; font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); white-space: nowrap; }
+  .speed input { flex: 1; min-width: 50px; width: 50px; }
+  .speed b { color: var(--rcn-text); font-variant-numeric: tabular-nums; min-width: 4ch; }
+  .stage { position: relative; flex: 1; min-height: 0; display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
+  #graph { flex: 1; min-width: 0; min-height: 0; }
+  #status { position: absolute; z-index: 5; top: var(--rcn-space-2); right: var(--rcn-space-2); max-width: 60%; padding: 6px var(--rcn-space-3); border-radius: var(--rcn-radius-sm); background: var(--rcn-surface); font: 600 16px/24px var(--rcn-font-sans); pointer-events: none; }
+  #status:empty { display: none; }
+  /* Red text is too dim on this background; the edge is red instead. */
+  #status.err { border-left: 4px solid var(--rcn-led-red); }
+  #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+  #palette[inert] { opacity: 0.5; }
+  [data-add] { flex: none; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 6px; background: var(--rcn-crimson); color: var(--rcn-paper); font: 600 14px/20px var(--rcn-font-sans); text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  [data-add].quiet { background: var(--rcn-steel); box-shadow: inset 0 0 0 1px #8a8a9c; }
+  [data-add].held { position: fixed; z-index: 90; width: 128px; margin: 0; cursor: grabbing; pointer-events: none; }
+  #map { flex: 1; min-height: 0; width: 100%; margin-top: var(--rcn-space-2); border-radius: var(--rcn-radius-sm); touch-action: none; cursor: grab; }
+  #fields { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; gap: 0 20px; margin: var(--rcn-space-2) 0 0; padding: 0 4px 4px 0; border: 0; overflow-y: auto; font: 600 14px/20px var(--rcn-font-sans); }
+  #fields.one { grid-template-columns: minmax(0, 1fr); }
+  #parameters h3 { font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); margin: 0; min-height: 28px; }
+  .field { display: grid; grid-template-columns: 118px minmax(0, 1fr) 48px; align-items: center; gap: var(--rcn-space-2); min-height: 40px; }
+  .field b { text-align: right; font-variant-numeric: tabular-nums; }
+  .field input[type="range"] { width: 100%; min-width: 0; margin: 0; }
+  .field .rcn-input, .goes .rcn-input { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border-color: #8a8a9c; background: var(--rcn-bg); font: 600 14px/20px var(--rcn-font-sans); }
+  .field .rcn-input { grid-column: 2 / 4; }
+  .field .swatch, .rcn-graph .swatch { display: inline-block; width: 34px; height: 12px; border-radius: 3px; vertical-align: middle; }
+  .field .swatch { grid-column: 2 / 4; width: 100%; height: 16px; }
+  #fields :disabled { opacity: 0.55; }
+  .way { border-top: 1px solid #5a586e; }
+  .goes { display: grid; grid-template-columns: minmax(0, 1fr) 128px 36px 36px; align-items: center; gap: 6px; min-height: 44px; }
+  .goes .open { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .goes .open i { font-style: normal; color: var(--rcn-gold); }
+  .goes .open .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rcn-gold); }
+  .goes .open span:first-of-type { flex: none; }
+  .goes .open .rcn-icon { width: 16px; height: 16px; flex: none; transform: rotate(-90deg); }
+  .goes .open[aria-expanded="true"] .rcn-icon { transform: none; }
+  .goes .rcn-btn { width: 36px; height: 36px; min-height: 0; padding: 0; justify-content: center; }
+  .goes .rcn-btn svg { width: 16px; height: 16px; }
+  .goes .up svg { transform: rotate(180deg); }
+  .more { padding: 0 0 var(--rcn-space-2) 22px; }
+  #parameters .grow { min-height: 40px; margin-top: var(--rcn-space-2); }
+  #switches { flex: 1; min-height: 0; overflow-y: auto; margin: var(--rcn-space-2) 0 0; padding: 0; list-style: none; font: 600 14px/20px var(--rcn-font-sans); font-variant-numeric: tabular-nums; color: var(--rcn-text-muted); }
+  #switches li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--rcn-space-2); padding: 6px 0; border-top: 1px solid #5a586e; }
+  #switches li:first-child { border-top: 0; color: var(--rcn-gold); }
+  #kinds { display: grid; grid-template-columns: 1fr 1fr; gap: var(--rcn-space-2); }
+  #kinds .rcn-btn { justify-content: flex-start; min-height: 44px; }
+  #addSheet { width: min(480px, calc(100vw - 32px)); }
+  #settings input[type="range"] { margin: 0; }
+  #logs .rcn-btn, #logs select { min-height: 40px; }
+  #logs select { height: 40px; padding-top: 0; padding-bottom: 0; }
+  @media (max-width: 960px) {
+    .work { display: flex; flex-direction: column; height: auto; }
+    #program { height: clamp(640px, 88vh, 780px); }
+    #fields { overflow: visible; }
+    #memory { order: 3; max-height: 50vh; }
+    #path { order: 4; height: 60vh; min-height: 340px; }
+  }
+  @media (max-width: 600px) {
+    .bar { flex-wrap: wrap; }
+    .bar .name { flex: 1; }
+    .bar .tools { flex: 1 0 100%; }
+    .bar .tools .rcn-btn { flex: 1 1 auto; justify-content: center; padding: 6px 4px; }
+    .bar.play { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .bar.play .rcn-btn { justify-content: center; gap: 4px; padding: 6px 2px; }
+    .bar.play .speed { grid-column: 1 / -1; }
+    .stage { flex-direction: column; }
+    /* Between the states and the graph, with its line kept free. */
+    #status { position: static; order: 1; max-width: none; min-height: 36px; background: var(--rcn-bg); }
+    #status:empty { display: block; visibility: hidden; }
+    #graph { order: 2; }
+    #palette { width: auto; flex-flow: row wrap; }
+    #fields { grid-template-columns: minmax(0, 1fr); }
+    #fields > div + div { margin-top: var(--rcn-space-3); }
+    .goes { grid-template-columns: minmax(0, 1fr) 44px 44px; padding: 2px 0 6px; }
+    .goes .open { grid-column: 1 / -1; }
+    .goes .to { margin-left: 22px; width: calc(100% - 22px); height: 44px; }
+    .goes .rcn-btn { width: 44px; height: 44px; }
+  }
+  @media (max-width: 360px) { .bar.play { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <div class="rcn-heading">
+    <span class="rcn-title">Modules</span>
+    <span class="rcn-meta">state <b id="stateNow">-</b> &middot; setpoint <b id="setpoint">-</b> m/s &middot; encoder <b id="encoder">-</b> m/s &middot; loop <b id="rate">-</b> Hz</span>
+  </div>
+</header>
+
+<main class="rcn-main">
+<div class="work">
+  <div class="rcn-section" id="program">
+    <div class="bar">
+      <h2>Program</h2><span class="name" id="name"></span>
+      <span class="rcn-spacer"></span>
+      <div class="tools">
+        <button class="rcn-btn quiet small" id="new">New</button>
+        <button class="rcn-btn quiet small" id="open">Open</button>
+        <button class="rcn-btn quiet small" id="save">Save</button>
+        <button class="rcn-btn quiet small" id="download" title="Program file (.modules.json)">Download</button>
+      </div>
+    </div>
+    <div class="bar play">
+      <button class="rcn-btn primary small" id="play" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#play"/></svg>Play</button>
+      <button class="rcn-btn small" id="pause" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#pause"/></svg>Pause</button>
+      <button class="rcn-btn danger small" id="stop" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#stop"/></svg>Stop</button>
+      <button class="rcn-btn quiet small" id="reset" title="Go back to Start and clear the path" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#refresh"/></svg>Reset</button>
+      <label class="speed" title="Scales the speed of every state">Max speed
+        <input type="range" id="maxSpeed" min="0" max="1" step="0.01" value="0.25"><b id="maxValue">0.25</b></label>
+    </div>
+    <div class="stage">
+      <div id="palette" role="group" aria-label="States"></div>
+      <div id="graph" role="group" aria-label="Program graph"></div>
+      <div id="status" role="status"></div>
+    </div>
+  </div>
+
+  <div class="rcn-section" id="path">
+    <div class="bar"><h2>Map</h2><span class="rcn-spacer"></span><button class="rcn-btn quiet small" id="fit">Center</button></div>
+    <canvas id="map" tabindex="0" role="img" aria-label="Path driven"></canvas>
+  </div>
+
+  <div class="rcn-section" id="parameters">
+    <div class="bar"><h2 id="picked">Parameters</h2><span class="rcn-spacer"></span>
+      <button class="rcn-btn quiet small" id="rename" hidden>Rename</button><button class="rcn-btn quiet small" id="remove" hidden>Delete</button></div>
+    <div id="fields"></div>
+  </div>
+
+  <div class="rcn-section" id="memory">
+    <div class="bar"><h2>Switches</h2></div>
+    <ol id="switches" tabindex="0" aria-label="Switches, newest first"></ol>
+  </div>
+</div>
+
+<div class="rcn-section"><h2>Settings</h2><div id="settings" style="max-width: 420px">
+  <label class="rcn-slider" title="Wait for anything closer in the car's path. 0: off">Safety stop distance (m) <b id="stopValue"></b>
+    <input type="range" id="stopDistance" min="0" max="2" step="0.05"></label></div></div>
+<div class="rcn-section" id="logs"><h2>Logs</h2></div>
+</main>
+
+<dialog class="rcn-sheet" id="addSheet">
+  <h2>Add Transition</h2>
+  <div id="kinds"></div>
+  <div class="rcn-tools"><button class="rcn-btn quiet small" id="addCancel">Cancel</button></div>
+</dialog>
+<dialog class="rcn-sheet" id="nameSheet">
+  <form method="dialog">
+    <h2>Rename State</h2>
+    <label>Name <input class="rcn-input" id="stateName" type="text" maxlength="40" autocomplete="off" required></label>
+    <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="nameCancel">Cancel</button><button class="rcn-btn primary small">Rename</button></div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const { $, esc, icon, setHtml, token, store, toast } = RcnUi;
+const { postJson } = RcnApi;
+const DRAFT = 'modules.draft';
+const ICONS = { line_follow: 'line', wall_follow: 'wall', marker_follow: 'marker', car_follow: 'car', instruction_follow: 'queue', stop: 'pause', end: 'check' };
+const COLOR = ['h_low', 'h_high', 's_low', 's_high', 'v_low', 'v_high'];
+
+// Ranges of the sliders, as on the dashboards; the file takes more.
+const px = (part) => Math.round(Math.sqrt(part * 640 * 480)), part = (n) => Number((n * n / 640 / 480).toFixed(5));
+const HUE = { min: 0, max: 179, step: 1 }, BYTE = { min: 0, max: 255, step: 1 };
+const SLIDERS = {
+  h_low: HUE, h_high: HUE, s_low: BYTE, s_high: BYTE, v_low: BYTE, v_high: BYTE,
+  crop_top: { min: 0, max: 1, step: 0.01, tip: 'Top edge, 0 to 1' },
+  crop_bottom: { min: 0, max: 1, step: 0.01, tip: 'Bottom edge, 0 to 1' },
+  min_area: { min: 1, max: 2000, step: 1, tip: 'Smallest contour that counts, in pixels' },
+  angle_kp: { min: 0, max: 4, step: 0.01, tip: 'Proportional steering gain' },
+  angle_kd: { min: 0, max: 4, step: 0.01, tip: 'Derivative steering gain. Raise it if the car weaves' },
+  speed_kp: { min: 0, max: 1, step: 0.01, tip: 'Proportional speed gain. 0: constant speed' },
+  kp: { min: 0, max: 3, step: 0.01, tip: 'Steering per meter of error' },
+  kd: { min: 0, max: 10, step: 0.1, tip: 'Steering damper. Raise it if the car wobbles' },
+  speed_kd: { min: 0, max: 1, step: 0.01, tip: 'Damper on the speed correction' },
+  window: { min: 1, max: 30, step: 1, tip: 'Averaging window per ray, degrees' },
+  lookahead: { min: 0.5, max: 6, step: 0.1, tip: 'Distance cap, meters' },
+  look_angle: { min: 10, max: 90, step: 1, tip: 'Side windows this many degrees off the nose' },
+  width: { min: 10, max: 120, step: 1, tip: 'Search this many degrees either side of the nose' },
+  side_weight: { min: -0.02, max: 0.02, step: 0.001, tip: 'Bias toward the right, m per degree. Negative prefers left' },
+  safety_area: { min: 20, max: 554, step: 1, label: 'Stop size (px)', tip: 'Size of the target where the car stops: the side of a square as large as it', show: px, read: part },
+  target_hold: { min: 0, max: 5, step: 0.1, tip: 'Time the last command is kept after the target is lost' },
+  score_threshold: { min: 0.4, max: 1, step: 0.01, tip: 'Lowest score that counts, 0 to 1' },
+  max_detections: { min: 1, max: 20, step: 1, tip: 'Best-scoring detections kept' },
+  size: { min: 0, max: 400, step: 1, tip: 'Smallest size that counts: the side of a square as large as the target' },
+  speed: { min: 0, max: 100, step: 1, label: 'Speed (%)', tip: 'Share of the max speed' },
+};
+const MODES = ['Static', 'Dynamic'], SPEED = { kind: 'number', label: 'Speed (%)', default: 100, low: 0, high: 100, whole: true };
+const WHAT = { line: 'Line', marker: 'Marker', object: 'Object' }, SIDES = { either: 'Either', left: 'Left', right: 'Right' };
+
+// ---- the program ----
+let offer = null;                      // what the editor offers: behaviors, transitions, classes
+let program = null, dirty = false;
+let picked = null, openRow = null;     // the state and the transition in the parameters
+let edited = false;                    // since the last run: its result no longer shows
+let wrong = null, timer = null, asked = 0, sending = false;
+let past = [], shownRun = null;
+let car = { state: 'idle', switches: [], entered: [], number: 0 };
+const active = () => ['waiting', 'running', 'paused'].includes(car.state);
+const state = (id) => program.states.find((s) => s.id === id);
+const empty = () => ({ format: 'racecar-neo-modules', version: 1, max_speed: 0.25, stop_distance: 0.5, start: null, start_at: [0, 0], states: [] });
+const transitionName = (t) => (t.when === 'lost' ? `Loss of ${WHAT[t.settings.what]}` : offer.transitions[t.when].name);
+
+function check() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    store.set(DRAFT, JSON.stringify({ name: files.name, dirty, program }));
+    const number = ++asked, res = await postJson('check', { program });
+    if (number !== asked) return;
+    const at = res.ok ? null : state(res.state);
+    wrong = res.ok ? null : `${at ? `${at.name}: ` : ''}${res.message}`;
+    draw();
+  }, 90);
+}
+// `kind` groups quick changes of one value into one step back.
+let lastKind = '';
+function changed(kind = '') {
+  if (!kind || kind !== lastKind) past.push(before);
+  if (past.length > 60) past.shift();
+  lastKind = kind;
+  const low = graph.bottom(picked || ''), s = state(picked);
+  graph.show(program);
+  const more = graph.bottom(picked || '') - low;
+  if (s && low && more > 0 && kind !== 'move') {  // it has more rows: the boxes under it make room
+    for (const o of program.states) if (o.at[1] >= low && Math.abs(o.at[0] - s.at[0]) < 204) o.at[1] += more;
+    graph.show(program);
+  }
+  before = JSON.stringify(program);
+  dirty = edited = true;
+  check();
+}
+let before = '';
+function use(next, isDirty) {
+  program = next; dirty = isDirty; past = []; lastKind = ''; picked = null; openRow = null; wrong = null; edited = true;
+  if (program.states.some((s) => !s.at) || !program.start_at) arrange();
+  before = JSON.stringify(program);
+  setSpeed();
+  graph.show(program); graph.select(null);
+  requestAnimationFrame(graph.center);
+  parameters(); check(); draw();
+}
+function setSpeed() {
+  $('maxSpeed').value = program.max_speed; $('maxValue').textContent = program.max_speed.toFixed(2);
+  $('stopDistance').value = program.stop_distance; $('stopValue').textContent = program.stop_distance;
+}
+// Places for a program without them: a column per step away from Start, or one below the other on a tall screen.
+function arrange() {
+  const depth = new Map();
+  let row = program.start ? [program.start] : [];
+  for (let d = 0; row.length; d += 1) {
+    for (const id of row) depth.set(id, d);
+    row = [...new Set(row.flatMap((id) => state(id).transitions.map((t) => t.to)).filter((to) => to && !depth.has(to)))];
+  }
+  const last = Math.max(-1, ...depth.values()) + 1, low = {}, order = (s) => depth.get(s.id) ?? last;
+  let below = 68;
+  program.start_at = [0, 0];
+  for (const s of [...program.states].sort((a, b) => order(a) - order(b))) {
+    const high = 100 + 24 * values(s).length + 28 * s.transitions.length;
+    if (graph.tall()) { s.at = [40, below]; below += high; continue; }
+    const d = order(s);
+    s.at = [130 + d * 270, low[d] || 0];
+    low[d] = s.at[1] + high + 30;
+  }
+}
+$('maxSpeed').oninput = (e) => { program.max_speed = Number(e.target.value); setSpeed(); changed('max'); };
+$('stopDistance').oninput = (e) => { program.stop_distance = Number(e.target.value); setSpeed(); changed('stop'); };
+
+// ---- words for settings ----
+const fixed = (v) => String(Number(Number(v).toFixed(3)));
+function rgb(p) {
+  const wrap = p.h_low > p.h_high ? 180 : 0, h = ((p.h_low + p.h_high + wrap) / 2 % 180) * 2;
+  const s = (p.s_low + p.s_high) / 510, v = Math.max(0.35, (p.v_low + p.v_high) / 510);
+  const f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))); };
+  return `rgb(${f(5)}, ${f(3)}, ${f(1)})`;
+}
+const swatch = (p) => `<span class="swatch" role="img" aria-label="Hue ${p.h_low} to ${p.h_high}" style="background: ${rgb(p)}"></span>`;
+function word(key, spec, v) {
+  if (key === 'mode') return MODES[v];
+  if (key === 'direction') return SIDES[v];
+  if (key === 'what') return WHAT[v];
+  if (key === 'target_marker') return v === '' ? 'All' : v;
+  if (key === 'target_class') return v === '' ? 'All classes' : v;
+  const s = SLIDERS[key];
+  return spec.kind === 'number' ? fixed(s && s.show ? s.show(v) : v) : v;
+}
+const label = (key, spec) => (SLIDERS[key] && SLIDERS[key].label) || spec.label;
+// The settings that count: each mode of Wall Follow reads its own.
+const counts = (s) => Object.entries(offer.modules[s.module].settings).filter(([k]) => s.module !== 'wall_follow'
+  || !(s.settings.mode ? ['look_angle'] : ['width', 'side_weight']).includes(k));
+// On a box: what differs from the defaults.
+function values(s) {
+  const out = [], differs = counts(s).filter(([k, spec]) => s.settings[k] !== spec.default);
+  if (s.module === 'instruction_follow') out.push(['Program', esc(s.settings.program ? s.settings.name || 'Unnamed' : '-')]);
+  if (s.speed !== 100) out.push(['Speed', `${fixed(s.speed)}%`]);
+  if (differs.some(([k]) => COLOR.includes(k))) out.push(['Color', swatch(s.settings)]);
+  for (const [k, spec] of differs) if (!COLOR.includes(k)) out.push([label(k, spec), esc(word(k, spec, s.settings[k]))]);
+  return out;
+}
+function summary(t) {
+  const s = t.settings, size = `${fixed(s.size)} px`, wait = `${fixed(s.seconds)} s`;
+  switch (t.when) {
+    case 'marker': return esc(`${s.target_marker === '' ? 'All' : `ID ${s.target_marker}`}, ${size}`);
+    case 'object': return esc(`${s.target_class || 'All'}, ${size}`);
+    case 'line': return swatch(s);
+    case 'safety_stop': return `${fixed(s.distance)} m`;
+    case 'path_clear': return `${fixed(s.distance)} m, ${wait}`;
+    case 'distance': return `${fixed(s.meters)} m`;
+    case 'turn': return `${fixed(s.degrees)}\u00b0${s.direction === 'either' ? '' : ` ${s.direction}`}`;
+    case 'button': return s.button;
+    case 'finished': return '';
+    default: return wait;
+  }
+}
+
+// ---- the graph ----
+const graph = RcnStateGraph.create($('graph'), {
+  palette: $('palette'),
+  describe: (s) => ({
+    icon: ICONS[s.module], quiet: s.module === 'stop' || s.module === 'end', values: values(s),
+    rows: s.transitions.map((t) => [transitionName(t), summary(t)]), grows: s.module !== 'end',
+  }),
+  on: {
+    add(module, x, y) {
+      const m = offer.modules[module], numbers = program.states.map((s) => Number(s.id.slice(1)) || 0), used = new Set(program.states.map((s) => s.name));
+      let name = m.name;
+      for (let i = 2; used.has(name); i += 1) name = `${m.name} ${i}`;
+      const id = `s${Math.max(0, ...numbers) + 1}`;
+      program.states.push({ id, name, module, at: [x, y], speed: 100, settings: { ...m.saved }, transitions: [] });
+      if (!program.start) program.start = id;
+      changed(); pick(id, null); graph.reveal(id);
+    },
+    move(id, x, y) { if (id === 'start') program.start_at = [x, y]; else state(id).at = [x, y]; changed('move'); },
+    connect(id, row, to) { if (id === 'start') program.start = to; else state(id).transitions[row].to = to; changed(); parameters(); },
+    select: (id, row) => pick(id, row),
+    remove: (id) => remove(id),
+    grow: (id) => { pick(id, null); chooseTransition(); },
+  },
+});
+function pick(id, row) {
+  picked = id; openRow = id === null || id === 'start' ? null : row ?? null;
+  graph.select(id);
+  parameters();
+}
+function remove(id) {
+  if (!confirm(`Delete ${state(id).name}?`)) return;
+  program.states = program.states.filter((s) => s.id !== id);
+  for (const s of program.states) for (const t of s.transitions) if (t.to === id) t.to = null;
+  if (program.start === id) program.start = null;
+  changed(); pick(null);
+}
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key !== 'z' || active() || !past.length || e.target.matches('input:not([type="range"])')) return;
+  e.preventDefault();
+  program = JSON.parse(past.pop());
+  before = JSON.stringify(program); lastKind = ''; dirty = edited = true;
+  if (picked && picked !== 'start' && !state(picked)) picked = null;
+  setSpeed(); graph.show(program); pick(picked, openRow); check();
+});
+
+// ---- parameters ----
+const targets = (to) => `<option value=""${to ? '' : ' selected'}>-</option>${program.states.map((s) => `<option value="${esc(s.id)}"${s.id === to ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}`;
+const choice = (key, name, options, tip = '') => `<label class="field" title="${esc(tip)}"><span>${esc(name)}</span><select class="rcn-input" data-key="${key}">${options}</select></label>`;
+const option = (v, text, now) => `<option value="${esc(v)}"${String(v) === String(now) ? ' selected' : ''}>${esc(text)}</option>`;
+function field(key, spec, v) {
+  const s = SLIDERS[key], name = label(key, spec), tip = (s && s.tip) || '';
+  if (key === 'mode') return choice(key, name, MODES.map((m, i) => option(i, m, v)).join(''), 'Static: keep the same distance to both walls. Dynamic: steer toward the most open heading');
+  if (key === 'target_class') return choice(key, name, option('', 'All classes', v) + [...new Set([...offer.classes, v])].filter(Boolean).map((c) => option(c, c, v)).join(''));
+  if (spec.kind === 'choice') return choice(key, name, spec.choices.map((c) => option(c, word(key, spec, c), v)).join(''));
+  if (s) return `<label class="field" title="${esc(tip)}"><span>${esc(name)}</span><input type="range" data-key="${key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.show ? s.show(v) : v}"><b>${word(key, spec, v)}</b></label>`;
+  const digits = spec.kind === 'markerid';
+  return `<label class="field"><span>${esc(name)}</span><input class="rcn-input" type="text" data-key="${key}" inputmode="${digits ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(v)}"${digits ? ' placeholder="All"' : ''}></label>`;
+}
+function fields(specs, held) {
+  let out = '';
+  for (const [k, spec] of specs) out += `${k === 'h_low' ? `<div class="field"><span>Color</span>${swatch(held)}</div>` : ''}${field(k, spec, held[k])}`;
+  return out;
+}
+function transition(s, t, i) {
+  const open = i === openRow;
+  let more = '';
+  if (open) {
+    const specs = Object.entries(offer.transitions[t.when].settings).filter(([k]) => k !== 'what' || !offer.modules[s.module].follows);
+    more = `<div class="more" data-row="${i}">${fields(specs, t.settings)}${t.settings.of ? `<div data-of="1">${fields(Object.entries(offer.finders[t.settings.what]), t.settings.of)}</div>` : ''}</div>`;
+  }
+  return `<div class="way" data-row="${i}"><div class="goes"><button type="button" class="open" aria-expanded="${open}">${icon('chevron-down')}<i>${i + 1}</i><span>${esc(transitionName(t))}</span><span class="what">${summary(t)}</span></button>
+    <select class="rcn-input to" aria-label="${esc(transitionName(t))} goes to">${targets(t.to)}</select>
+    <button type="button" class="rcn-btn quiet up" aria-label="Move up" title="Move up"${i ? '' : ' data-first disabled'}>${icon('chevron-down')}</button>
+    <button type="button" class="rcn-btn quiet off" aria-label="Delete" title="Delete">${icon('trash')}</button></div>${more}</div>`;
+}
+function parameters() {
+  const s = picked && picked !== 'start' ? state(picked) : null, top = $('fields').scrollTop;
+  $('picked').textContent = picked === 'start' ? 'Start' : s ? s.name : 'Parameters';
+  $('rename').hidden = $('remove').hidden = !s;
+  $('fields').classList.toggle('one', !s || s.module === 'end');
+  let html = '<div class="rcn-muted">Click a state.</div>';
+  if (picked === 'start') html = `<div>${choice('start', 'Goes to', targets(program.start))}</div>`;
+  if (s) {
+    const moves = !['stop', 'end'].includes(s.module);
+    let own = moves ? field('speed', SPEED, s.speed) : '';
+    if (s.module === 'instruction_follow') {
+      const held = s.settings.name || '', names = [...new Set([...offer.steps, held])].filter(Boolean);
+      own += choice('steps', 'Program', option('', '-', held) + names.map((n) => option(n, n, held)).join(''));
+    }
+    own += fields(counts(s), s.settings);
+    const ways = s.module === 'end' ? '' : `<div><h3>Transitions, top one first</h3>${s.transitions.map((t, i) => transition(s, t, i)).join('')}<button type="button" class="rcn-btn quiet small grow">${icon('plus')}Transition</button></div>`;
+    html = `${own || ways ? `<div id="own">${own}</div>` : '<div></div>'}${ways}`;
+  }
+  $('fields').innerHTML = html;
+  $('fields').scrollTop = top;
+  lock();
+}
+// In a run the settings can be read, not changed.
+function lock() {
+  const busy = active() || sending;
+  for (const c of $('fields').querySelectorAll('input, select, button:not(.open)')) c.disabled = busy || 'first' in c.dataset;
+}
+// The settings a control belongs to, and their specs.
+function owner(el) {
+  const s = state(picked), way = el.closest('.more');
+  if (!way) return [s.settings, offer.modules[s.module].settings];
+  const t = s.transitions[Number(way.dataset.row)];
+  return el.closest('[data-of]') ? [t.settings.of, offer.finders[t.settings.what]] : [t.settings, offer.transitions[t.when].settings];
+}
+function redraw(el) {
+  const way = el.closest('.way'), s = state(picked);
+  if (way) way.querySelector('.what').innerHTML = summary(s.transitions[Number(way.dataset.row)]);
+  const color = el.closest('.more, #own').querySelector('.swatch:not(.what *)');
+  if (color && COLOR.includes(el.dataset.key)) color.style.background = rgb(owner(el)[0]);
+}
+$('fields').addEventListener('input', (e) => {
+  const el = e.target, key = el.dataset.key;
+  if (el.type !== 'range') return;
+  const raw = Number(el.value), v = SLIDERS[key].read ? SLIDERS[key].read(raw) : raw;
+  el.nextElementSibling.textContent = fixed(raw);
+  if (key === 'speed') state(picked).speed = v; else owner(el)[0][key] = v;
+  changed(`${picked}.${openRow}.${key}`);
+  redraw(el);
+});
+$('fields').addEventListener('change', async (e) => {
+  const el = e.target, key = el.dataset.key;
+  if (el.type === 'range') return;
+  if (el.matches('.to')) { state(picked).transitions[Number(el.closest('.way').dataset.row)].to = el.value || null; changed(); return; }
+  if (key === 'start') { program.start = el.value || null; changed(); return; }
+  if (key === 'steps') {
+    const s = state(picked), name = el.value;
+    let res = { ok: true, settings: {} };
+    if (name) res = await fetch(`steps/${encodeURIComponent(name)}`).then((r) => r.json()).catch(() => ({ message: RcnApi.LOST }));
+    if (res.ok) { s.settings = res.settings; changed(); } else toast(res.message);
+    parameters();
+    return;
+  }
+  const [held, specs] = owner(el), spec = specs[key];
+  if (spec.kind === 'number' && key !== 'mode') {
+    const n = Number(el.value.trim().replace(',', '.'));
+    if (!el.value.trim() || !Number.isFinite(n) || n < spec.low || n > spec.high) {
+      toast(`Enter a number from ${spec.low} to ${spec.high}.`);
+      el.value = held[key];
+      return;
+    }
+    held[key] = n; el.value = n;
+  } else if (spec.kind === 'markerid') {
+    const text = el.value.trim();
+    if (text && !(/^\d+$/.test(text) && Number(text) < 250)) { toast('Enter an ID from 0 to 249.'); el.value = held[key]; return; }
+    held[key] = text && String(Number(text)); el.value = held[key];
+  } else held[key] = key === 'mode' ? Number(el.value) : el.value;
+  if (key === 'what') {
+    const { what } = held;
+    held.of = Object.fromEntries(Object.entries(offer.finders[what]).map(([k, x]) => [k, start(what, k, x)]));
+  }
+  changed();
+  if (key === 'mode' || key === 'what') parameters(); else redraw(el);
+});
+// A detector's first settings: the dashboard's own.
+const DASHBOARD = { line: 'line_follow', marker: 'marker_follow', object: 'car_follow' };
+const start = (what, key, spec) => offer.modules[DASHBOARD[what]].saved[key] ?? spec.default;
+$('fields').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.matches('.grow')) { chooseTransition(); return; }
+  const i = Number(b.closest('.way').dataset.row), list = state(picked).transitions;
+  if (b.matches('.open')) { openRow = openRow === i ? null : i; parameters(); $('fields').querySelectorAll('.open')[i].focus(); return; }
+  if (b.matches('.up')) {
+    [list[i - 1], list[i]] = [list[i], list[i - 1]];
+    if (openRow === i) openRow = i - 1; else if (openRow === i - 1) openRow = i;
+  } else { list.splice(i, 1); openRow = null; }
+  changed(); parameters();
+});
+function chooseTransition() {
+  const { module } = state(picked);
+  $('kinds').innerHTML = Object.entries(offer.transitions).filter(([k]) => k !== 'finished' || module === 'instruction_follow').map(([k, t]) => {
+    const follows = offer.modules[module].follows;
+    return `<button class="rcn-btn quiet small" data-when="${k}">${k === 'lost' ? `Loss of ${follows ? WHAT[follows] : 'Target'}` : esc(t.name)}</button>`;
+  }).join('');
+  $('addSheet').showModal();
+}
+$('addCancel').onclick = () => $('addSheet').close();
+$('kinds').onclick = (e) => {
+  const b = e.target.closest('[data-when]');
+  if (!b) return;
+  const s = state(picked), when = b.dataset.when, { follows } = offer.modules[s.module];
+  const seen = { line: 'line', marker: 'marker', object: 'object' }[when], settings = {};
+  for (const [k, spec] of Object.entries(offer.transitions[when].settings)) settings[k] = seen && k !== 'size' ? start(seen, k, spec) : spec.default;
+  if (when === 'lost') {
+    settings.what = follows || 'line';
+    if (!follows) settings.of = Object.fromEntries(Object.entries(offer.finders.line).map(([k, x]) => [k, start('line', k, x)]));
+  }
+  s.transitions.push({ when, settings, to: null });
+  openRow = s.transitions.length - 1;
+  $('addSheet').close();
+  changed(); parameters();
+};
+$('rename').onclick = () => { $('stateName').value = state(picked).name; $('nameSheet').showModal(); $('stateName').select(); };
+$('nameCancel').onclick = () => $('nameSheet').close();
+$('nameSheet').querySelector('form').onsubmit = () => {
+  const name = $('stateName').value.trim();
+  if (name) { state(picked).name = name; changed(); parameters(); }
+};
+$('remove').onclick = () => remove(picked);
+
+// ---- play ----
+const send = async (path, data) => { const res = await postJson(path, data); if (!res.ok) toast(res.message); poll.now(); return res; };
+$('play').onclick = async () => { sending = true; draw(); await send('play', { program }); sending = false; draw(); };
+$('pause').onclick = () => send('pause');
+$('stop').onclick = () => send('stop');
+$('reset').onclick = () => send('reset');
+function status() {
+  const at = car.running && state(car.running) ? state(car.running).name : '';
+  if (car.state === 'waiting') return ['Hold RB or turn on the safety override.', ''];
+  if (car.state === 'running') return car.blocked ? ['Safety Stop', 'err'] : car.bouncing ? ['The states switch back and forth very fast.', 'err'] : ['', ''];
+  if (car.state === 'paused') return [car.reason === 'released' ? 'Paused. RB was released.' : 'Paused', ''];
+  if (car.state === 'stopped' && car.message && !edited) return [`Stopped in ${at}. ${car.message}`, 'err'];
+  if (wrong && program && program.states.length) return [wrong, 'err'];
+  return [edited ? '' : { stopped: 'Stopped', done: 'Finished' }[car.state] || '', ''];
+}
+
+// ---- map ----
+const map = RcnPathMap.create($('map'), {
+  points: () => [...(car.path || []), ...car.entered],
+  draw: (ctx) => {
+    if (car.path) map.mv.drawLine(car.path, token('--path-driven'), 3);
+    map.dots(ctx, car.entered, token('--map-y'));
+    const [x, y, yaw] = car.pose || [0, 0, 0], d = devicePixelRatio, put = [];
+    map.mv.drawCar(x, y, yaw, token(car.pose ? '--path-driven' : '--path-old'), 0.9);
+    // The newest names first; one with no room is left out.
+    for (const [mx, my, id] of [...car.entered].reverse()) {
+      const [sx, sy] = map.mv.toScreen(mx, my);
+      if (!state(id) || put.some((q) => Math.hypot(sx - q[0], sy - q[1]) < 40 * d)) continue;
+      put.push([sx, sy]);
+      map.label(ctx, sx, sy, state(id).name);
+    }
+  },
+});
+$('fit').onclick = () => map.center();
+
+// ---- state ----
+let wasBusy = false;
+function draw() {
+  if (!program) return;
+  const [text, kind] = status();
+  if ($('status').textContent !== text) $('status').textContent = text;
+  $('status').className = kind;
+  $('name').textContent = $('name').title = files.name ? `${files.name}${dirty ? ' (not saved)' : ''}` : '';
+  const busy = active() || sending;
+  $('play').disabled = sending || ['waiting', 'running'].includes(car.state) || (car.state !== 'paused' && (!!wrong || !program.states.length));
+  $('pause').disabled = !['waiting', 'running'].includes(car.state);
+  $('stop').disabled = !active();
+  $('reset').disabled = busy || (car.state === 'idle' && !car.path);
+  for (const id of ['new', 'open', 'maxSpeed', 'stopDistance', 'rename', 'remove']) $(id).disabled = busy;
+  if (busy !== wasBusy) { wasBusy = busy; lock(); }
+  graph.lock(busy);
+  const last = car.switches.at(-1);
+  graph.run(active() && car.running ? { id: car.running, seconds: car.held, from: last ? last.from : 'start', row: last ? last.row : 0 } : null);
+  const title = (id) => (state(id) ? esc(state(id).name) : '-');
+  setHtml('switches', [...car.switches].reverse().map((s) => {
+    const from = state(s.from), t = from && from.transitions[s.row];
+    return `<li><span>${s.at.toFixed(1)} s</span><span>${title(s.from)} \u2192 ${title(s.to)}</span><span>${t ? esc(transitionName(t)) : ''}</span></li>`;
+  }).join(''));
+  map.draw();
+}
+const shape = (p) => JSON.stringify([p.max_speed, p.start, p.states.map((s) => [s.id, s.name, s.module, s.transitions.map((t) => [t.when, t.to])])]);
+let poll = { now() {} };
+async function follow(d) {
+  // A run from another page: show its program.
+  const running = ['waiting', 'running', 'paused'].includes(d.state);
+  if (running && d.number !== shownRun) {
+    const res = await fetch('running').then((r) => r.json()).catch(() => null);
+    if (res && res.program && shape(res.program) !== shape(program)) {
+      const own = JSON.stringify(program);
+      files.name = '';
+      use(res.program, true);
+      past.push(own);
+    }
+  }
+  if (running || (shownRun !== null && d.number !== shownRun)) edited = false;
+  shownRun = d.number;
+  car = d;
+  const at = active() && d.running ? state(d.running) : null;
+  $('stateNow').textContent = at ? at.name : '-';
+  $('setpoint').textContent = d.setpoint.toFixed(2);
+  $('encoder').textContent = d.encoder.toFixed(2);
+  $('rate').textContent = Math.round(d.rate);
+  draw();
+}
+
+// ---- files ----
+const files = RcnProgramFiles.mount({
+  suffix: '.modules.json',
+  body: () => ({ program }),
+  unsaved: () => dirty && program.states.length > 0,
+  fresh() { send('reset'); use(empty(), false); },
+  opened(res) { send('reset'); use(res.program, false); },
+  saved() { dirty = false; check(); draw(); },
+});
+
+// ---- start ----
+(async () => {
+  offer = await fetch('catalog').then((r) => r.json());
+  $('palette').innerHTML = Object.entries(offer.modules).map(([k, m]) => `<button type="button" data-add="${k}"${k === 'stop' || k === 'end' ? ' class="quiet"' : ''}>${esc(m.name)}</button>`).join('');
+  let draft = null;
+  try { draft = JSON.parse(store.get(DRAFT, 'null')); } catch (err) { /* unreadable: start empty */ }
+  // The app reads the draft as it reads a file, so an old one cannot break the page.
+  const res = draft && await postJson('import', { text: JSON.stringify(draft.program) });
+  if (res && res.ok) files.name = draft.name;
+  use(res && res.ok ? res.program : empty(), !!(res && res.ok && draft.dirty));
+  poll = RcnApi.poll('state', 120, follow);
+})();
+
+RcnLogs.mount($('logs'), (rows, marks, title) => ({
+  info: `${title}: ${rows.length} rows`,
+  series: [
+    { name: 'Setpoint', style: 'b', axis: 'l', unit: ' m/s', digits: 2, pts: rows.map((r) => [r[0], r[4]]) },
+    { name: 'Encoder', style: 'a', axis: 'l', unit: ' m/s', digits: 2, pts: rows.map((r) => [r[0], r[5]]) },
+  ],
+  marks,
+  opts: {},
+  legend: RcnCharts.legendHtml([{ name: 'Setpoint (m/s)', style: 'b' }, { name: 'Encoder (m/s)', style: 'a' }]),
+}));
+</script>
+</body>
+</html>

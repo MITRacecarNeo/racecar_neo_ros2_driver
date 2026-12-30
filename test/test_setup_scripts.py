@@ -592,6 +592,7 @@ class TestDashboardScript:
         'markerfollow_dashboard': ('racecar-markerfollow', '8096'),
         'carfollow_dashboard': ('racecar-carfollow', '8094'),
         'instructionfollow_dashboard': ('racecar-instructionfollow', '8095'),
+        'modules_dashboard': ('racecar-modules', '8097'),
         'camlabel_dashboard': ('racecar-camlabel', '8085'),
     }
 
@@ -683,6 +684,7 @@ class TestDashboardScript:
             'markerfollow',
             'carfollow',
             'instructionfollow',
+            'modules',
             'camlabel',
         ):
             assert f'{shipped}_dashboard' not in flake8 + pep257 + pyproject

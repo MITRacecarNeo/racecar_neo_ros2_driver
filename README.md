@@ -468,7 +468,7 @@ through each of these addresses.
 
 **Addresses.** Every app has a name address on port 80 as well as its port:
 `/home/`, `/profile/`, `/jupyter/`, `/files/`, `/terminal/`, `/webteleop/`,
-`/linefollow/`, `/wallfollow/`, `/markerfollow/`, `/carfollow/`, `/instructionfollow/`, `/camlabel/`,
+`/linefollow/`, `/wallfollow/`, `/markerfollow/`, `/carfollow/`, `/instructionfollow/`, `/modules/`, `/camlabel/`,
 `/mapper/`. The names come from the `path` field of `config/apps.yaml`; `racecar setup web` writes the
 nginx site after an app is added.
 
@@ -603,7 +603,7 @@ refreshes every 60 s, since the cell voltage changes over weeks.
 
 ## Lab dashboards
 
-Six browser-based labs in `scripts/dashboards/`, installed as `racecar-*`
+Eight browser-based labs in `scripts/dashboards/`, installed as `racecar-*`
 systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 [docs/dashboards.md](docs/dashboards.md).
 
@@ -615,6 +615,7 @@ systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 | `markerfollow` | 8096 | `/camera/color`, `/scan`, `/odom` | `/drive` |
 | `carfollow` | 8094 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom` | `/drive`; stores uploaded models in `models/detection/` under the [data root](#car-data) |
 | `instructionfollow` | 8095 | `/scan`, `/odom/integrated`, `/mux/state` | `/drive`; stores programs in `programs/` under the [data root](#car-data) |
+| `modules` | 8097 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom/integrated`, `/joy`, `/mux/state` | `/drive`; stores programs in `programs/` under the [data root](#car-data) |
 | `camlabel` | 8085 | `/camera/color` | nothing; saves pictures and labels, sorted into datasets, to `datasets/camlabel/` under the [data root](#car-data) |
 
 Install (also runs as phase 12 of `setup_all.sh`):
@@ -626,7 +627,7 @@ racecar setup dashboards          # install the units, stopped and disabled
 The install also stops, disables and removes the units of the three retired
 dashboards (`eps`, `pursuit`, `smartfollow`) if a car still has them.
 
-`webteleop`, `linefollow`, `wallfollow`, `markerfollow`, `carfollow` and `instructionfollow`
+`webteleop`, `linefollow`, `wallfollow`, `markerfollow`, `carfollow`, `instructionfollow` and `modules`
 publish `/drive`, so only one runs at a time. `camlabel` runs alongside any of them.
 
 Run one:
@@ -638,7 +639,7 @@ racecar service logs wallfollow
 racecar service stop wallfollow
 ```
 
-**One at a time.** All five publish `/drive`, and a second publisher fights the
+**One at a time.** They all publish `/drive`, and a second publisher fights the
 mux, so `racecar service start` stops the others before starting the one you
 asked for. Units install disabled; `racecar service enable <name>` makes one
 survive a reboot, and bare `racecar service enable` covers only the core six.
@@ -662,6 +663,10 @@ an internet connection. Steps:
 and functions, drives it, and draws the real path over the ideal one. Its files
 open in modblocks (`.blocks.json`).
 Steps: `scripts/dashboards/instructionfollow_dashboard/README.md`.
+
+**Modules programs.** The Modules app joins these behaviors into one program: states on
+a graph, with transitions such as a marker, a line, a distance or a button between
+them. Steps: `scripts/dashboards/modules_dashboard/README.md`.
 
 ## Autonomy gate
 

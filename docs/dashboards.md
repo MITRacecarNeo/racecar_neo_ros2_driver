@@ -2,8 +2,8 @@
 
 Internals of the lab dashboards in `scripts/dashboards/`: webteleop
 (8081), linefollow (8082), wallfollow (8083), markerfollow (8096),
-carfollow (8094), and
-instructionfollow (8095). camlabel (8085) is
+carfollow (8094),
+instructionfollow (8095) and modules (8097). camlabel (8085) is
 described in its own README. Install and use: README,
 "Lab dashboards". Unit install: `scripts/setup_dashboards.sh`.
 
@@ -19,6 +19,7 @@ described in its own README. Install and use: README,
 - [markerfollow](#markerfollow)
 - [carfollow](#carfollow)
 - [instructionfollow](#instructionfollow)
+- [modules](#modules)
 - [Tests](#tests)
 
 ## Shared structure
@@ -102,7 +103,7 @@ in front reports at raw 180, one off the car's right at raw +90. Helpers in
 `raw_rad()` and `student_scan()`; the map viewer and 8080 Overview read the
 same mount. Indices and angles come from each message's `angle_min` and
 `angle_increment`, so nothing assumes a sweep width. webteleop, wallfollow,
-markerfollow, carfollow and instructionfollow read the lidar; linefollow does not. The student library's `LidarReal` turns
+markerfollow, carfollow, instructionfollow and modules read the lidar; linefollow does not. The student library's `LidarReal` turns
 its samples by the same yaw, read from the base_link to laser transform on
 `/tf_static`.
 
@@ -337,11 +338,42 @@ last GET /state ─▶ page open ───────────────�
 - Files are modblocks `.blocks.json`, format version 1. Saving adds the start,
   update and step-following blocks the page does not show; opening leaves them
   out. A file with any other block is refused.
+- `scripts/programkit.py` (program files, the car's speed band and steering table),
+  `run_trace.py` (the driven path), `web/program_files.js` (New, Open, Save,
+  Download) and `web/path_map.js` (the map) are shared with modules.
+
+## modules
+
+Build a state machine on a graph and drive it. `docs/modules.md` has the program
+format, the behaviors, the transitions and the run rules.
+
+```
+graph (state_graph.js) ─▶ POST /check ─▶ module_program.checked ─▶ mistake, state, row
+                       └▶ POST /play ──▶ ModuleRunner ◀─ camera, lidar, detections,
+                                              │          odometry, controller
+last GET /state ─▶ page open ─────────────────┤
+                                              ▼
+                     30 Hz timer ─▶ ModulesNode.step ─▶ /drive
+                                         └─▶ Trace (driven path) ─▶ GET /state
+```
+
+- The page holds the program in the file's own format. Each change posts it to
+  `/check`; the unfinished program is kept in the browser.
+- `checked(program, draft=True)` accepts a program without states, connections or
+  drive programs, so an unfinished one can be saved and opened.
+- `/catalog` gives the editor every behavior and transition with its settings,
+  limits and defaults, the settings saved on the dashboards, and the classes of the
+  detection model.
+- Only the sensors of the program are subscribed, from Play until 10 s after the
+  run.
+- A page that finds a run it did not start loads that program from `/running`.
+- `at` of a state and `start_at` are places on the graph. A file without them is
+  laid out by its distance from Start.
 
 ## Tests
 
 `test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`,
 `test_dashboard_wallfollow.py`, `test_dashboard_markerfollow.py`,
-`test_dashboard_carfollow.py` and
-`test_dashboard_instructionfollow.py` load each module by path and need no ROS graph,
+`test_dashboard_carfollow.py`,
+`test_dashboard_instructionfollow.py` and `test_dashboard_modules.py` load each module by path and need no ROS graph,
 camera, or browser.

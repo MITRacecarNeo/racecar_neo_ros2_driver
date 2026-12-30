@@ -57,4 +57,5 @@
   <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18z"/></symbol>
   <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M3 10h18"/></symbol>
   <symbol id="link" viewBox="0 0 24 24"><path d="M10 13.5a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10.5a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/></symbol>
+  <symbol id="modules" viewBox="0 0 24 24"><rect x="2.5" y="4" width="7.5" height="6" rx="1.5"/><rect x="14" y="14" width="7.5" height="6" rx="1.5"/><path d="M10 7h2.5a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2H8a2.5 2.5 0 0 0-2.5 2.5v1A2.5 2.5 0 0 0 8 17h6"/></symbol>
 </svg>

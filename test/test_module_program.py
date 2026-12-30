@@ -16,7 +16,7 @@ def program(*states, **more):
     return {
         'format': mp.FORMAT,
         'version': 1,
-        'start': states[0]['id'],
+        'start': states[0]['id'] if states else None,
         'states': list(states),
         **more,
     }
@@ -148,3 +148,46 @@ class TestRefused:
     def test_speeds(self):
         assert 'Speed (%)' in wrong(program(state('a', speed=101)))[0]
         assert 'Max speed' in wrong(program(state('a'), max_speed=2))[0]
+
+
+class TestDraft:
+    """What the page may store: a program that is not finished yet."""
+
+    @pytest.mark.parametrize(
+        'unfinished',
+        [
+            program(),
+            program(state('a', 'stop', when('time', None))),
+            program(state('a', 'instruction_follow')),
+            program(state('a', 'stop'), start=None),
+        ],
+    )
+    def test_unfinished_is_kept_but_does_not_run(self, unfinished):
+        kept = mp.checked(unfinished, draft=True)
+        assert mp.checked(json.loads(json.dumps(kept)), draft=True) == kept
+        with pytest.raises(mp.ModuleError):
+            mp.checked(unfinished)
+
+    def test_places_on_the_graph(self):
+        for given, kept in (([3, 4.5], [3, 4.5]), ([1e9, 0], None), ('x', None), ([1], None)):
+            got = mp.checked(program(state('a', at=given), start_at=given))
+            assert got['states'][0].get('at') == kept and got.get('start_at') == kept
+
+
+def test_open_transition_is_named_as_on_the_page():
+    lost = when('lost', None, what='marker')
+    assert wrong(program(state('a', 'stop', lost)))[0] == 'Connect Loss of Marker to a state.'
+
+
+def test_catalog_offers_everything_with_defaults_in_range():
+    offered = mp.catalog()
+    assert list(offered['modules'])[-2:] == ['stop', 'end']
+    json.dumps(offered)
+    groups = [m['settings'] for kind in ('modules', 'transitions') for m in offered[kind].values()]
+    for settings in [*groups, *offered['finders'].values()]:
+        for key, spec in settings.items():
+            assert spec['label'], key
+            if spec['kind'] == 'number':
+                assert spec['low'] <= spec['default'] <= spec['high'], key
+            if spec['kind'] == 'choice':
+                assert spec['default'] in spec['choices'], key

@@ -225,8 +225,8 @@ actions:
 core units: teleop, watchdog, dashboard(8080), jupyter(8888), mapview(8084), battery-guard
 autonomy: started and stopped by `racecar map` or the map viewer, not at boot
 dashboards: webteleop(8081) linefollow(8082) wallfollow(8083) carfollow(8094)
-            markerfollow(8096) instructionfollow(8095) camlabel(8085)
-webteleop, linefollow, wallfollow, markerfollow, carfollow and instructionfollow publish /drive. Of those,
+            markerfollow(8096) instructionfollow(8095) modules(8097) camlabel(8085)
+webteleop, linefollow, wallfollow, markerfollow, carfollow, instructionfollow and modules publish /drive. Of those,
 only one runs at a time; starting one stops the others. camlabel and terminal(8086) run alongside them.
 __RC_SVC_HELP__
                     ;;
@@ -1248,7 +1248,7 @@ Commands:
                           battery-guard
                         Apps: camlabel, terminal (port 8086)
                         Dashboards: webteleop, linefollow, wallfollow, carfollow,
-                        markerfollow, instructionfollow, camlabel
+                        markerfollow, instructionfollow, modules, camlabel
                         Starting a driving dashboard stops the other /drive publishers.
                         Bare enable/disable covers the core units only.
     library <action>    Manage racecar_student.pth in user site-packages.
@@ -1623,7 +1623,7 @@ _racecar_complete() {
                 local action="${COMP_WORDS[2]}"
                 case "$action" in
                     start|stop|restart|logs|enable|disable)
-                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview autonomy webteleop linefollow wallfollow markerfollow carfollow instructionfollow camlabel" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview autonomy webteleop linefollow wallfollow markerfollow carfollow instructionfollow modules camlabel" -- "$cur") )
                         ;;
                 esac
             fi

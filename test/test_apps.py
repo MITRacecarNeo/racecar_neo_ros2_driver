@@ -66,6 +66,7 @@ class TestRegistry:
             'markerfollow',
             'carfollow',
             'planner',
+            'modules',
         ]
 
     def test_manual_driving_apps_leave_out_autonomy(self):
@@ -129,6 +130,7 @@ class TestCli:
             'racecar-markerfollow\t8096',
             'racecar-carfollow\t8094',
             'racecar-planner\t8090',
+            'racecar-modules\t8097',
         ]
 
     def test_apps_beside_the_drivers(self):

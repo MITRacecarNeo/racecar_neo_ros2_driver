@@ -93,6 +93,10 @@ def test_removed_wordings_stay_out(name):
             'dashboards/instructionfollow_dashboard/instructionfollow.html',
             ('Max speed', 'Safety stop distance (m)', 'Real path', 'Past runs'),
         ),
+        (
+            'dashboards/modules_dashboard/modules.html',
+            ('Max speed', 'Safety stop distance (m)', 'Stop size (px)', 'Speed (%)'),
+        ),
         ('dashboards/teleop_dashboard/teleop.html', ("label: 'Speed'", "label: 'Angle'")),
     ],
 )

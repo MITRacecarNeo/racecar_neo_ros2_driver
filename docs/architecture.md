@@ -639,11 +639,11 @@ the rule grants exactly the startable apps.
 
 ### Lab dashboards
 
-Seven dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
+Eight dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
 by `scripts/setup_dashboards.sh`: `webteleop` on 8081, `linefollow` on 8082,
-`wallfollow` on 8083, `markerfollow` on 8096, `carfollow` on 8094, `instructionfollow` on 8095 and
-`camlabel` on 8085, beside the driver's own dashboard on 8080 and the map
-viewer on 8084. The first six publish `/drive` and so
+`wallfollow` on 8083, `markerfollow` on 8096, `carfollow` on 8094, `instructionfollow` on 8095,
+`modules` on 8097 and `camlabel` on 8085, beside the driver's own dashboard on 8080 and the map
+viewer on 8084. The first seven publish `/drive` and so
 are mutually exclusive; a second publisher fights the mux, and both
 `racecar service start` and the 8080 apps page (`open_app` in
 `scripts/dashboard.py`) keep one at a time. Autonomy is exclusive with them
@@ -721,7 +721,8 @@ It needs numpy and OpenCV only.
 
 `module_program.py` and `module_runner.py` hold Modules programs: states that each
 run one of these behaviors, and the transitions between them. `scripts/modulekit.py`
-is their ROS node and `scripts/racecar_modules.py` runs one from the terminal
+is their ROS node. The Modules page (`scripts/dashboards/modules_dashboard/`) builds
+and drives one, and `scripts/racecar_modules.py` runs one from the terminal
 (`docs/modules.md`).
 
 `racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
@@ -775,10 +776,10 @@ patterns on `/dotmatrix/pixels`.
 | `/pit/firmware` | `std_msgs/String` (latched; `key=value` lines, empty when unknown) | `pit_node` | user code |
 | `/pit/stall` | `diagnostic_msgs/DiagnosticStatus` (latched, on change; state, name, seconds_left, trips) | `pit_node` | user code, test logs |
 | `/odom` | `nav_msgs/Odometry` | `pit_node` | lab dashboards, user code |
-| `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | `instructionfollow`, user code |
+| `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | `instructionfollow`, `modules`, user code |
 | `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, `markerfollow`, `carfollow`, `camlabel`, user code |
 | `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, user code |
-| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `markerfollow`, `carfollow`, `instructionfollow`, user code |
+| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `markerfollow`, `carfollow`, `instructionfollow`, `modules`, user code |
 | `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, `carfollow`, user code |
 | `/dotmatrix/text`, `/dotmatrix/pixels` | `std_msgs/String`, `UInt8MultiArray` | user code | `dotmatrix_node` |
 | `/dotmatrix/frame`, `/led/pixels` | `std_msgs/UInt8MultiArray` | `dotmatrix_node`, user code | `pit_node` |
@@ -1016,7 +1017,7 @@ since the last autosave. `scripts/polkit/49-racecar-autonomy.rules` lets the
 
 Beside them: the driving lab-dashboard units (`racecar-webteleop`,
 `racecar-linefollow`, `racecar-wallfollow`, `racecar-markerfollow`, `racecar-carfollow`,
-`racecar-instructionfollow`), rendered by
+`racecar-instructionfollow`, `racecar-modules`), rendered by
 `setup_dashboards.sh` and installed disabled, and
 `scripts/racecar-eth-monitor.service`, a diagnostic that no setup phase
 installs.
@@ -1364,7 +1365,7 @@ under the root, created if absent. The student library's
 | `maps/` | `maps.py`, `scripts/map_control.py` (`RACECAR_MAP_ROOT` overrides) |
 | `datasets/camlabel/` | the camlabel dashboard |
 | `models/detection/` | detection models uploaded in the carfollow dashboard |
-| `programs/` | drive programs saved in the instructionfollow dashboard (`.blocks.json`) |
+| `programs/` | programs saved in the instructionfollow (`.blocks.json`) and modules (`.modules.json`) dashboards |
 | `dashboards/<name>/` | lab dashboard CSV logs |
 | `slam_eval/` | `scripts/validation/slam_eval.py`, `slam_session.py` |
 | `images/` | lab programs, through the library's `rc_utils.get_data_dir("images")` |

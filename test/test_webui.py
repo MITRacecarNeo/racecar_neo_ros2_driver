@@ -83,6 +83,9 @@ SHARED = (
     'api.js',
     'tune.js',
     'logs.js',
+    'path_map.js',
+    'program_files.js',
+    'state_graph.js',
 )
 
 
@@ -100,6 +103,7 @@ def test_pages_link_shared_files_with_the_asset_version(webui):
         scripts / 'dashboards' / 'markerfollow_dashboard' / 'markerfollow.html',
         scripts / 'dashboards' / 'carfollow_dashboard' / 'carfollow.html',
         scripts / 'dashboards' / 'instructionfollow_dashboard' / 'instructionfollow.html',
+        scripts / 'dashboards' / 'modules_dashboard' / 'modules.html',
         scripts / 'dashboards' / 'camlabel_dashboard' / 'camlabel.html',
         scripts / 'terminal.html',
         scripts / 'terminal_login.html',
@@ -121,6 +125,7 @@ def test_lab_pages_show_a_closed_screen():
         'markerfollow_dashboard/markerfollow.html',
         'carfollow_dashboard/carfollow.html',
         'instructionfollow_dashboard/instructionfollow.html',
+        'modules_dashboard/modules.html',
         'camlabel_dashboard/camlabel.html',
     ):
         text = (dashboards / page).read_text()
@@ -136,6 +141,7 @@ def test_driving_lab_pages_keep_the_override_alive():
         'markerfollow_dashboard/markerfollow.html',
         'carfollow_dashboard/carfollow.html',
         'instructionfollow_dashboard/instructionfollow.html',
+        'modules_dashboard/modules.html',
     ):
         assert 'ui/override.js?v=' in (dashboards / page).read_text(), page
 
@@ -151,6 +157,7 @@ PAGES = (
     'dashboards/markerfollow_dashboard/markerfollow.html',
     'dashboards/carfollow_dashboard/carfollow.html',
     'dashboards/instructionfollow_dashboard/instructionfollow.html',
+    'dashboards/modules_dashboard/modules.html',
     'dashboards/camlabel_dashboard/camlabel.html',
     'terminal.html',
     'capture.html',
@@ -199,6 +206,7 @@ def test_driving_pages_show_who_drives():
         'dashboards/markerfollow_dashboard/markerfollow.html': 'Marker Follow',
         'dashboards/carfollow_dashboard/carfollow.html': 'Car Follow',
         'dashboards/instructionfollow_dashboard/instructionfollow.html': 'Instructions',
+        'dashboards/modules_dashboard/modules.html': 'Modules',
     }
     for page in PAGES:
         text = (scripts / page).read_text()
@@ -223,6 +231,7 @@ def test_override_banner_only_on_8080_and_driving_pages():
         'dashboards/markerfollow_dashboard/markerfollow.html',
         'dashboards/carfollow_dashboard/carfollow.html',
         'dashboards/instructionfollow_dashboard/instructionfollow.html',
+        'dashboards/modules_dashboard/modules.html',
     }
     for page in (*PAGES, 'terminal_login.html'):
         assert ('ui/override.js?v=' in (scripts / page).read_text()) == (page in driving), page

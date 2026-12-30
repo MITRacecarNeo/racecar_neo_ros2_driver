@@ -38,6 +38,7 @@ from racecar_neo_ros2_driver import behaviors, step_program
 
 FORMAT, VERSION, SUFFIX = 'racecar-neo-modules', 1, '.modules.json'
 MAX_STATES = 50
+MAX_PLACE = 1e5
 MAX_TRANSITIONS = 20
 MAX_NAME = 40
 MAX_TEXT = 80
@@ -232,14 +233,16 @@ def _settings(specs: dict[str, Setting], given: dict[str, Any]) -> dict[str, Any
     return {k: spec.read(given.get(k, spec.default)) for k, spec in specs.items()}
 
 
-def module_settings(module: str, given: dict[str, Any]) -> dict[str, Any]:
+def module_settings(module: str, given: dict[str, Any], draft: bool = False) -> dict[str, Any]:
     """Return a behavior's settings, complete and in range; ValueError names a wrong one."""
     if module != 'instruction_follow':
         return _settings(MODULES[module], given)
     program = given.get('program')
+    if draft and program is None:
+        return {}
     if not isinstance(program, dict):
         raise ValueError('Choose a drive program.')
-    if not step_program.queue(program):
+    if not step_program.queue(program) and not draft:
         raise ValueError('The drive program has no steps.')
     return {'name': str(given.get('name', ''))[:MAX_TEXT], 'program': program}
 
@@ -257,29 +260,46 @@ def transition_settings(when: str, given: dict[str, Any], module: str) -> dict[s
     return out
 
 
-def _transition(given: Any, module: str, ids: set[str]) -> dict[str, Any]:
+def shown_name(when: str, settings: dict[str, Any]) -> str:
+    if when == 'lost':
+        return f'Loss of {settings["what"].title()}'
+    return TRANSITION_NAMES[when]
+
+
+def _transition(given: Any, module: str, ids: set[str], draft: bool) -> dict[str, Any]:
     given = _mapping(given)
     when = given.get('when')
     if when not in TRANSITIONS:
         raise ValueError(DAMAGED)
     if when == 'finished' and module != 'instruction_follow':
         raise ValueError('Finished is for Instruction Follow only.')
-    if given.get('to') is None:
-        raise ValueError(f'Connect {TRANSITION_NAMES[when]} to a state.')
-    if given['to'] not in ids:
+    if given.get('to') is not None and given['to'] not in ids:
         raise ValueError(DAMAGED)
     settings = transition_settings(when, _mapping(given.get('settings', {})), module)
-    return {**given, 'when': when, 'settings': settings, 'to': given['to']}
+    if given.get('to') is None and not draft:
+        raise ValueError(f'Connect {shown_name(when, settings)} to a state.')
+    return {**given, 'when': when, 'settings': settings, 'to': given.get('to')}
 
 
-def _state(given: dict[str, Any], ids: set[str]) -> dict[str, Any]:
+def place(value: Any) -> list[float] | None:
+    """Return a [x, y] place on the page's graph, None for anything else."""
+    if not isinstance(value, list) or len(value) != 2:
+        return None
+    try:
+        x, y = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return None
+    return [x, y] if abs(x) < MAX_PLACE and abs(y) < MAX_PLACE else None
+
+
+def _state(given: dict[str, Any], ids: set[str], draft: bool) -> dict[str, Any]:
     module, name = given.get('module'), given.get('name')
     if module not in MODULES:
         raise ModuleError(DAMAGED, given['id'])
     if name is not None and (not isinstance(name, str) or len(name) > MAX_NAME):
         raise ModuleError(f'Use up to {MAX_NAME} characters in a name.', given['id'])
     try:
-        settings = module_settings(module, _mapping(given.get('settings', {})))
+        settings = module_settings(module, _mapping(given.get('settings', {})), draft)
         speed = Number('Speed (%)', 100, 0, 100).read(given.get('speed', 100))
     except ValueError as e:
         raise ModuleError(str(e), given['id']) from e
@@ -289,11 +309,12 @@ def _state(given: dict[str, Any], ids: set[str]) -> dict[str, Any]:
     done = []
     for i, row in enumerate(rows):
         try:
-            done.append(_transition(row, module, ids))
+            done.append(_transition(row, module, ids, draft))
         except ValueError as e:
             raise ModuleError(str(e), given['id'], i) from e
     return {
         **given,
+        'at': place(given.get('at')),
         'name': (name or '').strip() or MODULE_NAMES[module],
         'module': module,
         'speed': speed,
@@ -302,8 +323,12 @@ def _state(given: dict[str, Any], ids: set[str]) -> dict[str, Any]:
     }
 
 
-def checked(program: Any) -> dict[str, Any]:
-    """Return the program ready to run, every setting filled in; ModuleError says what is wrong."""
+def checked(program: Any, draft: bool = False) -> dict[str, Any]:
+    """
+    Return the program ready to run, every setting filled in; ModuleError says what is wrong.
+
+    A draft may lack states, connections and drive programs.
+    """
     if not isinstance(program, dict) or program.get('format') != FORMAT:
         raise ModuleError('The file is not a Modules program.')
     if program.get('version') != VERSION:
@@ -316,25 +341,46 @@ def checked(program: Any) -> dict[str, Any]:
     except ValueError as e:
         raise ModuleError(str(e)) from e
     states = program.get('states')
-    if not isinstance(states, list) or not states:
+    if not isinstance(states, list) or not (states or draft):
         raise ModuleError('Add a state to the program.')
     if len(states) > MAX_STATES:
         raise ModuleError(f'The program has more than {MAX_STATES} states.')
     ids: list[Any] = [s.get('id') if isinstance(s, dict) else None for s in states]
     if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
         raise ModuleError(DAMAGED)
-    if program.get('start') is None:
+    start = program.get('start')
+    if start is None and not draft:
         raise ModuleError('Connect Start to a state.')
-    if program['start'] not in ids:
+    if start is not None and start not in ids:
         raise ModuleError(DAMAGED)
     return {
         **program,
+        'start': start,
+        'start_at': place(program.get('start_at')),
         'max_speed': top_speed,
         'stop_distance': stop,
-        'states': [_state(s, set(ids)) for s in states],
+        'states': [_state(s, set(ids), draft) for s in states],
     }
 
 
 def side(target: dict[str, Any]) -> float:
     """Return a target's size in pixels, as Marker Follow and Car Follow show it."""
     return math.sqrt(target['w'] * target['h'])
+
+
+def _shown(specs: dict[str, Setting]) -> dict[str, dict[str, Any]]:
+    return {k: {'kind': type(s).__name__.lower(), **vars(s)} for k, s in specs.items()}
+
+
+def catalog() -> dict[str, Any]:
+    """Return every behavior and transition with its settings, for the editor."""
+    return {
+        'modules': {
+            k: {'name': MODULE_NAMES[k], 'settings': _shown(v), 'follows': FOLLOWS.get(k)}
+            for k, v in MODULES.items()
+        },
+        'transitions': {
+            k: {'name': TRANSITION_NAMES[k], 'settings': _shown(v)} for k, v in TRANSITIONS.items()
+        },
+        'finders': {k: _shown(v) for k, v in FINDERS.items()},
+    }

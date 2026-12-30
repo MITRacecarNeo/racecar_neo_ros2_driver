@@ -296,3 +296,57 @@ canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-rad
 .rcn-pager .next .rcn-icon { transform: rotate(-90deg); }
 .rcn-loadbar { height: 8px; border-radius: var(--rcn-radius-pill); background: var(--rcn-bg); overflow: hidden; margin-top: var(--rcn-space-2); }
 .rcn-loadbar > div { height: 100%; width: 0; background: var(--rcn-accent); transition: width 0.4s ease-out; }
+
+/* A dialog of a program page (web/program_files.js). */
+.rcn-sheet { width: min(440px, calc(100vw - 32px)); padding: var(--rcn-space-6); border: 1px solid var(--rcn-mist); border-radius: var(--rcn-radius-lg); background: var(--rcn-bg); color: var(--rcn-text); }
+.rcn-sheet::backdrop { background: rgb(35 31 32 / 0.7); }
+.rcn-sheet h2 { font-size: 20px; line-height: 28px; margin-bottom: var(--rcn-space-3); }
+.rcn-sheet .rcn-tools { justify-content: flex-end; }
+.rcn-sheet .rcn-btn { min-height: 40px; }
+.rcn-sheet .rcn-input { display: block; width: 100%; min-height: 44px; margin-top: var(--rcn-space-1); border-color: var(--rcn-mist); }
+/* Red text is too dim on this background; the edge is red instead. */
+.rcn-sheet .error { min-height: 18px; color: var(--rcn-text); }
+.rcn-sheet .error:not(:empty) { padding-left: var(--rcn-space-2); border-left: 4px solid var(--rcn-led-red); }
+.rcn-sheet ul { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
+.rcn-sheet li { display: flex; align-items: center; gap: var(--rcn-space-2); border-bottom: 1px solid var(--rcn-steel); }
+.rcn-sheet .pick { flex: 1; min-height: 44px; border: 0; background: none; color: var(--rcn-text); font: 600 16px/24px var(--rcn-font-sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+@media (hover: hover) { .rcn-sheet .pick:hover { color: var(--rcn-accent-hover); } }
+
+/* The graph of a Modules program (web/state_graph.js). */
+.rcn-graph { --wire: #b9b9c8; position: relative; overflow: hidden; border-radius: var(--rcn-radius-sm); background: var(--rcn-code-bg) radial-gradient(#3b3947 1px, transparent 1.2px); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.rcn-graph .world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
+.rcn-graph .world > svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.rcn-graph .world > svg path { fill: none; }
+.rcn-graph .world > svg marker path { fill: var(--rcn-mist); }
+.rcn-graph .edge { stroke: var(--rcn-code-bg); stroke-width: 5; }
+.rcn-graph .wire { stroke: var(--wire); stroke-width: 2; }
+.rcn-graph .wire.used { stroke: var(--rcn-gold); stroke-width: 4; }
+.rcn-graph .wire.loose { stroke: var(--rcn-gold); stroke-dasharray: 6 5; }
+.rcn-graph .node { position: absolute; width: 204px; border-radius: var(--rcn-radius-md); background: var(--rcn-surface); box-shadow: 0 0 0 1px #6b6a80; font: 600 13px/18px var(--rcn-font-sans); cursor: pointer; }
+.rcn-graph .node.start { width: 92px; }
+.rcn-graph .node header { position: relative; display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 14px; border-radius: var(--rcn-radius-md) var(--rcn-radius-md) 0 0; background: var(--rcn-crimson); font-size: 14px; line-height: 20px; }
+.rcn-graph .node.quiet header { background: var(--rcn-steel); }
+.rcn-graph .node header:last-of-type:nth-last-child(-n + 1), .rcn-graph .node.start header { border-radius: var(--rcn-radius-md); }
+.rcn-graph .node .rcn-icon { width: 16px; height: 16px; flex: none; }
+.rcn-graph .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rcn-graph .held { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rcn-graph .values { padding: 5px 0; }
+.rcn-graph .values > div, .rcn-graph .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 14px; color: var(--rcn-mist); }
+.rcn-graph .values b, .rcn-graph .row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--rcn-paper); }
+.rcn-graph .values span, .rcn-graph .row span { flex: none; }
+.rcn-graph .row { position: relative; height: 28px; padding: 0 14px; border-top: 1px solid #5a586e; background: #383546; color: var(--rcn-paper); }
+.rcn-graph .row b { color: var(--rcn-gold); }
+.rcn-graph .node > :last-child { border-bottom-left-radius: var(--rcn-radius-md); border-bottom-right-radius: var(--rcn-radius-md); }
+.rcn-graph .grow { display: flex; align-items: center; gap: 4px; width: 100%; height: 30px; padding: 0 14px; border: 0; border-top: 1px solid #5a586e; background: none; color: var(--rcn-mist); font: inherit; cursor: pointer; }
+.rcn-graph .grow .rcn-icon { width: 14px; height: 14px; }
+.rcn-graph.locked .grow { opacity: 0.45; cursor: default; }
+.rcn-graph .in { position: absolute; left: -6px; top: 10px; width: 12px; height: 12px; border-radius: 50%; background: var(--rcn-mist); box-shadow: 0 0 0 2px var(--rcn-code-bg); }
+/* The socket's touch area is larger than its dot. */
+.rcn-graph .out { position: absolute; right: -20px; top: 50%; width: 40px; height: 28px; margin-top: -14px; padding: 0; border: 0; background: none; cursor: crosshair; }
+.rcn-graph .out::after { content: ""; position: absolute; left: 14px; top: 8px; width: 12px; height: 12px; border-radius: 50%; background: var(--rcn-gold); box-shadow: 0 0 0 2px var(--rcn-code-bg); }
+.rcn-graph .out.open::after { background: var(--rcn-code-bg); box-shadow: 0 0 0 2px var(--rcn-gold); }
+.rcn-graph .node.picked, .rcn-graph .node.over { box-shadow: 0 0 0 2px var(--rcn-paper); }
+.rcn-graph .node.now { box-shadow: 0 0 0 4px var(--rcn-orange); }
+.rcn-graph .node:focus-visible { outline: 2px solid var(--rcn-focus); outline-offset: 5px; }
+.rcn-graph .zoom { position: absolute; right: var(--rcn-space-2); bottom: var(--rcn-space-2); display: flex; gap: var(--rcn-space-1); }
+.rcn-graph .zoom .rcn-btn { width: 40px; height: 40px; padding: 0; justify-content: center; background: var(--rcn-bg); }

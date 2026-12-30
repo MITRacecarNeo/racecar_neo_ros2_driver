@@ -18,6 +18,8 @@
 <script src="ui/tune.js?v={{asset}}"></script>
 <script src="ui/logs.js?v={{asset}}"></script>
 <script src="ui/mapview_core.js?v={{asset}}"></script>
+<script src="ui/path_map.js?v={{asset}}"></script>
+<script src="ui/program_files.js?v={{asset}}"></script>
 <script src="ui/vendor/blockly/blockly_compressed.js?v={{asset}}"></script>
 <script src="ui/vendor/blockly/en.js?v={{asset}}"></script>
 <script src="ui/step_blocks.js?v={{asset}}"></script>
@@ -42,9 +44,7 @@
   #status { position: absolute; z-index: 81; top: var(--rcn-space-2); right: var(--rcn-space-2); max-width: 60%; padding: 6px var(--rcn-space-3); border-radius: var(--rcn-radius-sm); background: var(--rcn-surface); font: 600 16px/24px var(--rcn-font-sans); pointer-events: none; }
   #status:empty { display: none; }
   /* Red text is too dim on this background; the edge is red instead. */
-  #status.err, dialog .error:not(:empty) { border-left: 4px solid var(--rcn-led-red); }
-  dialog .error { color: var(--rcn-text); }
-  dialog .error:not(:empty) { padding-left: var(--rcn-space-2); }
+  #status.err { border-left: 4px solid var(--rcn-led-red); }
   #status:not(:empty) ~ #code { padding-top: 52px; }
   .stage { position: relative; flex: 1; min-height: 0; display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
   #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 10px; padding-bottom: 5px; overflow-y: auto; }
@@ -101,19 +101,9 @@
   #queue li .fn { color: var(--fn); overflow: hidden; text-overflow: ellipsis; }
   #queue li i { position: absolute; left: 0; top: 0; bottom: 0; background: rgb(244 154 75 / 0.2); }
   #queue .none { padding: 0; width: auto; height: auto; margin: 0; background: none; clip-path: none; color: var(--rcn-text-muted); font-size: 16px; line-height: 24px; }
-  dialog { width: min(440px, calc(100vw - 32px)); padding: var(--rcn-space-6); border: 1px solid var(--rcn-mist); border-radius: var(--rcn-radius-lg); background: var(--rcn-bg); color: var(--rcn-text); }
-  dialog::backdrop { background: rgb(35 31 32 / 0.7); }
-  dialog h2 { font-size: 20px; line-height: 28px; margin-bottom: var(--rcn-space-3); }
-  dialog .rcn-tools { justify-content: flex-end; }
-  dialog .rcn-btn, #logs .rcn-btn, #logs select { min-height: 40px; }
+  #logs .rcn-btn, #logs select { min-height: 40px; }
   #logs select { height: 40px; padding-top: 0; padding-bottom: 0; }
   #settings input[type="range"] { margin: 0; }
-  dialog .rcn-input { display: block; width: 100%; min-height: 44px; margin-top: var(--rcn-space-1); border-color: var(--rcn-mist); }
-  dialog .error { min-height: 18px; }
-  #files { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow-y: auto; }
-  #files li { display: flex; align-items: center; gap: var(--rcn-space-2); border-bottom: 1px solid var(--rcn-steel); }
-  #files .pick { flex: 1; min-height: 44px; border: 0; background: none; color: var(--rcn-text); font: 600 16px/24px var(--rcn-font-sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
-  @media (hover: hover) { #files .pick:hover { color: var(--rcn-accent-hover); } }
   @media (max-width: 600px) {
     .bar { flex-wrap: wrap; }
     .bar .name { flex: 1; }
@@ -200,21 +190,7 @@
 <div class="rcn-section" id="logs"><h2>Logs</h2></div>
 </main>
 
-<dialog id="openSheet">
-  <h2>Open Program</h2>
-  <ul id="files"></ul>
-  <div class="rcn-tools"><button class="rcn-btn quiet small" id="openCancel">Cancel</button><button class="rcn-btn small" id="openFile">Open a file</button></div>
-  <input type="file" id="file" accept=".json" hidden>
-</dialog>
-<dialog id="saveSheet">
-  <form method="dialog">
-    <h2>Save Program</h2>
-    <label>Name <input class="rcn-input" id="saveName" type="text" maxlength="40" autocomplete="off" required></label>
-    <div class="rcn-caption error" id="saveError" role="alert"></div>
-    <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="saveCancel">Cancel</button><button class="rcn-btn primary small" id="saveOk">Save</button></div>
-  </form>
-</dialog>
-<dialog id="valueSheet">
+<dialog class="rcn-sheet" id="valueSheet">
   <form method="dialog" novalidate>
     <h2 id="valueTitle"></h2>
     <label><span id="valueLabel"></span> <input class="rcn-input" id="value" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -230,7 +206,7 @@ const { post, postJson } = RcnApi;
 const DRAFT = 'instructionfollow.draft';
 
 // ---- the program ----
-let name = '', dirty = false;          // the saved program it came from, and changes since
+let dirty = false;                     // changes since the saved program (files.name)
 let plan = null, wrong = null;         // the server's reading of the blocks, or its problem
 let maxSpeed = 0.25, timer = null, asked = 0;
 let car = { state: 'idle', reason: '', index: 0, count: 0, run: null, kept: [] };
@@ -278,7 +254,7 @@ const active = () => ['waiting', 'running', 'paused'].includes(car.state);
 function changed() {
   clearTimeout(timer);
   timer = setTimeout(async () => {
-    store.set(DRAFT, JSON.stringify({ name, dirty, maxSpeed, blocks: editor.save() }));
+    store.set(DRAFT, JSON.stringify({ name: files.name, dirty, maxSpeed, blocks: editor.save() }));
     const number = ++asked, res = await postJson('preview', body());
     if (number !== asked) return;
     wrong = res.ok ? null : res.message;
@@ -287,11 +263,10 @@ function changed() {
     draw();
   }, 90);
 }
-function use(program, speed, title) {
+function use(program, speed) {
   plan = null;  // the map and the queue of the program before it
   editor.open(program);
   setSpeed(speed);
-  name = title;
   // The new blocks report their own changes; those are not the user's.
   setTimeout(() => { dirty = false; changed(); }, 60);
 }
@@ -368,47 +343,16 @@ function drawQueue() {
 }
 
 // ---- map ----
-let touched = false;
-const mv = RcnMapView.create($('map'), { draw: () => drawMap() });
-mv.view.rot = -Math.PI / 2;  // ahead of the car is up
-for (const ev of ['pointerdown', 'wheel']) $('map').addEventListener(ev, () => { touched = true; });
-$('fit').onclick = () => { touched = false; drawMap(); };
-$('map').onkeydown = (e) => {
-  const v = mv.view, by = 40 / v.scale, zoom = { '+': 1.3, '=': 1.3, '-': 1 / 1.3 }[e.key];
-  const pan = { ArrowUp: [by, 0], ArrowDown: [-by, 0], ArrowLeft: [0, by], ArrowRight: [0, -by] }[e.key];
-  if (e.ctrlKey || e.metaKey || !(zoom || pan)) return;
-  e.preventDefault();
-  touched = true;
-  if (zoom) v.scale = Math.max(5, Math.min(1000, v.scale * zoom)); else { v.cx += pan[0]; v.cy += pan[1]; }
-  drawMap();
-};
-
-function fit() {
-  const all = [[0, 0], ...(plan ? plan.path : []), ...(car.run ? car.run.points : []), ...old.flatMap((r) => r.points)];
-  if (deviation()) for (const p of [car.goal, car.pose]) all.push([p[0] + 0.6 * Math.cos(p[2]), p[1] + 0.6 * Math.sin(p[2])]);
-  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
-  const x0 = Math.min(...xs) - 0.2, x1 = Math.max(...xs) + 0.4, y0 = Math.min(...ys) - 0.2, y1 = Math.max(...ys) + 0.2;
-  const c = $('map');
-  mv.view.cx = (x0 + x1) / 2; mv.view.cy = (y0 + y1) / 2;
-  mv.view.scale = Math.max(5, Math.min(220, c.clientHeight / (x1 - x0), c.clientWidth / (y1 - y0)) * 0.9);
-}
-function gridLines(ctx) {
-  const c = $('map'), reach = Math.ceil((c.clientWidth + c.clientHeight) / mv.view.scale / 2) + 1;
-  if (reach > 60) return;
-  const cx = Math.round(mv.view.cx), cy = Math.round(mv.view.cy);
-  for (let i = -reach; i <= reach; i += 1) {
-    mv.drawLine([[cx + i, cy - reach], [cx + i, cy + reach]], token('--map-line'), 1);
-    mv.drawLine([[cx - reach, cy + i], [cx + reach, cy + i]], token('--map-line'), 1);
-  }
-}
-function drawEnds(ctx, ends, color) {
-  const d = devicePixelRatio;
-  for (const p of ends) {
-    const [x, y] = mv.toScreen(p[0], p[1]);
-    ctx.fillStyle = color; ctx.strokeStyle = token('--map-outline'); ctx.lineWidth = d;
-    ctx.beginPath(); ctx.arc(x, y, 4.5 * d, 0, 7); ctx.fill(); ctx.stroke();
-  }
-}
+const map = RcnPathMap.create($('map'), {
+  points: () => {
+    const all = [...(plan ? plan.path : []), ...(car.run ? car.run.points : []), ...old.flatMap((r) => r.points)];
+    if (deviation()) for (const p of [car.goal, car.pose]) all.push([p[0] + 0.6 * Math.cos(p[2]), p[1] + 0.6 * Math.sin(p[2])]);
+    return all;
+  },
+  draw: (ctx) => drawPaths(ctx),
+});
+const mv = map.mv;
+$('fit').onclick = () => map.center();
 // The number of each step, on top of the paths; one with no room is left out.
 function drawNumbers(ctx, ends) {
   const d = devicePixelRatio, put = [];
@@ -416,11 +360,7 @@ function drawNumbers(ctx, ends) {
     const [x, y] = mv.toScreen(p[0], p[1]);
     if (put.some((q) => Math.hypot(x - q[0], y - q[1]) < 22 * d)) return;
     put.push([x, y]);
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(-mv.view.rot);
-    ctx.font = font(13 * d); ctx.lineJoin = 'round'; ctx.lineWidth = 4 * d; ctx.strokeStyle = token('--map-unknown'); ctx.fillStyle = token('--path-ideal');
-    ctx.strokeText(String(i + 1), 8 * d, -6 * d); ctx.fillText(String(i + 1), 8 * d, -6 * d);
-    ctx.restore();
+    map.label(ctx, x, y, String(i + 1));
   });
 }
 // The last run's [m, degrees] off the ideal end, once it is over. Not for an edited program.
@@ -469,29 +409,28 @@ function drawDeviation(ctx, [meters, degrees]) {
   return [angle, [x + out * nx, y + out * ny, `${meters.toFixed(2)} m`]];
 }
 function drawMap() {
-  if (!touched) fit();
   const off = deviation();
   $('map').setAttribute('aria-label', `Ideal path and real path${off ? `, ${off[0].toFixed(2)} m and ${Math.abs(off[1]).toFixed(0)} degrees apart at the end` : ''}`);
-  mv.frame((ctx) => {
-    const d = devicePixelRatio;
-    gridLines(ctx);
-    for (const r of old) mv.drawLine(r.points, token('--path-old'), 1.5);
-    mv.drawCar(0, 0, 0, token('--path-old'), 0.5);
-    if (plan) {
-      ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([0.1 * d, 7 * d]);
-      mv.drawLine(plan.path, token('--path-ideal'), 3.5);
-      ctx.restore();
-      drawEnds(ctx, plan.ends, token('--path-ideal'));
-    }
-    if (car.run) {
-      mv.drawLine(car.run.points, token('--path-driven'), 3);
-      drawEnds(ctx, car.run.ends, token('--path-driven'));
-      if (car.pose) mv.drawCar(car.pose[0], car.pose[1], car.pose[2], token('--path-driven'), 0.9);
-    }
-    const tags = car.run && off ? drawDeviation(ctx, off) : [];
-    if (plan) drawNumbers(ctx, plan.ends);
-    for (const tag of tags) drawTag(ctx, ...tag);
-  });
+  map.draw();
+}
+function drawPaths(ctx) {
+  const d = devicePixelRatio, off = deviation();
+  for (const r of old) mv.drawLine(r.points, token('--path-old'), 1.5);
+  mv.drawCar(0, 0, 0, token('--path-old'), 0.5);
+  if (plan) {
+    ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([0.1 * d, 7 * d]);
+    mv.drawLine(plan.path, token('--path-ideal'), 3.5);
+    ctx.restore();
+    map.dots(ctx, plan.ends, token('--path-ideal'));
+  }
+  if (car.run) {
+    mv.drawLine(car.run.points, token('--path-driven'), 3);
+    map.dots(ctx, car.run.ends, token('--path-driven'));
+    if (car.pose) mv.drawCar(car.pose[0], car.pose[1], car.pose[2], token('--path-driven'), 0.9);
+  }
+  const tags = car.run && off ? drawDeviation(ctx, off) : [];
+  if (plan) drawNumbers(ctx, plan.ends);
+  for (const tag of tags) drawTag(ctx, ...tag);
 }
 
 // ---- state ----
@@ -500,7 +439,7 @@ function draw() {
   $('status').textContent = text;
   $('status').className = kind;
   setHtml('code', plan && !wrong ? python(plan.code) : '');
-  $('name').textContent = $('name').title = name ? `${name}${dirty ? ' (not saved)' : ''}` : '';
+  $('name').textContent = $('name').title = files.name ? `${files.name}${dirty ? ' (not saved)' : ''}` : '';
   const steps = plan ? plan.steps.length : 0;
   $('play').disabled = ['waiting', 'running'].includes(car.state) || (car.state !== 'paused' && (!steps || !!wrong));
   $('pause').disabled = !['waiting', 'running'].includes(car.state);
@@ -534,66 +473,19 @@ const settings = RcnTune.sliders($('settings'), [
 $('settings').addEventListener('change', () => setTimeout(() => post('save'), 150));
 
 // ---- files ----
-const leave = () => !dirty || !(plan && plan.steps.length) || confirm('Discard the unsaved program?');
-$('new').onclick = () => { if (!leave()) return; send('reset'); use({ steps: [], functions: [] }, 0.25, ''); };
-async function list() {
-  const files = await fetch('programs').then((r) => r.json()).catch(() => null);
-  if (!files) { toast(RcnApi.LOST); return; }
-  setHtml('files', files.map((f) => `<li><button class="pick" data-open="${esc(f.name)}">${esc(f.name)}</button>${f.shipped ? '' : `<button class="rcn-btn quiet small" data-delete="${esc(f.name)}" aria-label="Delete ${esc(f.name)}">${icon('trash')}</button>`}</li>`).join(''));
-}
-$('open').onclick = async () => { await list(); $('openSheet').showModal(); };
-$('openCancel').onclick = () => $('openSheet').close();
-$('files').onclick = async (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.delete) {
-    if (!confirm(`Delete ${b.dataset.delete}?`)) return;
-    const res = await postJson('programs/delete', { name: b.dataset.delete });
-    if (!res.ok) toast(res.message);
-    list();
-    return;
-  }
-  if (!leave()) return;
-  const title = b.dataset.open;
-  took(await fetch(`programs/${encodeURIComponent(title)}`).then((r) => r.json()).catch(() => ({ message: RcnApi.LOST })), title);
-};
-function took(res, title) {
-  if (!res.ok) { toast(res.message); return; }
-  $('openSheet').close();
-  send('reset');  // the paths of the program before it
-  use(res.program, res.max_speed, title);
-}
-$('openFile').onclick = () => $('file').click();
-$('file').onchange = async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file || !leave()) return;
-  took(await postJson('import', { text: await file.text() }), file.name.replace(/(\.blocks)?\.json$/, ''));
-};
-$('save').onclick = () => { $('saveName').value = name; $('saveError').textContent = ''; $('saveSheet').showModal(); $('saveName').select(); };
-$('saveCancel').onclick = () => $('saveSheet').close();
-$('saveSheet').querySelector('form').onsubmit = async (e) => {
-  e.preventDefault();
-  const title = $('saveName').value.trim();
-  $('saveOk').disabled = true;
-  let res = await postJson('programs/save', { ...body(), name: title, replace: title === name });
-  if (res.message === 'exists') res = confirm(`Replace ${title}?`) ? await postJson('programs/save', { ...body(), name: title, replace: true }) : { ok: false, message: '' };
-  $('saveOk').disabled = false;
-  if (!res.ok) { $('saveError').textContent = res.message; return; }
-  name = title; dirty = false;
-  $('saveSheet').close();
-  toast('Saved.');
-  changed(); draw();
-};
-$('download').onclick = async () => {
-  const code = !$('code').hidden, res = await postJson(code ? 'preview' : 'export', body());
-  if (!res.ok) { toast(res.message); return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([code ? res.code : res.text], { type: code ? 'text/x-python' : 'application/json' }));
-  a.download = `${name || 'program'}${code ? '.py' : '.blocks.json'}`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-};
+const files = RcnProgramFiles.mount({
+  suffix: '.blocks.json',
+  body,
+  unsaved: () => dirty && !!plan && plan.steps.length > 0,
+  fresh() { send('reset'); use({ steps: [], functions: [] }, 0.25); },
+  opened(res) { send('reset'); use(res.program, res.max_speed); },  // the paths of the program before it go
+  saved() { dirty = false; changed(); draw(); },
+  async code() {
+    if ($('code').hidden) return null;
+    const res = await postJson('preview', body());
+    return res.ok ? { text: res.code } : res;
+  },
+});
 
 // ---- start ----
 (() => {
@@ -601,12 +493,12 @@ $('download').onclick = async () => {
     const draft = JSON.parse(store.get(DRAFT, 'null'));
     if (draft) {
       editor.restore(draft.blocks);
-      setSpeed(draft.maxSpeed); name = draft.name;
+      setSpeed(draft.maxSpeed); files.name = draft.name;
       setTimeout(() => { dirty = draft.dirty; changed(); }, 60);
       return;
     }
   } catch (err) { /* an unreadable draft: start empty */ }
-  use({ steps: [], functions: [] }, 0.25, '');
+  use({ steps: [], functions: [] }, 0.25);
 })();
 
 RcnLogs.mount($('logs'), (rows, marks, title) => ({

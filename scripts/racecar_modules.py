@@ -108,12 +108,7 @@ def run(program: dict[str, Any]) -> int:
     spinner = threading.Thread(target=webui.ros_spinner(node), daemon=True)
     spinner.start()
     try:
-        node.listen(node.runner.needed(program))
-        end = time.monotonic() + modulekit.SENSOR_WAIT_SEC
-        problem = node.play(program)
-        while problem and time.monotonic() < end:
-            time.sleep(POLL_SEC)
-            problem = node.play(program)
+        problem = node.start(program)
         if problem:
             print(problem, file=sys.stderr)
             return 1

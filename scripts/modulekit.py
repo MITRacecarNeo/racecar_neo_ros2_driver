@@ -28,10 +28,11 @@ from racecar_neo_ros2_driver.module_program import (
     checked,
     ModuleError,
     MODULES,
-    TRANSITION_NAMES,
+    shown_name,
 )
-from racecar_neo_ros2_driver.module_runner import CAMERA, DETECTIONS, LIDAR, ModuleRunner
+from racecar_neo_ros2_driver.module_runner import CAMERA, DETECTIONS, LIDAR, ModuleRunner, SENSORS
 from racecar_neo_ros2_driver.qos import LATCHED
+from racecar_neo_ros2_driver.step_runner import RUNNING
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Joy, LaserScan
@@ -53,6 +54,7 @@ PROBLEMS = {
     'no_odometry': 'No odometry data.',
     'no_control': 'No answer from the drive control.',
     'other_driver': 'Another app is driving.',
+    'page_closed': 'No page was open.',
 }
 
 
@@ -62,6 +64,7 @@ class ModuleNode(Node):
         self.lock = threading.RLock()
         self.runner = ModuleRunner()
         self.refused = ''  # who drives, when this app may not
+        self.starting = False
         self._gate = DriveGate(DriveLease(APP_ID, APP_NAME))
         self._pub = self.create_publisher(AckermannDriveStamped, '/drive', 1)
         self._mount = frames.laser_mount()
@@ -155,11 +158,36 @@ class ModuleNode(Node):
     def _controlled(self, now: float) -> bool:
         return self._mux_at is not None and now - self._mux_at < MUX_STALE_SEC
 
+    def problem(self, now: float) -> str:
+        """Return what forbids driving, a key of PROBLEMS, '' for nothing."""
+        if self.refused:
+            return 'other_driver'
+        return '' if self._controlled(now) else 'no_control'
+
+    def start(self, program: Any) -> str:
+        """Play, with up to SENSOR_WAIT_SEC for sensors not read until now."""
+        with self.lock:
+            if self.runner.running:
+                return self.play(program)
+            try:
+                needed = self.runner.needed(checked(program))
+            except ModuleError as e:
+                return str(e)
+            self.starting = True
+            self.listen(needed)
+        waits = {PROBLEMS[f'no_{s}'] for s in SENSORS} | {PROBLEMS['no_control']}
+        end = time.monotonic() + SENSOR_WAIT_SEC
+        try:
+            while (wrong := self.play(program)) in waits and time.monotonic() < end:
+                time.sleep(0.05)
+        finally:
+            self.starting = False
+        return wrong
+
     def step(self, now: float) -> tuple[float, float]:
         """Run the loop once; return the /drive speed and the steering."""
-        heard = self._controlled(now)
-        problem = 'other_driver' if self.refused else '' if heard else 'no_control'
         with self.lock:
+            problem = self.problem(now)
             self._ticks.append(now)
             while now - self._ticks[0] > RATE_SPAN_SEC:
                 self._ticks.popleft()
@@ -190,14 +218,15 @@ class ModuleNode(Node):
         """Return what the program is doing."""
         with self.lock:
             r = self.runner
+            speed, steer = r.command if r.state == RUNNING else (0.0, 0.0)
             return {
                 'state': r.state,
                 'reason': r.reason,
                 'driver': self.refused,
                 'running': r.active.state['id'] if r.active else None,
                 'time': round(r.t, 2),
-                'speed': round(r.command[0], 3),
-                'steer': round(r.command[1], 3),
+                'speed': round(speed, 3),
+                'steer': round(steer, 3),
                 'blocked': r.blocked,
                 'bouncing': r.bouncing,
                 'rate': self.rate(),
@@ -231,6 +260,4 @@ def state_name(program: dict[str, Any], number: str) -> str:
 def transition_name(program: dict[str, Any], number: str, row: int) -> str:
     state = next(s for s in program['states'] if s['id'] == number)
     t = state['transitions'][row]
-    if t['when'] == 'lost':
-        return f'Loss of {t["settings"]["what"].title()}'
-    return TRANSITION_NAMES[t['when']]
+    return shown_name(t['when'], t['settings'])

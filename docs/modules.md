@@ -6,12 +6,18 @@ state that follows.
 
 ## Contents
 
+- [Modules Page](#modules-page)
 - [Terminal Commands](#terminal-commands)
 - [Behaviors](#behaviors)
 - [Transitions](#transitions)
 - [Run Rules](#run-rules)
 - [File Format](#file-format)
 - [Code Layout](#code-layout)
+
+## Modules Page
+
+The Modules app (port 8097) builds, saves and drives these programs. Steps:
+`scripts/dashboards/modules_dashboard/README.md`.
 
 ## Terminal Commands
 
@@ -96,7 +102,8 @@ wins. A state's transitions are checked from the pass after it starts.
 }
 ```
 
-A program has up to 50 states. Every transition needs a `to`.
+A program has up to 50 states. Every transition needs a `to`. The page also stores
+`at` in a state and `start_at` in the program: places on its graph.
 
 ## Code Layout
 
@@ -111,4 +118,6 @@ A program has up to 50 states. Every transition needs a `to`.
 | `racecar_neo_ros2_driver/module_program.py` | behaviors, transitions, their settings and limits; the file check |
 | `racecar_neo_ros2_driver/module_runner.py` | the state machine; no ROS |
 | `scripts/modulekit.py` | the ROS node: topics in, `/drive` out, drive lease |
+| `scripts/dashboards/modules_dashboard/` | the Modules page and its server |
+| `scripts/web/state_graph.js` | the graph |
 | `scripts/racecar_modules.py` | the terminal commands |

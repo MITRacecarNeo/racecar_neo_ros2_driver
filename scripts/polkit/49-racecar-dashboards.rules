@@ -18,7 +18,8 @@ polkit.addRule(function (action, subject) {
                  "racecar-instructionfollow.service", "racecar-camlabel.service",
                  "racecar-terminal.service", "racecar-browser.service",
                  "racecar-planner.service", "racecar-capture.service",
-                 "racecar-review.service", "racecar-simlink.service"];
+                 "racecar-review.service", "racecar-simlink.service",
+                 "racecar-modules.service"];
     var verbs = ["start", "stop"];
     if (units.indexOf(action.lookup("unit")) !== -1 &&
         verbs.indexOf(action.lookup("verb")) !== -1 &&

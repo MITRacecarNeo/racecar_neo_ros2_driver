@@ -10,6 +10,9 @@ All notable changes to this project will be documented in this file. The format 
   detected object or a drive program, and transitions between them.
   `scripts/racecar_modules.py` checks and runs one from the terminal
   (`docs/modules.md`).
+- Modules (Autonomy, port 8097): build such a program on a graph, drive it, and
+  see the running state, the switches and the path. Programs are saved on the car or
+  downloaded.
 - Wall Follow: Mode on the page switches between static and dynamic, and Save
   keeps it. It was set in the file only.
 - Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or

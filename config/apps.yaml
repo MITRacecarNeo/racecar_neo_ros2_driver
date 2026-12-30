@@ -239,3 +239,16 @@ apps:
     exclusive: true
     startable: true
     desc: Drive the car to a point on a map
+
+  - id: modules
+    name: Modules
+    icon: modules
+    port: 8097
+    path: modules
+    group: autonomy
+    unit: racecar-modules
+    exclusive: true
+    startable: true
+    desc: Drive a program of behaviors and transitions
+    dir: modules_dashboard
+    script: modules.py

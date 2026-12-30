@@ -334,7 +334,7 @@ class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
         assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8092, 8093, 8081, 8095,
-                         8082, 8083, 8096, 8094, 8084, 8090]  # fmt: skip
+                         8082, 8083, 8096, 8094, 8084, 8090, 8097]  # fmt: skip
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
                   for g in ('core', 'tools', 'dashboards', 'autonomy')}  # fmt: skip
         assert groups == {
@@ -348,7 +348,7 @@ class TestHome:
                 'markerfollow',
                 'carfollow',
             ],
-            'autonomy': ['mapview', 'planner'],
+            'autonomy': ['mapview', 'planner', 'modules'],
         }
         assert next(a for a in dashboard.APPS if a['id'] == 'mapview')['name'] == 'Mapper'
         exclusive = [a['id'] for a in dashboard.APPS if a['exclusive']]
@@ -360,6 +360,7 @@ class TestHome:
             'markerfollow',
             'carfollow',
             'planner',
+            'modules',
         ]
         startable = [a['id'] for a in dashboard.APPS if a['startable']]
         assert startable == [
@@ -376,6 +377,7 @@ class TestHome:
             'markerfollow',
             'carfollow',
             'planner',
+            'modules',
         ]
 
     def test_every_app_icon_exists(self, dashboard):
@@ -555,6 +557,7 @@ class TestHome:
             'racecar-wallfollow',
             'racecar-markerfollow',
             'racecar-carfollow',
+            'racecar-modules',
             'racecar-camlabel',
             'racecar-terminal',
         ):
