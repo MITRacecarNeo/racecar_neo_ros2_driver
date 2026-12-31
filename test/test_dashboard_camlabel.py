@@ -4,6 +4,7 @@ import http.client
 import io
 import json
 import threading
+import time
 import zipfile
 
 from conftest import load_dashboard
@@ -209,7 +210,11 @@ class TestDownload:
             ]
             assert z.read('images/img1.jpg') == JPEG and z.read('labels/img2.txt') == b''
             assert z.read('classes.txt') == b'car\n'
-        assert not list(root.glob('.dataset-*'))  # the working file is gone
+        # The server removes its working file just after the last byte is sent.
+        deadline = time.monotonic() + 2.0
+        while list(root.glob('.dataset-*')) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not list(root.glob('.dataset-*'))
         assert 'camlabel_dataset.zip' in web('/dataset.zip')[1]['Content-Disposition']
 
     def test_nothing_labeled_is_not_a_dataset(self, web):
