@@ -264,6 +264,7 @@ def test_lost_rows_are_flagged(node):
 
 
 def test_actuate_negates_steering_and_caps_speed(node):
+    node._proc_stamps = [lf.time.monotonic()]
     node.follower.steer, node.follower.speed = 0.4, 99.0
     node._actuate()
     msg = node._pub.msgs[-1]
@@ -281,3 +282,39 @@ def test_state_tells_a_missing_camera_from_a_lost_line(node, monkeypatch):
     monkeypatch.setattr(lf.time, 'monotonic', lambda: later)
     node._actuate()
     assert lf._state['camera'] is False
+
+
+def test_car_stops_without_a_camera_until_the_line_is_seen_again(node, params, monkeypatch):
+    params['speed'] = 0.2
+    clock = [1000.0]
+    monkeypatch.setattr(lf.time, 'monotonic', lambda: clock[0])
+    line = frame([(0.7, 60, BLUE, 0.0, 1.0)])
+
+    def sent():
+        node._actuate()
+        drive = node._pub.msgs[-1].drive
+        return drive.speed, drive.steering_angle
+
+    feed(node, line)
+    assert sent()[0] == pytest.approx(0.2)
+    clock[0] += behaviors.STALE_SEC
+    assert sent()[0] == pytest.approx(0.2)
+    clock[0] += 0.01
+    assert sent() == (0.0, 0.0)
+    assert (lf._state['speed_cmd'], lf._state['steer']) == (0.0, 0.0)
+    feed(node, frame())
+    assert sent()[0] == 0.0
+    feed(node, line)
+    assert sent()[0] == pytest.approx(0.2)
+
+
+def test_frames_that_cannot_be_read_do_not_keep_the_car_driving(node, params, monkeypatch):
+    params['speed'] = 0.2
+    clock = [1000.0]
+    monkeypatch.setattr(lf.time, 'monotonic', lambda: clock[0])
+    feed(node, frame([(0.5, 60, BLUE, 0.0, 1.0)]))
+    clock[0] += behaviors.STALE_SEC + 0.1
+    monkeypatch.setattr(lf.imaging, 'bgr', lambda msg: None)
+    feed(node, frame())
+    node._actuate()
+    assert node._pub.msgs[-1].drive.speed == 0.0

@@ -50,7 +50,7 @@ Frames from `/camera/color` are processed at 20 Hz; the camera's 60 Hz is more t
                                              /drive at 15 Hz
 ```
 
-`/drive` is published from a timer, not from the camera callback, so the mux never sees a gap. With no contour in the band the last steer and throttle are held, as the lab script does, so a gap in a dashed line does not straighten the wheels. The state box shows how long the line has been lost.
+`/drive` is published from a timer, not from the camera callback, so the mux never sees a gap. With no contour in the band the last steer and throttle are held, as the lab script does, so a gap in a dashed line does not straighten the wheels. With no picture from the camera for 0.5 s the car stops, wheels straight, until the line is seen again. The state box shows how long the line has been lost.
 
 A hue low set above its high wraps through 0, so red, which straddles hue 0 and 179 in OpenCV, is one range rather than two.
 

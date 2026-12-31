@@ -22,6 +22,8 @@ and its center drawn in, and the black-and-white mask of the whole frame so
 the threshold can be judged on everything the camera sees. Every trackbar
 applies live while it is dragged.
 
+The car stops when the camera sends no picture for behaviors.STALE_SEC.
+
 CAUTION: the RACECAR Neo mux gates /drive on the RB bumper and zeroes
 output when /joy or the active source goes stale. The shipped yaml has
 speed at 0.0 so the car cannot drive until the slider is raised.
@@ -200,11 +202,15 @@ class LineFollowNode(Node):
     def _actuate(self) -> None:
         last = self._proc_stamps[-1] if self._proc_stamps else None
         camera = last is not None and time.monotonic() - last <= behaviors.STALE_SEC
+        if not camera:  # stopped, wheels straight, until the line is seen again
+            self.follower = behaviors.LineFollower()
         if self.drive_gate.allow(self.follower.speed != 0.0):
             self._pub.publish(labkit.drive_msg(self.follower.speed, self.follower.steer))
         with _lock:
             _state['enc_speed'] = round(self._enc, 3)
             _state['camera'] = camera
+            if not camera:
+                _state.update(speed_cmd=0.0, steer=0.0)
 
 
 class Handler(webui.AppHandler):

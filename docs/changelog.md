@@ -250,6 +250,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- Line Follow stops when the camera sends no picture for 0.5 s. It kept driving with the
+  last speed and angle.
 - Home page: a status reading keeps the keyboard focus when its value changes.
 - Error text is a lighter red that is readable on the dark pages.
 - Wall Follow: the Error chart stayed empty until the first lidar scan.
