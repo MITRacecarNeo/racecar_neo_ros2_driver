@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/ui/rcn.css"><link rel="stylesheet" href="graphics.css">
+<style>
+#art { height: 1390px; }
+#car { position: absolute; left: 220px; top: 50px; width: 760px; }
+svg { position: absolute; inset: 0; }
+.label { position: absolute; width: 285px; transform: translateY(-19px); }
+.label.left { left: 32px; text-align: right; } .label.right { left: 893px; }
+.label h3 { font-size: 30px; line-height: 38px; }
+.label p { margin: 0; font-size: 23px; line-height: 29px; color: var(--rcn-mist); }
+</style>
+<div id="art"><img id="car" src="/shots/car_open.png"><svg width="1200" height="1390"></svg></div>
+<script>
+// [side, height of the label, point on the car picture, name, details]
+const LABELS = [
+  ['left', 118, [222, 122], 'Panel Connectors', 'USB, HDMI, Ethernet'],
+  ['left', 268, [165, 212], 'WS2812B LED Strip', ''],
+  ['left', 430, [176, 470], 'WiFi Adapter', 'ALFA AWUS036ACM'],
+  ['left', 555, [290, 612], 'Controller Dongle', 'EasySMX, USB'],
+  ['left', 665, [176, 672], 'Power Switch', ''],
+  ['left', 740, [250, 672], 'Power System', 'Regulators for the sensors, motor and compute'],
+  ['left', 862, [303, 696], 'Power Sensors', 'INA226, current and<br>voltage sensing'],
+  ['left', 985, [238, 752], 'LiPo Battery', 'Gens Ace, 5000 mAh<br>2S, 60C, short size'],
+  ['left', 1110, [290, 1058], 'Motor', 'LCE019, sensored brushless'],
+  ['right', 100, [395, 122], 'Dot Matrix', 'MAX7219 display module'],
+  ['right', 235, [585, 150], 'Lidar', 'Slamtec RPLIDAR A1'],
+  ['right', 440, [368, 638], 'Raspberry Pi 5', '500 GB SSD<br>Coral Edge TPU<br>RTC battery<br>Active cooling fan'],
+  ['right', 640, [470, 652], 'NEO-PIT Drive PCB', 'Teensy 4.1'],
+  ['right', 755, [470, 716], 'IMU', 'LSM9DS1'],
+  ['right', 865, [590, 750], 'Camera', 'Intel RealSense D435i<br>Color, depth, motion'],
+  ['right', 985, [368, 1036], 'ESC', 'Hobbywing QuicRun<br>10BL60 G2, sensored'],
+  ['right', 1125, [600, 1090], 'Chassis', 'LC Racing EMB-SC<br>1/14 scale'],
+  ['right', 1265, [404, 1132], 'Steering Servo', 'L6094 Batan D135F'],
+];
+let lines = '';
+for (const [side, y, [px, py], name, more] of LABELS) {
+  const left = side === 'left', x = px + 220, top = py + 50, from = left ? 330 : 880;
+  const box = document.createElement('div');
+  box.className = `label ${side}`;
+  box.style.top = `${y}px`;
+  box.innerHTML = `<h3>${name}</h3>${more ? `<p>${more}</p>` : ''}`;
+  document.getElementById('art').append(box);
+  const bend = left ? from + 26 : from - 26;
+  const line = `M${from} ${y}H${bend}L${x} ${top}`;
+  lines += `<path d="${line}" stroke="#1d1b23" stroke-width="7" opacity=".55"/><path d="${line}" stroke="#f49a4b" stroke-width="3"/>
+    <circle cx="${x}" cy="${top}" r="8" fill="#f49a4b" stroke="#1d1b23" stroke-width="3"/>`;
+}
+document.querySelector('svg').innerHTML = `<g fill="none" stroke-linejoin="round">${lines}</g>`;
+</script>

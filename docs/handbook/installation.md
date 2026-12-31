@@ -12,7 +12,8 @@ You need a second computer with an SD card reader, and a charged battery.
 
 ## Operating System {#os-image}
 
-The car runs Ubuntu Desktop 24.04 LTS (64-bit) on a Raspberry Pi 5.
+The car runs Ubuntu Desktop 24.04 LTS (64-bit) on a Raspberry Pi 5. The driver
+does not run on older Ubuntu versions.
 
 1. Install Raspberry Pi Imager on the second computer.
 2. Put the SD card into the second computer.
@@ -22,7 +23,7 @@ The car runs Ubuntu Desktop 24.04 LTS (64-bit) on a Raspberry Pi 5.
 5. Choose the SD card as the storage.
 6. Open the OS customization settings.
 7. Set the hostname to `racecar-neo`.
-8. Set the username to `racecar`.
+8. Set the username to `racecar`. The driver needs this exact name.
 9. Set a password.
 10. Enter your lab's WiFi network name and password.
 11. Turn on SSH with password login.
@@ -58,7 +59,13 @@ Upgrade the system. This takes 8 to 15 minutes.
 sudo apt -y full-upgrade
 ```
 
-Clone the driver and run the setup:
+Restart the car:
+
+```sh
+sudo reboot
+```
+
+Log in again over SSH. Clone the driver and run the setup:
 
 ```sh
 mkdir -p ~/ros2_ws/src
@@ -67,8 +74,8 @@ git clone https://github.com/MITRacecarNeo/racecar_neo_ros2_driver.git
 bash racecar_neo_ros2_driver/scripts/setup_all.sh
 ```
 
-The setup asks for the password once, then runs for about 45 minutes. Do
-not run it with `sudo`.
+The setup asks for the password once, then runs for about 18 minutes. Do
+not run it with `sudo`. It is safe to run again.
 
 You should see `Reboot now: sudo reboot`. Continue with
 [Hardware Fitting](#hardware-fitting), which shuts the Pi down.

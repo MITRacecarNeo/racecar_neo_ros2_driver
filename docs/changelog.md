@@ -162,6 +162,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- README: pictures of the car, the setup and the apps, with short tables. The reference
+  text moved to `docs/apps.md`, `docs/navigation.md`, `docs/networking.md` and
+  `docs/advanced-settings.md`.
+- Handbook: a restart after the Ubuntu upgrade, and the measured setup time.
 - All pages on a phone: buttons and fields are at least 44 px high (not the graph buttons
   of Modules), nothing is wider than the screen, and Turn off of the safety override stays
   in view. In the Mapper and the Planner the header takes two lines.

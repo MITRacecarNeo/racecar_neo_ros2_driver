@@ -1,0 +1,8 @@
+/* Shared look of the README graphics: the web app's own tokens (scripts/web/rcn.css). */
+html, body { margin: 0; background: transparent; }
+#art { position: relative; width: 1200px; box-sizing: border-box; overflow: hidden; border-radius: 28px;
+       background: radial-gradient(120% 90% at 50% 40%, #3b3848 0%, var(--rcn-charcoal) 62%);
+       color: var(--rcn-paper); font-family: var(--rcn-font-sans); }
+#art::before { content: ""; position: absolute; inset: 0 0 auto; height: 8px; background: var(--rcn-gradient-mark); }
+h2, h3 { margin: 0; font-family: var(--rcn-font-display); font-weight: 700; }
+.rcn-icon { width: 1em; height: 1em; color: var(--rcn-orange); }

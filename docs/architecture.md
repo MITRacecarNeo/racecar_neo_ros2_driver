@@ -1,8 +1,15 @@
 # Architecture
 
 Structure of `racecar_neo_ros2_driver`: the nodes it ships, how they connect,
-and what supervises them. Companion to the operational instructions in
-[../README.md](../README.md).
+and what supervises them. For use and setup, see [apps.md](apps.md) and the
+[handbook](handbook/index.md).
+
+The package succeeds
+[`racecar-neo-ros2-backend`](https://github.com/MITRacecarNeo/racecar-neo-ros2-backend).
+Its safety, uptime and recovery parts come from
+[`uav_neo_ros2_driver`](https://github.com/MITUavNeo/uav_neo_ros2_driver), whose
+[feature list](https://github.com/MITUavNeo/uav_neo_ros2_driver/blob/main/docs/features.md)
+describes them.
 
 ## Contents
 
@@ -40,8 +47,8 @@ rather than vendored.
 Boot-level state is reconciled by `scripts/setup_raspi_config.sh`: I2C and SPI,
 the serial console, the RTC backup-cell trickle charge, and four bootloader
 EEPROM keys. `PSU_MAX_CURRENT=5000` lifts the 600 mA USB peripheral cap that a
-BEC-fed car (no USB-PD negotiation) otherwise gets; see README "Bootloader
-EEPROM".
+BEC-fed car (no USB-PD negotiation) otherwise gets; see
+[Bootloader EEPROM](advanced-settings.md#bootloader-eeprom).
 
 Storage: root runs from the SD card. The PCIe lane is split by an ASMedia
 ASM1182e switch between the Coral Edge TPU and an NVMe drive. The NVMe, ext4

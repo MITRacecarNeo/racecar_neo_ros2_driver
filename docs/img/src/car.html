@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<!-- Draws the 3D car model on a transparent background; export.py loads it. -->
+<style>body { margin: 0; background: transparent; } canvas { display: block; }</style>
+<script type="importmap">
+{ "imports": { "three": "/ui/vendor/three/three.module.min.js", "three/addons/": "/ui/vendor/three/" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// The car is mostly black: lifted toward gray, so its edges show on charcoal.
+const LIFT = new THREE.Color(0x9a9aac);
+
+// view: { w, h, eye: [x, y, z], fov, zoom, lift: { deck_top: meters, ... } }
+// Returns the middle of each named part on the picture, in pixels.
+window.draw = async (view) => {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(2);
+  renderer.setSize(view.w, view.h);
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  document.body.replaceChildren(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 1.1;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x55556a, 1.4));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(1, 2, 1.5);
+  scene.add(sun);
+  const root = (await new GLTFLoader().loadAsync('/model')).scene;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material = o.material.clone();
+    o.material.color.lerp(LIFT, 0.04);
+  });
+  for (const [deck, up] of Object.entries(view.lift || {})) root.getObjectByName(deck).position.z += up;
+  root.rotation.x = -Math.PI / 2;  // the model is +Z up
+  scene.add(root);
+  root.updateMatrixWorld(true);
+  const middle = new THREE.Box3().setFromObject(root).getCenter(new THREE.Vector3());
+  const camera = new THREE.PerspectiveCamera(view.fov || 24, view.w / view.h, 0.05, 10);
+  camera.position.set(...view.eye).add(middle);
+  camera.lookAt(middle);
+  camera.zoom = view.zoom || 1;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  renderer.render(scene, camera);
+  const parts = {};
+  root.traverse((o) => {
+    if (!o.name) return;
+    const p = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera);
+    parts[o.name] = [Math.round(((p.x + 1) / 2) * view.w), Math.round(((1 - p.y) / 2) * view.h)];
+  });
+  return parts;
+};
+window.ready = true;
+</script>

@@ -218,11 +218,11 @@ actions:
                   Starting a lab dashboard stops the other /drive publishers first.
   stop [name]     Stop racecar-<name>; default = teleop
   restart [name]  Restart racecar-<name>; default = teleop
-  enable [name]   Enable one unit, or with no name the six core units
-  disable [name]  Disable one unit, or with no name the six core units
+  enable [name]   Enable one unit, or with no name the eight core units
+  disable [name]  Disable one unit, or with no name the eight core units
   logs [name]     journalctl -u racecar-<name> -f; default = teleop
   status          active/enabled snapshot, core, autonomy, and dashboards (default)
-core units: teleop, watchdog, dashboard(8080), jupyter(8888), mapview(8084), battery-guard
+core units: teleop, watchdog, dashboard(8080), jupyter(8888), mapview(8084), profile(8088), files(8089), battery-guard
 autonomy: started and stopped by `racecar map` or the map viewer, not at boot
 dashboards: webteleop(8081) linefollow(8082) wallfollow(8083) carfollow(8094)
             markerfollow(8096) instructionfollow(8095) modules(8097) camlabel(8085)
@@ -1251,7 +1251,7 @@ Commands:
                           logs [name]          journalctl -f for racecar-<name>
                           status               active/enabled summary (default)
                         Core units: teleop, watchdog, dashboard, jupyter, mapview,
-                          battery-guard
+                          profile, files, battery-guard
                         Apps: camlabel, terminal (port 8086)
                         Dashboards: webteleop, linefollow, wallfollow, carfollow,
                         markerfollow, instructionfollow, modules, camlabel

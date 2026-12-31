@@ -1,0 +1,7 @@
+/* The home page as a new car shows it, wide enough for the car beside the apps. */
+main { max-width: none !important; margin: 0 !important; overflow: hidden; padding: 20px 40px 26px !important; position: relative; }
+html, body { overflow-x: hidden; }
+#msg, #clear-apps, #clear-all, #setup-note, main > details, footer, .rcn-footer { display: none !important; }
+.apps { max-width: 780px; } .app { border-color: inherit; }
+.app .name { font-size: 17px !important; white-space: nowrap; }
+#readme-car { position: absolute; right: -48px; top: 48%; width: 590px; transform: translateY(-50%); }

@@ -4,8 +4,8 @@ Internals of the lab dashboards in `scripts/dashboards/`: webteleop
 (8081), linefollow (8082), wallfollow (8083), markerfollow (8096),
 carfollow (8094),
 instructionfollow (8095) and modules (8097). camlabel (8085) is
-described in its own README. Install and use: README,
-"Lab dashboards". Unit install: `scripts/setup_dashboards.sh`.
+described in its own README. Install and use:
+[apps.md](apps.md#dashboards). Unit install: `scripts/setup_dashboards.sh`.
 
 ## Contents
 
