@@ -323,6 +323,8 @@ From v0.9.3, as the Handbook's Upgrade page shows:
 - The Calibration page lists what the last check warned about or failed on.
 - The steering check rates the straight run in reverse too. A drift in reverse only warns.
 - `racecar status` no longer ends in WARN because the camera or the detections are turned off.
+- Shake and Poke take gaps in the Teensy link from `pit_node`'s own report. Messages lost on
+  the way to the check no longer fail a step.
 - Car Profile stops without an abort, and a closed browser connection leaves no traceback in
   the log.
 - `racecar service` suggests every service with the Tab key, and its help names all eight

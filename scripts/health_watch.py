@@ -10,9 +10,9 @@ operator moves the car one timed step at a time:
     kernel log      USB disconnects and resets, under-voltage, NVMe and PCIe errors
     data root       a 4 KB write with fsync once a second; a failure or a write
                     over 1 s
-    PIT link        a gap over 50 ms between /imu/lsm9ds1 stamps (5 ms apart
-                    while the Teensy link holds), and a CRC failure, a
-                    reconnect or a Teensy reset in pit_node's link report
+    PIT link        a gap over 50 ms between frames (5 ms apart while the Teensy
+                    link holds), a CRC failure, a reconnect or a Teensy reset in
+                    pit_node's link report
     sensor rates    /scan in 2 s bins, and the RealSense rates on /diagnostics,
                     under half of the still step's
 
@@ -38,10 +38,9 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from diagnose import Check, FAIL, OK, WARN  # noqa: E402, I100  sibling scripts
-from racecar_neo_ros2_driver.geometry import stamp_sec  # noqa: E402
+from racecar_neo_ros2_driver import pit_link  # noqa: E402
 import sysinfo  # noqa: E402
 
-LINK_GAP_SEC = 0.05
 RATE_DROP_FRAC = 0.5
 # /scan arrives 0.12 to 0.41 s apart at about 6.5 Hz; 1 s bins fall under
 # half by chance.
@@ -55,6 +54,7 @@ LATE_WRITE_SEC = 2.0
 # An event this soon after a step ends still belongs to it: the kernel logs
 # and the rates trail the cause.
 GRACE_SEC = 1.0
+LAST_REPORT_SEC = pit_link.REPORT_SEC + 0.2  # the report that covers the end of the last step
 WRITE_FILE = '.racecar-health-write'
 LINK_TOPIC = '/imu/lsm9ds1'
 SCAN_TOPIC = '/scan'
@@ -206,14 +206,9 @@ class Watch:
             return
         rclpy.init()
         node = rclpy.create_node('racecar_health_watch')
-        last = [0.0]
 
-        def on_imu(msg: Any) -> None:
-            stamp = stamp_sec(msg.header.stamp)
-            self.link_count += 1
-            if last[0] and stamp - last[0] > LINK_GAP_SEC:
-                self.add('PIT link', f'{(stamp - last[0]) * 1000:.0f} ms without a frame')
-            last[0] = stamp
+        def on_imu(_msg: Any) -> None:
+            self.link_count += 1  # no gap check: messages can be lost on the way here
 
         previous: dict[str, float] = {}
 
@@ -248,7 +243,7 @@ class Watch:
 
 
 def link_events(previous: dict[str, float], report: dict[str, float]) -> list[str]:
-    """Return what the link report counts that the one before it did not."""
+    """Return the gap in the link report, and what it counts that the one before did not."""
     if not previous:
         return []
     names = (
@@ -261,6 +256,9 @@ def link_events(previous: dict[str, float], report: dict[str, float]) -> list[st
         new = int(report.get(key, 0) - previous.get(key, 0))
         if new > 0:
             out.append(f'{new} {name}{"s" if new > 1 else ""}')
+    gap = report.get('gap_ms', 0.0)
+    if gap > pit_link.STALL_MS:
+        out.append(f'{gap:.0f} ms without a frame')
     return out
 
 

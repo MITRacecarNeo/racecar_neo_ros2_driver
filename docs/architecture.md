@@ -1209,8 +1209,8 @@ draws the banner on every page from it.
 
 `shake` and `poke` run `health_watch.Watch`: four threads (EXT5V as fast as
 vcgencmd answers; a 1 s loop for throttle bits and a data-root write; a
-`journalctl -k -f` follower; an rclpy node on `/imu/lsm9ds1` stamps, `/scan`
-arrivals, and `/diagnostics` RealSense rates) append timestamped events.
+`journalctl -k -f` follower; an rclpy node on `/scan` arrivals and on
+`/diagnostics` for the Teensy link report and the RealSense rates) append timestamped events.
 `run_steps` times each prompted step; `rate_drops` compares each step with
 the first, still one; `step_checks` charges each event to the step it falls
 in (with 1 s of grace after the step ends). The poke list is

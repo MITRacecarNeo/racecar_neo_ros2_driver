@@ -817,7 +817,7 @@ be running. During every step they watch:
 | Throttling | a throttle bit not set at the start |
 | Kernel log | a USB disconnect or reset, under-voltage, an NVMe or PCIe error |
 | Data root | a 4 KB write that fails or takes over 1 s (one a second) |
-| PIT link | over 50 ms between `/imu/lsm9ds1` stamps (5 ms apart normally); a CRC failure, reconnect, or Teensy reset in `pit_node`'s link report |
+| PIT link | in `pit_node`'s link report: over 50 ms between frames (5 ms apart normally), a CRC failure, reconnect, or Teensy reset |
 | Sensor rates | `/scan` (2 s bins) or a RealSense stream under half its still rate |
 
 A step with a fault FAILs and names it. A late NVMe answer ("completion polled")

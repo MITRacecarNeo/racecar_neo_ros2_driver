@@ -580,6 +580,7 @@ def run_motion(
         out(line)
     try:
         health_watch.run_steps(steps, watch.clock, ask, out)
+        time.sleep(health_watch.LAST_REPORT_SEC)
     finally:
         watch.stop()
     # Before the still step the subscriptions are still starting; a gap
