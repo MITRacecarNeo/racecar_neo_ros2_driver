@@ -1,5 +1,6 @@
 """Tests for scripts/car_model.py: the small copy of the car's 3D model."""
 
+import hashlib
 import json
 import os
 
@@ -110,3 +111,46 @@ def test_the_real_model():
     full = corners(source.read_bytes()).reshape(-1, 3)
     assert np.abs(tri.reshape(-1, 3).min(0) - full.min(0)).max() < 2 * cm.CELL_M
     assert np.abs(tri.reshape(-1, 3).max(0) - full.max(0)).max() < 2 * cm.CELL_M
+
+
+class TestInstall:
+    @pytest.fixture
+    def place(self, tmp_path, monkeypatch):
+        """Pin the bytes b'model'; return where the model goes."""
+        pin = tmp_path / 'pin.yaml'
+        digest = hashlib.sha256(b'model').hexdigest()
+        pin.write_text(f'url: http://127.0.0.1:9/model\nsha256: {digest}\n')
+        monkeypatch.setattr(cm, 'PIN_FILE', pin)
+        return tmp_path / 'models' / 'car' / cm.MODEL_NAME
+
+    def test_from_a_file(self, place, tmp_path):
+        source = tmp_path / 'copy.glb'
+        source.write_bytes(b'model')
+        assert cm.install(str(source), place) == ''
+        assert place.read_bytes() == b'model'
+        assert [p.name for p in place.parent.iterdir()] == [cm.MODEL_NAME]
+
+    def test_another_file_is_refused_and_the_old_model_stays(self, place, tmp_path):
+        place.parent.mkdir(parents=True)
+        place.write_bytes(b'old')
+        source = tmp_path / 'copy.glb'
+        source.write_bytes(b'other')
+        assert 'not the 3D car model' in cm.install(str(source), place)
+        assert place.read_bytes() == b'old'
+        assert [p.name for p in place.parent.iterdir()] == [cm.MODEL_NAME]
+
+    def test_a_larger_file_than_the_limit_is_refused(self, place, tmp_path, monkeypatch):
+        monkeypatch.setattr(cm, 'MAX_BYTES', 3)
+        source = tmp_path / 'copy.glb'
+        source.write_bytes(b'model')
+        assert cm.install(str(source), place)
+        assert not place.exists()
+
+    def test_no_connection_and_no_file_are_named(self, place, tmp_path):
+        assert cm.install('', place).startswith('Could not download')
+        assert cm.install(str(tmp_path / 'none.glb'), place).startswith('Could not read')
+        assert not place.exists()
+
+    def test_the_shipped_pin_is_a_release_file(self):
+        pin = cm.yaml.safe_load(cm.PIN_FILE.read_text())
+        assert pin['url'].endswith(f'/{cm.MODEL_NAME}') and len(pin['sha256']) == 64

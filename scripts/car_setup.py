@@ -52,6 +52,7 @@ from racecar_neo_ros2_driver import car_profile, data_root, fileio  # noqa: E402
 from racecar_neo_ros2_driver.check_words import STEP_NAMES  # noqa: E402
 from racecar_neo_ros2_driver.paths import config_dir, student_library  # noqa: E402
 from racecar_neo_ros2_driver.term import paint, use_color  # noqa: E402
+import car_model  # noqa: E402, I100
 import sysinfo  # noqa: E402
 
 HOSTNAME_BASE = 'racecar-neo'
@@ -595,6 +596,9 @@ def run_extras(car: Car) -> int:
     have = realsense_firmware()
     if have and have != str(want.get('version')):
         code |= shell('setup', 'realsense')
+    if car_model.model_path() is None:
+        # The page works without the model, so the step is done without it too.
+        shell('setup', 'model')
     return code
 
 

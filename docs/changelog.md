@@ -157,6 +157,8 @@ All notable changes to this project will be documented in this file. The format 
 - `/mux/state`: the source being driven from, the bumpers and the speed caps,
   as JSON on change and twice a second. `/racecar/info`: the car's version,
   frames, calibration and caps, while Sim Link is on.
+- `racecar setup model` installs the 3D car model that Car Profile and Data Review show.
+  The first setup runs it too.
 
 ### Changed
 

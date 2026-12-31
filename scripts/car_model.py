@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 The car's 3D model file, and a small copy of it for a pane that redraws all the time.
 
@@ -5,23 +6,35 @@ The model is <data root>/models/car/MODEL_NAME, not part of the driver. The
 small copy is made on first use and kept beside it: every vertex inside one
 CELL_M cube becomes one vertex, and the parts are merged by material, which
 takes half a million triangles to about 40 thousand. Part names are lost.
+
+`racecar setup model [FILE or URL]` installs the model of config/car_model.yaml,
+from its address there or from a copy, such as another car's
+http://<address>:8088/model. A file with another checksum is refused.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import argparse
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
 import struct
+import sys
 import threading
 from typing import Any
+import urllib.request
 
 import numpy as np
+import yaml
 
 MODEL_NAME = 'racecar_neo_v2_high.glb'
+PIN_FILE = Path(__file__).resolve().parent.parent / 'config' / 'car_model.yaml'
+TIMEOUT_SEC = 20.0
+BLOCK = 1 << 20
+MAX_BYTES = 200 * BLOCK
 CELL_M = 0.004
 SMALL_SUFFIX = '_small1.glb'  # raise the number when the output changes
 DTYPES = {5121: '<u1', 5123: '<u2', 5125: '<u4', 5126: '<f4'}
@@ -38,11 +51,48 @@ class ModelFile:
     size: int
 
 
-def model_path() -> Path | None:
+def model_place() -> Path:
     from racecar_neo_ros2_driver import data_root
 
-    path = data_root.data_dir('models/car') / MODEL_NAME
+    return data_root.data_dir('models/car') / MODEL_NAME
+
+
+def model_path() -> Path | None:
+    path = model_place()
     return path if path.is_file() else None
+
+
+def install(source: str = '', place: Path | None = None) -> str:
+    """Put the pinned model in its place from `source`, a file or an address; return the error."""
+    pin = yaml.safe_load(PIN_FILE.read_text())
+    place, source = place or model_place(), source or str(pin['url'])
+    web = source.startswith(('http://', 'https://'))
+    part = place.with_suffix('.part')
+    digest, size = hashlib.sha256(), 0
+    try:
+        place.parent.mkdir(parents=True, exist_ok=True)
+        with (
+            (
+                urllib.request.urlopen(source, timeout=TIMEOUT_SEC)
+                if web
+                else Path(source).expanduser().open('rb')
+            ) as src,
+            part.open('wb') as out,
+        ):
+            while block := src.read(BLOCK):
+                size += len(block)
+                if size > MAX_BYTES:
+                    break
+                digest.update(block)
+                out.write(block)
+        if digest.hexdigest() != pin['sha256']:
+            return 'The file is not the 3D car model of this driver.'
+        part.replace(place)
+    except (OSError, ValueError) as exc:
+        return f'Could not {"download" if web else "read"} the 3D car model: {exc}'
+    finally:
+        part.unlink(missing_ok=True)
+    return ''
 
 
 def file_of(path: Path | None) -> ModelFile | None:
@@ -195,3 +245,20 @@ def shrink(data: bytes, cell: float = CELL_M) -> bytes:
     total = GLB_HEAD.size + 2 * CHUNK_HEAD.size + len(head) + len(body)
     return b''.join((GLB_HEAD.pack(b'glTF', 2, total), CHUNK_HEAD.pack(len(head), b'JSON'), head,
                      CHUNK_HEAD.pack(len(body), b'BIN\0'), body))  # fmt: skip
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog='racecar setup model', description="Install the car's 3D model for Car Profile."
+    )
+    parser.add_argument(
+        'source', nargs='?', default='', help='a file or an address to take it from'
+    )
+    error = install(parser.parse_args(argv).source)
+    print(error or '3D car model installed.', file=sys.stderr if error else sys.stdout)
+    return 1 if error else 0
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    sys.exit(main())

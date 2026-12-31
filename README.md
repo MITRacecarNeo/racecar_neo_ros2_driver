@@ -1114,7 +1114,9 @@ password to sudo when it asks. One step runs at a time, from the page or
 the CLI.
 
 The car model is read from `models/car/racecar_neo_v2_high.glb` under the
-data root and is not part of the driver. Without it, the page lists the parts
+data root and is not part of the driver. `racecar setup model` installs it, and the
+first setup does so too. `racecar setup model http://<address>:8088/model` copies it from
+another car. Without it, the page lists the parts
 without the 3D view. With no page open, the app holds no ROS subscriptions.
 
 ## Navigation

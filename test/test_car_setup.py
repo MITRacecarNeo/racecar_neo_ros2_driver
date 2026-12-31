@@ -424,6 +424,19 @@ class TestCalibrationStep:
         assert calls == [('calibrate', 'stock', 'steering', '--yes')]
 
 
+@pytest.mark.parametrize('present', [True, False])
+def test_extras_installs_a_missing_car_model_and_goes_on_without_it(
+    cs, monkeypatch, tmp_path, present
+):
+    calls = []
+    monkeypatch.setattr(cs, 'shell', lambda *a: calls.append(a) or 1)
+    monkeypatch.setattr(cs, 'student_library', lambda: tmp_path)
+    monkeypatch.setattr(cs, 'realsense_firmware', lambda: '')
+    monkeypatch.setattr(cs.car_model, 'model_path', lambda: tmp_path if present else None)
+    assert cs.run_extras(FakeCar(cs)) == 0
+    assert calls == ([] if present else [('setup', 'model')])
+
+
 def test_setup_installs_the_flashing_tool():
     assert 'teensy-loader-cli' in (SCRIPTS / 'setup_dev_tools.sh').read_text()
     assert '00-teensy.rules' in (SCRIPTS / 'setup_udev.sh').read_text()

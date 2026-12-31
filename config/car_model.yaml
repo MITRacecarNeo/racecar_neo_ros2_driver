@@ -1,0 +1,5 @@
+# The car's 3D model for Car Profile and Data Review (scripts/car_model.py,
+# `racecar setup model`). It goes to models/car/ under the data root.
+
+url: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/releases/download/v0.9.4/racecar_neo_v2_high.glb
+sha256: f161a390e5268b28bb25a507ec79fd129a8e81154a7bf616f8f0c8c38e08db07

@@ -216,12 +216,15 @@ You should see `Firmware 0.9.2 is running.`
 ### Student Library and Camera Firmware {#extras}
 
 The step installs the student library and labs if they are missing. It
-updates the camera firmware if the version does not match this driver.
+updates the camera firmware if the version does not match this driver. It
+also downloads the 3D car model that Car Profile shows.
 
 You should see the step marked done.
 
 If the library install fails, connect the car to the internet. Then run the
 step again.
+
+If Car Profile shows "No car model on this car.", run `racecar setup model`.
 
 ### ESC Setup {#esc}
 

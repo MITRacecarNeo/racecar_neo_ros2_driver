@@ -243,7 +243,7 @@ __RC_SVC_HELP__
             case "$phase" in
                 "")
                     echo "usage: racecar setup <phase>" >&2
-                    echo "  phases: all, car, services, networking, realsense, dashboards, browser, web" >&2
+                    echo "  phases: all, car, services, networking, realsense, model, dashboards, browser, web" >&2
                     return 2
                     ;;
                 all)
@@ -275,6 +275,10 @@ __RC_SVC_HELP__
                     # Reads the staged .bin from /opt/racecar/firmware (no network);
                     # idempotent, skips a camera already at the target version.
                     bash "$pkg_dir/scripts/flash_realsense_offline.sh" "$@"
+                    ;;
+                model)
+                    # The 3D car model of config/car_model.yaml.
+                    python3 "$pkg_dir/scripts/car_model.py" "$@"
                     ;;
                 networking)
                     # Persist any --flag values to ~/.config/racecar/networking.env
@@ -400,7 +404,7 @@ __RC_NET_HELP__
                     ;;
                 *)
                     echo "racecar setup: unknown phase '$phase'" >&2
-                    echo "  phases: all, car, services, networking, realsense, dashboards, browser, web" >&2
+                    echo "  phases: all, car, services, networking, realsense, model, dashboards, browser, web" >&2
                     return 2
                     ;;
             esac
@@ -1236,6 +1240,8 @@ Commands:
                                          /opt/racecar/firmware. Flags:
                                            --check (report only)  --force
                                            --version X.Y.Z.W  --serial SN  --fw-dir DIR
+                          model [FILE or URL]   install the 3D car model
+                                         for Car Profile
     service <action>    systemd service control. Actions:
                           install              enable core units; install dashboard units
                           start [name]         default: teleop (watchdog follows)
@@ -1607,7 +1613,7 @@ _racecar_complete() {
             ;;
         setup)
             if [[ $COMP_CWORD -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "all car services networking realsense dashboards browser web" -- "$cur") )
+                COMPREPLY=( $(compgen -W "all car services networking realsense model dashboards browser web" -- "$cur") )
             elif [[ "${COMP_WORDS[2]}" == "networking" ]]; then
                 COMPREPLY=( $(compgen -W "--ssid= --id= --psk= --channel= --ap-addr= --ap-iface= --eth-static= --eth-mode= --show --reset --help" -- "$cur") )
             elif [[ "${COMP_WORDS[2]}" == "dashboards" ]]; then
