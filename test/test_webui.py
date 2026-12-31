@@ -83,6 +83,7 @@ SHARED = (
     'api.js',
     'tune.js',
     'logs.js',
+    'details.js',
     'path_map.js',
     'step_queue.js',
     'code_view.js',
@@ -598,7 +599,7 @@ class TestPageKit:
     @pytest.mark.parametrize('name', list(LABS))
     def test_labs_use_the_shared_kit(self, name):
         text = _lab_page(name)
-        for script in ('ui.js', 'api.js', 'tune.js', 'logs.js'):
+        for script in ('ui.js', 'api.js', 'tune.js', 'logs.js', 'details.js'):
             assert f'ui/{script}?v=' in text, script
         for gone in (
             'function post(',
@@ -912,3 +913,24 @@ def test_file_keys_and_numbers_as_shown():
     )
     out = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == list(cases.values())
+
+
+class TestDetails:
+    @pytest.mark.parametrize('name', [*LABS, 'modules'])
+    def test_a_dashboard_has_the_button_and_what_it_hides(self, name):
+        folder = Path(__file__).resolve().parent.parent / 'scripts' / 'dashboards'
+        text = (folder / f'{name}_dashboard' / f'{name}.html').read_text()
+        head = text.split('</head>')[0]
+        assert '<script src="ui/details.js?v={{asset}}"></script>' in head
+        header = text.split('<header')[1].split('</header>')[0]
+        assert header.count('id="details" aria-pressed="false">Details<') == 1
+        assert header.count('class="rcn-meta"') == 1
+        assert text.count('id="logs"') == 1
+        if 'stopCar()' in header:
+            assert header.index('id="details"') < header.index('stopCar()')
+
+    @pytest.mark.parametrize('name', ['mapview', 'planner'])
+    def test_the_map_apps_have_the_same_button(self, name):
+        text = (Path(__file__).resolve().parent.parent / 'scripts' / f'{name}.html').read_text()
+        assert 'rcn-toggle" id="more" aria-pressed="false">Details<' in text
+        assert "'Hide' : 'Details'" not in text

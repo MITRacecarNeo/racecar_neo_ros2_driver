@@ -59,7 +59,9 @@ pills, canvas colors from the CSS tokens, live camera frames, toasts),
 `api.js` (`RcnApi`: POST JSON, and a `/state` poll with one request in flight
 that stops while the tab is hidden), `tune.js` (`RcnTune.sliders`: live
 sliders that send at most one `POST /params` per 60 ms and follow what the
-app clamped) and `logs.js` (`RcnLogs.mount`: the Logs section). A page keeps
+app clamped), `logs.js` (`RcnLogs.mount`: the Logs section) and `details.js` (the
+Details button: shows and hides the header's data line and the Logs section, one
+choice per browser for all dashboards). A page keeps
 its grid columns and what only it draws.
 
 ## Tuning and logs
@@ -132,7 +134,7 @@ registry; a hard-coded port or unit list is a bug.
 5. A lab dashboard: `labkit.Tuning` and `labkit.RunLog` with the app's lock,
    `labkit.drive_msg` for every `/drive` message.
 6. Page: link `rcn.css`, `ui.js`, `api.js` and what it uses of `charts.js`,
-   `tune.js`, `logs.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`,
+   `tune.js`, `logs.js`, `details.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`,
    `step_queue.js`, `code_view.js`
    and `override.js` (a driving app) as `/ui/<file>?v={{asset}}`; set
    `data-app` on `<html>`; lay out with `rcn-main` and `rcn-section`; poll

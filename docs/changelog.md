@@ -26,6 +26,9 @@ All notable changes to this project will be documented in this file. The format 
   choice of stick, trigger or button for each direction.
 - Map on the Modules page: load a map, set the car's pose, and see the waypoints,
   the path and the lidar scan on it, and whether the car is localized.
+- Details on the dashboards: one button shows and hides the data line under the title
+  and the Logs section. They are hidden at first. The choice is kept in the browser and
+  counts for all dashboards. The button of the Mapper and the Planner looks the same.
 - Actions in Modules: Dot Matrix and LED Strip while a state runs, Capture Image when it
   starts or ends (color, depth or lidar, into a Camera Label dataset), and Record
   Data for the whole run. The recording pauses while RB is released.

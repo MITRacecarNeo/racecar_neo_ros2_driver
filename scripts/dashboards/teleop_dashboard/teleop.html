@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web Teleop - RACECAR Neo</title>
 <link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
 <script src="ui/recording.js?v={{asset}}" defer></script>
@@ -68,6 +69,7 @@
     <span class="rcn-meta">throttle <b id="thr">-</b> &middot; steer <b id="steer">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; camera <b id="fps">-</b> fps &middot; depth <b id="dfps">-</b> fps &middot; frame <b id="res">-</b></span>
   </div>
   <span class="rcn-spacer"></span>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
   <button class="rcn-btn quiet small" onclick="reset()" title="Reload saved settings">Reset</button>
   <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
 </header>

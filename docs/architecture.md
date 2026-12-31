@@ -233,7 +233,7 @@ Every app's server is built on `scripts/webui.py`:
 | `web/route.js` | `RcnRoute.app(id, sub)`: another app's address, in the name form on port 80 and the port form otherwise, from `apps.routes()` (`{{routes}}`) |
 | `own_host`, `car_names` | `AppHandler.parse_request` refuses (421) any request whose Host is not the car's own: an IP address, `localhost`, the hostname, `hostname.local`, or `car.yaml` `web_hosts`; a name pointed at the car (DNS rebinding) would otherwise pass the Origin checks |
 | `same_origin`, `sibling_origin`, `AppHandler.refuse_cross_site` | Origin checks for page-only calls and for CORS from the other app ports; every app's `do_POST` refuses another site's page |
-| `scripts/web/` `ui.js`, `api.js`, `tune.js`, `logs.js` | The page side: helpers, POST and `/state` polling, tuning sliders, the Logs section (`docs/dashboards.md`) |
+| `scripts/web/` `ui.js`, `api.js`, `tune.js`, `logs.js`, `details.js` | The page side: helpers, POST and `/state` polling, tuning sliders, the Logs section, the Details button (`docs/dashboards.md`) |
 
 ### Name paths
 

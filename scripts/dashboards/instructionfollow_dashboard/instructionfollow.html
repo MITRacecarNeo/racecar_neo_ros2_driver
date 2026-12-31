@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Instructions - RACECAR Neo</title>
 <link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
@@ -117,6 +118,8 @@
     <span class="rcn-title">Instructions</span>
     <span class="rcn-meta">step <b id="stepNow">-</b> &middot; setpoint <b id="setpoint">-</b> m/s &middot; encoder <b id="encoder">-</b> m/s &middot; ahead <b id="ahead">-</b></span>
   </div>
+  <span class="rcn-spacer"></span>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
 </header>
 
 <main class="rcn-main">

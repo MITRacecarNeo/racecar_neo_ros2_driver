@@ -93,7 +93,7 @@ main.maps-open #hint { left: calc(min(340px, 80%) + var(--rcn-space-3)); }
   <span class="rcn-spacer"></span>
   <button class="rcn-btn quiet small" id="override" aria-pressed="false"
     title="Drive without a controller. Press any controller button except LB to stop"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#alert"/></svg>Safety override</button>
-  <button class="rcn-btn quiet small" id="more" aria-expanded="false">Details</button>
+  <button class="rcn-btn quiet small rcn-toggle" id="more" aria-pressed="false">Details</button>
   <div id="details"><span id="detail" class="rcn-small rcn-muted rcn-num"></span><span id="sys" class="rcn-small rcn-muted rcn-num"></span></div>
 </header>
 <div id="override-slot"></div>
@@ -502,8 +502,7 @@ function showJob() {
 $('jobmore').onclick = () => $('job').classList.toggle('open');
 $('more').onclick = () => {
   const open = $('head').classList.toggle('open');
-  $('more').setAttribute('aria-expanded', open);
-  $('more').textContent = open ? 'Hide' : 'Details';
+  $('more').setAttribute('aria-pressed', String(open));
 };
 
 // -- checks before mapping (racecar check) --

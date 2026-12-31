@@ -138,6 +138,7 @@ code, pre, .rcn-mono { font-family: var(--rcn-font-mono); }
   .rcn-btn:not(.primary):hover { border-color: var(--rcn-accent-hover); color: var(--rcn-accent-hover); }
   .rcn-btn.danger:hover { background: var(--rcn-red); border-color: var(--rcn-red); color: var(--rcn-paper); }
 }
+.rcn-btn.rcn-toggle[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }
 .rcn-btn[aria-pressed="true"], .rcn-btn.on { background: var(--rcn-surface); border-color: var(--rcn-accent); color: var(--rcn-text); }
 .rcn-btn:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
 .rcn-btn svg { width: 20px; height: 20px; flex: none; }
@@ -235,6 +236,16 @@ pre.rcn-code, .rcn-code {
    page keeps only its own grid columns and app-specific parts. */
 .rcn-header .rcn-heading { display: flex; flex-direction: column; min-width: 0; }
 .rcn-header .rcn-meta { font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); }
+/* On a phone the buttons, when there are several, and the data line have rows of their own. */
+@media (max-width: 600px) {
+  .rcn-header:has(.rcn-meta) { flex-wrap: wrap; row-gap: var(--rcn-space-2); }
+  .rcn-header .rcn-heading { display: contents; }
+  .rcn-header .rcn-meta { order: 1; flex: 1 0 100%; }
+  .rcn-header:has(.rcn-meta):has(.rcn-btn + .rcn-btn) .rcn-spacer { flex-basis: 100%; height: 0; margin-top: calc(-1 * var(--rcn-space-2)); }
+  .rcn-header:has(.rcn-meta) .rcn-btn + .rcn-btn, .rcn-header:has(.rcn-meta) .rcn-btn:has(+ .rcn-btn) { flex: 1 1 auto; justify-content: center; }
+}
+/* Details off (details.js). */
+.rcn-brief .rcn-header .rcn-meta, .rcn-brief #logs { display: none; }
 .rcn-header .rcn-meta b { color: var(--rcn-text); font-variant-numeric: tabular-nums; }
 .rcn-main { max-width: 1500px; margin: 0 auto; padding: var(--rcn-space-4); display: grid; gap: var(--rcn-space-4); }
 .rcn-section { background: var(--rcn-surface); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-4); min-width: 0; }

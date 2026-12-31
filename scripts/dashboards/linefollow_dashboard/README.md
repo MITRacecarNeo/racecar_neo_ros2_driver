@@ -75,7 +75,7 @@ Second row, full width, the four slider groups in the order they are tuned:
 
 Every slider applies while it is dragged; the service folds the stream of values into one marker on the chart. Save and Load write and read linefollow.yaml on the car. Reset (top bar) re-reads the yaml. Stop (top bar) sets speed to 0.
 
-Save log snapshots what is on the live chart to LogN.csv, including the steer, the throttle, the measured speed, the lost flag, and the contour's column and area. Load log defaults to the latest save and draws the offset and the steer together, markers and the lost strip included.
+**Details** shows the Logs section. Save log snapshots what is on the live chart to LogN.csv, including the steer, the throttle, the measured speed, the lost flag, and the contour's column and area. Load log defaults to the latest save and draws the offset and the steer together, markers and the lost strip included.
 
 ## Tuning
 

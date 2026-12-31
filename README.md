@@ -664,6 +664,10 @@ and functions, drives it, and draws the real path over the ideal one. Its files
 open in modblocks (`.blocks.json`).
 Steps: `scripts/dashboards/instructionfollow_dashboard/README.md`.
 
+**Details.** The Details button at the top right of a dashboard shows and hides the
+data line under the title and the Logs section. The browser keeps the choice for all
+dashboards.
+
 **Modules programs.** The Modules app joins these behaviors into one program: states on
 a graph, with transitions such as a marker, a line, a distance or a button between
 them, and actions that show text, light the LED strip, save pictures or record data. Steps: `scripts/dashboards/modules_dashboard/README.md`.
