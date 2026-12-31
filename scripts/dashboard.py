@@ -67,7 +67,7 @@ PORT = apps.home_port()
 
 # Home page apps, from config/apps.yaml (racecar_neo_ros2_driver/apps.py). Core
 # apps start at boot, except Terminal, which starts when opened. Utilities
-# start when opened and stop with Clear apps. Starting and stopping needs
+# start when opened and stop with Clear Apps. Starting and stopping needs
 # scripts/polkit/49-racecar-dashboards.rules. `exclusive` utilities publish
 # /drive, so one runs at a time.
 APPS: list[dict[str, Any]] = apps.all_apps()
@@ -1151,7 +1151,11 @@ def unit_states(units: list[str], run: Callable[..., Any] = subprocess.run) -> d
 
 def app_list(states: dict[str, str]) -> list[dict[str, Any]]:
     return [
-        {**app, 'state': states.get(app['unit'], 'unknown') if app['unit'] else 'unavailable'}
+        {
+            **app,
+            'state': states.get(app['unit'], 'unknown') if app['unit'] else 'unavailable',
+            'clearable': clearable(app),
+        }
         for app in APPS
     ]
 
@@ -1224,13 +1228,30 @@ def open_app(target: str, run: Callable[..., Any] = subprocess.run) -> tuple[boo
     return True, f'{app["name"]} started.'
 
 
-# Units started at boot (racecar_neo_ros2_driver/units.py); Clear apps leaves them running.
+# Units started at boot (racecar_neo_ros2_driver/units.py); Clear Apps leaves them running.
 CORE_UNITS = frozenset(units.CORE)
+
+
+def clearable(app: dict[str, Any]) -> bool:
+    """Return whether the page may stop an app: it has a unit that boot does not start."""
+    return bool(app['unit']) and app['unit'] not in CORE_UNITS
+
+
+def clear_app(target: str, run: Callable[..., Any] = subprocess.run) -> tuple[bool, str]:
+    """Stop one app that boot does not start; a stopped one stays stopped."""
+    app = next((a for a in APPS if a['id'] == target and clearable(a)), None)
+    if app is None:
+        return False, RELOAD
+    error = _systemctl('stop', app['unit'], run)
+    if error:
+        log.warning('Stopping %s: %s', app['unit'], error)
+        return False, f'Could not stop {app["name"]}.'
+    return True, ''
 
 
 def clear_apps(run: Callable[..., Any] = subprocess.run) -> tuple[bool, str]:
     """Stop every running app not started at boot to free CPU; the boot apps keep running."""
-    units = [a['unit'] for a in APPS if a['unit'] and a['unit'] not in CORE_UNITS]
+    units = [a['unit'] for a in APPS if clearable(a)]
     states = unit_states(units, run)
     failed = False
     for unit in units:
@@ -1757,7 +1778,7 @@ class DashboardHandler(webui.AppHandler):
                 return
             self.send_json(netconfig.ping_test(), 200)
             return
-        if self.path not in ('/api/open', '/api/override', '/api/feature'):
+        if self.path not in ('/api/open', '/api/override', '/api/feature', '/api/clear-app'):
             self.send_error(404)
             return
         try:
@@ -1775,9 +1796,10 @@ class DashboardHandler(webui.AppHandler):
         if self.path == '/api/override':
             self._override(action)
             return
-        ok, message = open_app(target)
+        clear = self.path == '/api/clear-app'
+        ok, message = clear_app(target) if clear else open_app(target)
         _refresh_apps()
-        log.info('open %s: %s', target, message)
+        log.info('%s %s: %s', 'clear' if clear else 'open', target, message)
         self.send_json({'ok': ok, 'message': message}, 200 if ok else 400)
 
     def _camera(self, name: str, panel: bool = False) -> None:

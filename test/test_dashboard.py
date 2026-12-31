@@ -462,6 +462,28 @@ class TestHome:
         for unit in ('racecar-mapview', 'racecar-jupyter', 'racecar-dashboard', 'racecar-teleop'):
             assert run.states[unit] == 'active'
 
+    def test_clear_one_app_leaves_the_others(self, dashboard):
+        run = FakeRun({'racecar-webteleop': 'active', 'racecar-camlabel': 'active'})
+        assert dashboard.clear_app('camlabel', run) == (True, '')
+        assert run.states['racecar-camlabel'] == 'inactive'
+        assert run.states['racecar-webteleop'] == 'active'
+
+    @pytest.mark.parametrize('target', ['mapview', 'jupyter', 'profile', 'files', 'teleop', ''])
+    def test_a_boot_app_is_not_cleared(self, dashboard, target):
+        run = FakeRun({'racecar-mapview': 'active', 'racecar-jupyter': 'active'})
+        assert not dashboard.clear_app(target, run)[0]
+        assert not run.calls
+
+    def test_clear_one_app_failure_names_it(self, dashboard):
+        run = FakeRun({'racecar-linefollow': 'active'}, fail='stop', stderr='Failed to stop.')
+        assert dashboard.clear_app('linefollow', run) == (False, 'Could not stop Line Follow.')
+
+    def test_the_page_may_stop_what_it_marks(self, dashboard):
+        rules = Path(dashboard.__file__).parent / 'polkit' / '49-racecar-dashboards.rules'
+        marked = {a['unit'] for a in dashboard.app_list({}) if a['clearable']}
+        allowed = set(re.findall(r'"(racecar-[a-z]+)[.]service"', rules.read_text()))
+        assert marked == allowed
+
     def test_clear_apps_failure_is_one_line(self, dashboard):
         stderr = 'Failed to stop: Interactive authentication required.'
         run = FakeRun({'racecar-linefollow': 'active'}, fail='stop', stderr=stderr)
@@ -810,6 +832,7 @@ class TestCrossSitePosts:
         ('/api/override', {'action': 'start'}),
         ('/api/open', {'app': 'webteleop'}),
         ('/api/feature', {'feature': 'camera', 'on': False}),
+        ('/api/clear-app', {'app': 'webteleop'}),
         ('/api/clear-apps', {}),
         ('/api/clear-log', {}),
         ('/api/shutdown', {}),
@@ -850,7 +873,13 @@ class TestCrossSitePosts:
 
         monkeypatch.setattr(dashboard, '_override', Session())
         monkeypatch.setattr(dashboard, '_sampler', Sampler())
-        for name in ('open_app', 'change_feature', 'clear_apps', 'clear_watchdog_log'):
+        for name in (
+            'open_app',
+            'change_feature',
+            'clear_app',
+            'clear_apps',
+            'clear_watchdog_log',
+        ):
             monkeypatch.setattr(dashboard, name, stub(name))
         monkeypatch.setattr(dashboard, 'turn_off', stub('turn_off'))
         monkeypatch.setattr(dashboard, '_refresh_apps', lambda: None)

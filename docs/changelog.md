@@ -160,6 +160,9 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- Clear Apps on the home page stops single apps: it marks the running ones in red, and a
+  click stops one. Clear all stops them all. The button is at the top right.
+- Safety Override and Shut Down have a burgundy border on the home page, since they are not apps.
 - The flash of the safety override covers what a program shows on the LED strip.
   It was the other way around.
 - Camera Label page: datasets, pictures and camera side by side, and a separate

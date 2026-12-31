@@ -212,7 +212,7 @@ script. `racecar_neo_ros2_driver/apps.py` reads it, and runs as a plain script
 for the shell side.
 
 ```
-config/apps.yaml ──▶ apps.py ─┬─▶ dashboard.py   tiles, open_app, Clear apps, CORS ports
+config/apps.yaml ──▶ apps.py ─┬─▶ dashboard.py   tiles, open_app, Clear Apps, CORS ports
                               ├─▶ map_control.py DRIVING_APPS (stopped by mapping)
                               ├─▶ safe_shutdown  DRIVING_UNITS
                               ├─▶ each app       its PORT
@@ -652,8 +652,9 @@ opening one stops autonomy (saving a mapping run first), and every
 `racecar map` start, load, or resume stops them (`DRIVING_APPS` in
 `scripts/map_control.py`). The pages ask before either. `camlabel` only reads the camera.
 The apps page starts a stopped app through systemd and opens it once its port
-answers (`/launch`, `/api/ready`); Clear apps stops them all. Both are allowed
-for these four units by `scripts/polkit/49-racecar-dashboards.rules`. The map
+answers (`/launch`, `/api/ready`). Clear Apps stops one (`/api/clear-app`) or all
+(`/api/clear-apps`) of the apps that do not start at boot. Starting and stopping is
+allowed for these units by `scripts/polkit/49-racecar-dashboards.rules`. The map
 viewer and JupyterLab start at boot and are left running. `setup_dashboards.sh` also removes
 units left by the three retired dashboards (`eps`, `pursuit`,
 `smartfollow`). Internals, data pipelines and the lidar convention:

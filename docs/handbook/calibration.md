@@ -79,8 +79,9 @@ Setup:
 1. Put the car on a stand so all four wheels are off the ground.
 2. Plug the Teensy USB cable into the Pi.
 3. Connect the car to the internet.
-4. Press *Clear apps* on the 8080 home page.
-5. Open a terminal on the car.
+4. Press *Clear Apps* at the top right of the 8080 home page. If it is gray, skip to step 6.
+5. Press *Clear all*.
+6. Open a terminal on the car.
 
 Get the calibration firmware and its script. If the `racecar-pit-firmware`
 folder is already on the car, skip the `git clone` line.

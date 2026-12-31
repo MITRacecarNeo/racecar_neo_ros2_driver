@@ -482,14 +482,15 @@ web_hosts: [lab-car-7.school.edu]
 ```
 
 **Apps.** One tile per app, in three groups. Hover over a tile for what it
-does. A white border means the app is running.
+does. A white border means the app is running. Safety Override and Shut Down are
+actions, not apps, and have a burgundy border.
 
 - Core: Car Profile and JupyterLab, which start at boot; the safety
   override and Shut Down (below).
 - Tools: Terminal, web teleop, line follow, wall follow, and camera label,
-  which start when opened. Clear apps stops them.
+  which start when opened. Clear Apps can stop them.
 - Autonomy: Mapper (the map viewer), which starts at boot, and the
-  Planner, which starts when opened. Clear apps stops the Planner.
+  Planner, which starts when opened. Clear Apps can stop the Planner.
 
 **Driving.** One source drives the car at a time: an app, a mission or goal,
 a Drive panel, a calibration drive, or a student program. The header shows
@@ -510,7 +511,9 @@ move it: the safety controller drops its commands.
   `racecar map start`, `load`, and `resume` close the driving apps. The
   Planner drives through localization, so opening it leaves autonomy
   running, and loading a map leaves it open.
-- Clear apps stops every app that does not start at boot, to free the CPU.
+- Clear Apps, at the top right, frees the CPU. Click it: every running app that does
+  not start at boot gets a red border and a cross. Click such an app to stop it, or
+  Clear all to stop them all. Click Clear Apps again or press Escape when done.
 - Starting and stopping apps from the page needs the permission rule
   that `scripts/setup_user_env.sh` installs.
 
@@ -1006,7 +1009,7 @@ of `racecar log`.
   free space, time left before the storage limit, files, and the messages and
   rate of each topic. Stop ends it.
 - Every page shows a red Recording banner while a bag records.
-- Closing the app or Clear apps does not stop a recording.
+- Closing the app or Clear Apps does not stop a recording.
 
 ### Data Review
 
@@ -1074,7 +1077,7 @@ page shows Sign-in needed, its Sign in button opens it.
   Terminal.
 - On a phone, Keyboard opens the phone's keyboard.
 - Firefox starts with the first viewer and stops 10 minutes after the last one
-  leaves. Clear apps stops it at once.
+  leaves. Clear Apps stops it at once.
 - `racecar setup browser` installs it (phase 13 of `setup_all.sh`): Xvfb,
   x11vnc, noVNC, websockify, and Firefox from Mozilla's APT repository (the
   snap cannot open a display in a service). Firefox's policy file blocks
@@ -1154,7 +1157,7 @@ the program stops answering.
 
 `racecar-planner.service` serves the Planner on port 8090
 (`http://<robot>/planner/`), in the 8080 Autonomy group. It starts when
-opened and stops with Clear apps. The page shows the map, the car, the lidar
+opened and stops with Clear Apps. The page shows the map, the car, the lidar
 scan, the waypoints, and the paths Nav2 plans. A mission is a list of
 waypoints; a single goal is a mission of one.
 
