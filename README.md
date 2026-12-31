@@ -185,7 +185,7 @@ lists all options.
 
 ## Changelog
 
-- **0.9.4** (not released): Modules, Instructions, Marker Follow and Car Follow,
+- **0.9.4** (2026-12-31): Modules, Instructions, Marker Follow and Car Follow,
   detection models on the Coral Edge TPU, Data Capture and Data Review, Sim Link
   for the simulator, live part views in Car Profile, and stock calibration
   values.

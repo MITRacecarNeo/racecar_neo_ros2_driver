@@ -29,7 +29,7 @@ from typing import Any
 from racecar_neo_ros2_driver.nav import SpeedMap
 from racecar_neo_ros2_driver.steering import SteeringTable
 
-FORMAT, VERSION, LIBRARY = 'racecar-neo-modblocks', 1, 'v0.9.3-bot'
+FORMAT, VERSION, LIBRARY = 'racecar-neo-modblocks', 1, 'v0.9.4-bot'
 STEP, REPEAT, RUN = 'steps.add', 'logic.repeat', 'functions.run'
 MAX_STEPS = 500  # after repeats and functions
 MAX_DEPTH = 40

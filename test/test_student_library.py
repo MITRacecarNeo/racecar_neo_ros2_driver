@@ -215,19 +215,20 @@ class TestCommand:
         self._home(sl, tmp_path, monkeypatch)
         assert sl.cmd_install(self._args(), FakeRun()) == 0
         jws = tmp_path / 'jupyter_ws' / 'racecar-neo'
-        lines = sl.status_lines(sl.load_pin(), tmp_path / 'opt', jws, FakeRun())
-        assert 'installed v0.9.3-bot' in lines[1]
-        assert lines[2].endswith('library-v0.9.3-bot/library')
+        pin = sl.load_pin()
+        lines = sl.status_lines(pin, tmp_path / 'opt', jws, FakeRun())
+        assert f'installed {pin["tag"]}' in lines[1]
+        assert lines[2].endswith(f'library-{pin["tag"]}/library')
         assert (tmp_path / 'site' / 'racecar_student.pth').is_file()
 
 
 class TestDriverLookup:
-    def test_pinned_library_found(self, tmp_path, monkeypatch):
+    def test_pinned_library_found(self, sl, tmp_path, monkeypatch):
         from racecar_neo_ros2_driver import paths
 
         monkeypatch.setattr(paths, 'config_dir', lambda: ROOT / 'config')
 
-        folder = tmp_path / 'library-v0.9.3-bot' / 'library'
+        folder = tmp_path / f'library-{sl.load_pin()["tag"]}' / 'library'
         folder.mkdir(parents=True)
         assert paths.student_library(tmp_path) is None
         (folder / 'racecar_core.py').write_text('')

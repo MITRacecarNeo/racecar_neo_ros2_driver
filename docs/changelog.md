@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
-## [0.9.4] - Not Released
+## [0.9.4] - 2026-12-31
 
 Modules, Instructions, Marker Follow and Car Follow, Data Capture and Data Review,
 and Sim Link for the simulator.
@@ -2302,7 +2302,9 @@ Design notes and migration from v1:
 - Parameter YAMLs: `config/gamepad.yaml`, `mux.yaml`, `throttle.yaml`, `pwm.yaml`
 - Project files: `README.md`, `LICENSE` (GPLv3), `.gitignore`, `.gitattributes`
 
-[Unreleased]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.8.3...v0.9.0

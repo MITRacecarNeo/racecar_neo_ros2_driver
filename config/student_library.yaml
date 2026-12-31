@@ -8,8 +8,8 @@
 
 library:
   repo: https://github.com/MITRacecarNeo/racecar-neo-library
-  tag: v0.9.3-bot
+  tag: v0.9.4-bot
 
 labs:
   repo: https://github.com/MITRacecarNeo/racecar-neo-outreach-labs
-  tag: v0.9.0-bot
+  tag: v0.9.4-bot
