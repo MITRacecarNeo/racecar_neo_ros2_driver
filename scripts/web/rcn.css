@@ -33,6 +33,7 @@
   --rcn-paper: #ffffff;
   --rcn-led-red: #f63c47;
   --rcn-success: #19686c;
+  --rcn-action: #4a5fb5;
 
   --rcn-gradient-mark: linear-gradient(90deg, var(--rcn-crimson) 22%, var(--rcn-orange) 100%);
 
@@ -338,6 +339,18 @@ canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-rad
 .rcn-graph .node .rcn-icon { width: 16px; height: 16px; flex: none; }
 .rcn-graph .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rcn-graph .held { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rcn-graph .act, .act.held-act { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 14px; border-top: 1px solid var(--rcn-code-bg); background: var(--rcn-action); color: var(--rcn-paper); font: 600 13px/18px var(--rcn-font-sans); }
+.rcn-graph .act span, .act.held-act span { flex: none; }
+.rcn-graph .act b, .act.held-act b { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rcn-graph .act .swatch, .act.held-act .swatch { display: inline-block; width: 22px; height: 12px; margin-left: 6px; border-radius: 3px; vertical-align: -1px; }
+.rcn-graph .act.chosen { box-shadow: inset 0 0 0 2px var(--rcn-paper); }
+.rcn-graph .act.lifted { opacity: 0.35; }
+.act.held-act { position: fixed; z-index: 90; width: 204px; border: 0; border-radius: 6px; cursor: grabbing; pointer-events: none; }
+.act.held-act .rcn-icon { width: 16px; height: 16px; flex: none; }
+/* Start grows to the left: the next box is on its right. */
+.rcn-graph .node.start.acts { width: 204px; margin-left: -112px; }
+.rcn-graph .node.start.acts > header { border-radius: var(--rcn-radius-md) var(--rcn-radius-md) 0 0; }
+.rcn-graph .node.start.acts > .out { top: 16px; }
 .rcn-graph .values { padding: 5px 0; }
 .rcn-graph .values > div, .rcn-graph .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 14px; color: var(--rcn-mist); }
 .rcn-graph .values b, .rcn-graph .row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--rcn-paper); }

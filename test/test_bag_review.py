@@ -60,6 +60,17 @@ class TestSummary:
         assert data['series']['volts'][0] == [0.0, 8.0] and 'speed_odom' in data['series']
         assert (bag / br.SUMMARY_FILE).exists()
 
+    def test_a_pause_does_not_count_in_the_rates(self, bag):
+        start = br.summary(bag)['start']
+        full = br.summary(bag)['topics'][0]['mean_rate_hz']
+        pauses = [[start - 5, start + 1], [start + 3, start + 4]]
+        rl.write_json(bag / rl.PAUSES_FILE, {'pauses': pauses})
+        data = br.summary(bag, rebuild=True)
+        assert data['pauses'] == [[0, 1], [3, 4]]
+        assert math.isclose(data['topics'][0]['mean_rate_hz'], full * 5.9 / 3.9, rel_tol=1e-3)
+        out = br.cut(bag, [(2.0, 5.0)], [f'{bag.name}_part'])[0]
+        assert br.summary(out)['pauses'] == [[1, 2]]
+
     def test_cached_until_the_bag_changes(self, bag, monkeypatch):
         br.summary(bag)
         monkeypatch.setattr(br, 'build_summary', lambda b: pytest.fail('rebuilt'))

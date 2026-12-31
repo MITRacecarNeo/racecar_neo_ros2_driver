@@ -529,7 +529,7 @@ class PitNode(Node):
         def fresh(frame: bytes | None, stamp: float) -> bool:
             return frame is not None and (now - stamp) <= self._display_timeout
 
-        # Order: low-battery alert, then the user's frame, then the override flash.
+        # Order: low-battery alert, then the override flash, then the user's frame.
         dot = None
         if fresh(self._dot_alert, self._dot_alert_stamp):
             dot = self._dot_alert
@@ -542,11 +542,11 @@ class PitNode(Node):
         if fresh(self._led_alert, self._led_alert_stamp):
             led = self._led_alert
             state |= SYS_LED_ACTIVE
-        elif fresh(self._led_frame, self._led_stamp):
-            led = self._led_frame
-            state |= SYS_LED_ACTIVE
         elif self._override:
             led = override_led_frame(now, self._charge())
+            state |= SYS_LED_ACTIVE
+        elif fresh(self._led_frame, self._led_stamp):
+            led = self._led_frame
             state |= SYS_LED_ACTIVE
 
         if (now - self._start_time) < self._led_startup:

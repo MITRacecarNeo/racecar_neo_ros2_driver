@@ -59,6 +59,7 @@ class Report:
         self.program = program
         self._told = 0.0  # time of the last switch printed
         self._last = ('', False, False)
+        self._warned = ''
 
     def update(self, shown: dict[str, Any]) -> None:
         import modulekit
@@ -66,6 +67,9 @@ class Report:
         def name(number: str) -> str:
             return modulekit.state_name(self.program, number)
 
+        if shown['warning'] != self._warned:
+            self._warned = shown['warning']
+            print(f'{shown["time"]:7.2f} s  {self._warned}')
         state, blocked, bouncing = self._last
         self._last = (shown['state'], shown['blocked'], shown['bouncing'])
         for s in shown['switches']:
@@ -94,7 +98,7 @@ def entered() -> bool:
     return bool(sys.stdin.readline())
 
 
-def run(program: dict[str, Any]) -> int:
+def run(program: dict[str, Any], name: str = '') -> int:
     import modulekit
     import rclpy
     from rclpy.signals import SignalHandlerOptions
@@ -109,7 +113,7 @@ def run(program: dict[str, Any]) -> int:
     spinner.start()
     node.nav.start()
     try:
-        problem = node.start(program)
+        problem = node.start(program, name)
         if problem:
             print(problem, file=sys.stderr)
             return 1
@@ -156,7 +160,7 @@ def main() -> int:
     if args.command == 'check':
         print(f'Ready to run: {len(program["states"])} states.')
         return 0
-    return run(program)
+    return run(program, Path(args.file).name.removesuffix(SUFFIX))
 
 
 if __name__ == '__main__':

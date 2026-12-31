@@ -58,6 +58,7 @@ import followkit  # noqa: E402, I100
 import labkit  # noqa: E402
 import mapkit  # noqa: E402
 from mapview import SCAN_PERIOD_SEC, scan_to_map  # noqa: E402
+import module_recording  # noqa: E402
 import modulekit  # noqa: E402
 import moduleview  # noqa: E402
 import programkit  # noqa: E402
@@ -112,7 +113,7 @@ class ModulesNode(modulekit.ModuleNode):
         needs = self._run_needs.union(*(v.needs for v in views))
         if self.on_map(now) and self._page_open(now):
             needs.add(LIDAR)  # drawn on the map
-        needs &= {CAMERA, LIDAR, DETECTIONS}  # the topics that are read on demand
+        needs &= {CAMERA, LIDAR, DETECTIONS, modulekit.DEPTH}  # the topics that are read on demand
         if needs != set(self._subs):
             super().listen(needs)
 
@@ -379,6 +380,7 @@ def catalog() -> dict[str, Any]:
     out = module_program.catalog()
     for name, module in out['modules'].items():
         module['saved'] = modulekit.saved_settings(name)
+    out['presets'] = module_recording.presets()
     return {**out, 'classes': classes(), 'steps': [p['name'] for p in STEPS.listed()]}
 
 
@@ -490,7 +492,7 @@ class Handler(webui.AppHandler):
     def _play(self, body: dict[str, Any]) -> dict[str, Any]:
         draft(body.get('program'))
         self.node.page_at = time.monotonic()
-        wrong = self.node.start(body['program'])
+        wrong = self.node.start(body['program'], str(body.get('name') or ''))
         return {'ok': not wrong, 'message': wrong}
 
     def _save(self, body: dict[str, Any]) -> dict[str, Any]:

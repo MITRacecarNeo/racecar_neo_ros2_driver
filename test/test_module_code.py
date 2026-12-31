@@ -205,6 +205,42 @@ def modules(monkeypatch):
         sys.modules.pop(name, None)
 
 
+def test_actions_come_after_the_behavior():
+    def do(name, **settings):
+        return {'do': name, 'settings': settings}
+
+    first = state('a', 'stop', when('time', 'z', seconds=1), name='Show')
+    first['actions'] = [
+        do('dot_matrix', text='Say "hi"'),
+        do('led_strip', pattern='chase', color='#FF8000', rate=2),
+        do('capture_image'),
+        do('capture_image', picture='lidar', when='exit'),
+    ]
+    last = state('z', 'end', name='Done')
+    text = code(first, last, record={'preset': 'state'})
+    assert body(text, 'Show').splitlines()[:5] == [
+        '        modules.stop()',
+        '        modules.show_text("Say \\"hi\\"")',
+        '        modules.led_pattern("chase", "#ff8000", speed=2)',
+        '        modules.capture_image("color")',
+        '        modules.capture_image("lidar", when="exit")',
+    ]
+    assert 'modules.set_safety_stop(0)\n    modules.record("state")\n' in text
+    assert body(text, 'Done') == '        modules.stop()\n        modules.stop_recording()'
+    assert 'record' not in code(state('a', 'stop'))
+
+
+def test_a_pattern_without_what_does_not_count():
+    call = module_code.action
+    solid = {'pattern': 'solid', 'color': '#00a0ff', 'rate': 2.0}
+    assert (
+        call({'do': 'led_strip', 'settings': solid}, 0)
+        == 'modules.led_pattern("solid", "#00a0ff")'
+    )
+    rainbow = {**solid, 'pattern': 'rainbow', 'rate': 1.0}
+    assert call({'do': 'led_strip', 'settings': rainbow}, 0) == 'modules.led_pattern("rainbow")'
+
+
 @needs_library
 class TestLibrary:
     def test_the_behaviors_are_the_same_file(self):

@@ -2,7 +2,7 @@
 
 A Modules program is a set of states joined by transitions. Each state runs one
 behavior, and each transition of a state names the condition that ends it and the
-state that follows.
+state that follows. Actions show, save or record something along the way.
 
 ## Contents
 
@@ -10,6 +10,7 @@ state that follows.
 - [Terminal Commands](#terminal-commands)
 - [Behaviors](#behaviors)
 - [Transitions](#transitions)
+- [Actions](#actions)
 - [Run Rules](#run-rules)
 - [Waypoints and the Map](#waypoints-and-the-map)
 - [File Format](#file-format)
@@ -87,6 +88,29 @@ wins. A state's transitions are checked from the pass after it starts.
 On Distance Driven and On Car Stuck read the wheel encoder. Wheels that spin on the spot
 count as driving.
 
+## Actions
+
+| `do` | Name | Settings | Does |
+|---|---|---|---|
+| `dot_matrix` | Dot Matrix | `text`, up to 80 characters | shows the text while the state runs; a long text scrolls |
+| `led_strip` | LED Strip | `pattern` (`solid`, `blink`, `breathe`, `chase`, `rainbow`), `color` (`#rrggbb`), `rate` in Hz | plays the pattern while the state runs |
+| `capture_image` | Capture Image | `picture` (`color`, `depth`, `lidar`), `when` (`enter`, `exit`) | saves one picture each time the state starts or ends |
+| Record Data | (`record` of the program) | `preset`: a preset of Data Capture | records from Play to the end |
+
+A state holds one Dot Matrix, one LED Strip and up to four Capture Image, Start holds
+Record Data, and End holds none.
+
+- The displays go back to the car's own content when the state or the run ends. The
+  low-battery alert covers both displays, and the flash of the safety override covers
+  the LED strip.
+- Pictures go to a Camera Label dataset with the name of the program, `Modules` for one
+  that is not saved. Every run adds to it. A depth picture is in color. A lidar
+  picture is the scan from above: the car in the center, ahead is up, 10 m wide.
+- A picture that cannot be saved is a warning. The run goes on.
+- A recording that cannot start refuses Play. It pauses while the program is paused or
+  RB is released. The bag keeps the times in `pauses.json`; Data Review and
+  `racecar log analyze` leave them out of the topic rates.
+
 ## Run Rules
 
 - The loop checks the transitions and sends the command 30 times a second.
@@ -127,6 +151,7 @@ navigator (`nav_server_node`), which drives them with Nav2.
   "max_speed": 0.25,
   "stop_distance": 0,
   "start": "s1",
+  "record": {"preset": "state"},
   "states": [
     {
       "id": "s1",
@@ -134,7 +159,8 @@ navigator (`nav_server_node`), which drives them with Nav2.
       "module": "wall_follow",
       "speed": 100,
       "settings": {"kp": 0.5},
-      "transitions": [{"when": "distance", "settings": {"meters": 1.5}, "to": "s2"}]
+      "transitions": [{"when": "distance", "settings": {"meters": 1.5}, "to": "s2"}],
+      "actions": [{"do": "dot_matrix", "settings": {"text": "Walls"}}]
     },
     {"id": "s2", "module": "end"}
   ]
@@ -170,6 +196,9 @@ functions of its `racecar_modules` module. Each state is one branch:
 - A state that goes back to itself calls `modules.restart()`. Its name stays the
   same, so its times and distances would go on otherwise.
 - A second state with the same name gets a number.
+- `modules.show_text()`, `led_pattern()`, `capture_image()` and `record()` are the
+  actions. The displays also work in the simulator. Pictures and recordings need the
+  car; the simulator prints one warning.
 - The library has a copy of `behaviors.py`, so both drive alike. A test compares
   the two files and the course driven.
 
@@ -197,6 +226,9 @@ Differences from a run on the page:
 | `racecar_neo_ros2_driver/module_program.py` | behaviors, transitions, their settings and limits; the file check |
 | `racecar_neo_ros2_driver/module_runner.py` | the state machine; no ROS |
 | `racecar_neo_ros2_driver/module_code.py` | the program as Python |
+| `racecar_neo_ros2_driver/captures.py`, `picture_sets.py` | the pictures of Capture Image; the datasets, shared with Camera Label |
+| `racecar_neo_ros2_driver/program_actions.py` | pictures and recordings for a Python program |
+| `scripts/module_recording.py` | the recording of a run and its pauses |
 | `racecar_neo_ros2_driver/nav_drive.py` | the waypoints of a state, through the navigator |
 | `scripts/modulekit.py` | the ROS node: topics in, `/drive` out, drive lease |
 | `scripts/mapkit.py` | the loaded map on the page: picture, load, pose, missions |

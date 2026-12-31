@@ -4,7 +4,8 @@ A Modules program as Python for the student library.
 to_python() writes one branch per state: the behavior's call, then one
 condition per transition. The calls are functions of library/racecar_modules.py
 in the student library. A setting is written as a keyword when it differs from
-the function's default; a marker's type is always written. No ROS dependency.
+the function's default; a marker's type is always written. The actions of a
+state come after its behavior. No ROS dependency.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import Any
 
 from racecar_neo_ros2_driver import module_program, step_program
 from racecar_neo_ros2_driver.behaviors import DYNAMIC
-from racecar_neo_ros2_driver.module_program import END, FINDERS, MODULES, STOP
+from racecar_neo_ros2_driver.module_program import ACTIONS, END, FINDERS, MODULES, STOP
 
 LINE_WIDTH = 88
 # The names in the library where they differ from the program's.
@@ -145,6 +146,22 @@ def behavior(state: dict[str, Any], indent: int = 8) -> str:
     return _call(module, given, indent)
 
 
+def action(given: dict[str, Any], indent: int = 8) -> str:
+    """Return a state's action as a call; what it shows or saves is always written."""
+    s = given['settings']
+    if given['do'] == 'dot_matrix':
+        return _call('show_text', [literal(s['text'])], indent)
+    if given['do'] == 'capture_image':
+        when = [] if s['when'] == 'enter' else [f'when={literal(s["when"])}']
+        return _call('capture_image', [literal(s['picture']), *when], indent)
+    out = [literal(s['pattern'])]
+    if s['pattern'] != 'rainbow':
+        out.append(literal(s['color']))
+    if s['pattern'] != 'solid' and s['rate'] != ACTIONS['led_strip']['rate'].default:
+        out.append(f'speed={literal(s["rate"])}')
+    return _call('led_pattern', out, indent)
+
+
 def condition(transition: dict[str, Any], module: str = STOP) -> str:
     when, s = transition['when'], transition['settings']
     if when in FOUND:
@@ -189,9 +206,14 @@ def to_python(program: dict[str, Any]) -> str:
     modules.set_safety_stop({literal(program['stop_distance'])})"""
     if module_program.has_waypoints(program):
         start += f'\n    modules.set_map({literal(program["map"])})'
+    if program['record'] is not None:
+        start += f'\n    modules.record({literal(program["record"]["preset"])})'
     branches = []
     for i, s in enumerate(program['states']):
         lines = [f'    {"elif" if i else "if"} state == {literal(names[s["id"]])}:', behavior(s)]
+        lines += [action(a) for a in s['actions']]
+        if s['module'] == END and program['record'] is not None:
+            lines.append(_call('stop_recording', [], 8))
         for row, t in enumerate(s['transitions']):
             lines.append(f'        {"elif" if row else "if"} {condition(t, s['module'])}:')
             lines.append(f'            state = {literal(names[t["to"]])}')

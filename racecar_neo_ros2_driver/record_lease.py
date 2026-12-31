@@ -2,7 +2,7 @@
 Who may record: one bag recorder at a time.
 
 The drive lease (drive_lease.py) with its own record file. `racecar log`
-(from the CLI, Data Capture, the Planner, a mapping run or a simulator) and
+(from the CLI, Data Capture, the Planner, a Modules program, a mapping run or a simulator) and
 the calibration runs take it before `ros2 bag record` starts and keep it while
 it runs. A second recorder is refused with the holder's name.
 
@@ -27,6 +27,7 @@ KINDS = {
     'capture': 'Data Capture',
     'planner': 'Planner',
     'mapper': 'Mapper',
+    'modules': 'Modules',
     'simlink': 'Sim Link',
     'calibration': 'Calibration',
 }

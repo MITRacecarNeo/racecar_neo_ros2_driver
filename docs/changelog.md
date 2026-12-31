@@ -26,6 +26,11 @@ All notable changes to this project will be documented in this file. The format 
   choice of stick, trigger or button for each direction.
 - Map on the Modules page: load a map, set the car's pose, and see the waypoints,
   the path and the lidar scan on it, and whether the car is localized.
+- Actions in Modules: Dot Matrix and LED Strip while a state runs, Capture Image when it
+  starts or ends (color, depth or lidar, into a Camera Label dataset), and Record
+  Data for the whole run. The recording pauses while RB is released.
+- Data Review and `racecar log analyze` show the paused time of a recording and leave
+  it out of the topic rates.
 - Wall Follow: Mode on the page switches between static and dynamic, and Save
   keeps it. It was set in the file only.
 - Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or
@@ -152,6 +157,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- The flash of the safety override covers what a program shows on the LED strip.
+  It was the other way around.
 - Camera Label page: datasets, pictures and camera side by side, and a separate
   editor with the picture as large as the screen allows. A labeled picture
   opens in the editor and can be labeled again. Save labels opens the next

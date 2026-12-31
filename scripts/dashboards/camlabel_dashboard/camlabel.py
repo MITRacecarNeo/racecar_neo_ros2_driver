@@ -20,20 +20,29 @@ with long browser caching, and one combined /info endpoint keep the
 many-cars-one-room WiFi load low.
 """
 
-import os
 from pathlib import Path
-import re
 import sys
 import tempfile
 import threading
-import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 import zipfile
 
 import cv2
 import numpy as np
-from racecar_neo_ros2_driver import apps, data_root, imaging
+from racecar_neo_ros2_driver import apps, imaging, picture_sets
+from racecar_neo_ros2_driver.picture_sets import (
+    IMAGES,
+    LABELS,
+    make,
+    numbers,
+    PARTS,
+    PICTURE_ID,
+    RESERVED,
+    UNLABELED,
+    UNSORTED,
+    VALID_NAME,
+)
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -48,18 +57,12 @@ import webui  # noqa: E402, I100
 
 # Pictures live under the data root (data_root.py), outside the code tree, so
 # reinstalling or re-cloning never touches them.
-ROOT = data_root.current()[0] / 'datasets' / 'camlabel'
-UNLABELED, IMAGES, LABELS = 'unlabeled', 'images', 'labels'
-PARTS = (UNLABELED, IMAGES, LABELS)
-UNSORTED = ''  # the dataset ROOT itself is
-RESERVED = (*PARTS, 'unsorted')
-VALID_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9 _-]{0,39}')
-PICTURE_ID = re.compile(r'(u|img)(\d+)')
+ROOT = picture_sets.root()
 
 CACHE_FOREVER = 'max-age=31536000, immutable'
 
 _lock = threading.Lock()  # latest frame
-_fs_lock = threading.Lock()  # every read and change of the datasets
+_fs_lock = picture_sets.SetLock(lambda: ROOT)  # every read and change of the datasets
 _live = b''
 _preview = b''
 _cam_res = [0, 0]
@@ -105,12 +108,7 @@ class Refused(Exception):
 
 def dataset_names() -> list[str]:
     """Return the datasets' names, Unsorted ('') first."""
-    found = [
-        d.name
-        for d in ROOT.iterdir()
-        if d.is_dir() and VALID_NAME.fullmatch(d.name) and d.name.lower() not in RESERVED
-    ]
-    return [UNSORTED, *sorted(found, key=str.lower)]
+    return picture_sets.names(ROOT)
 
 
 def folder(name: Any) -> Path:
@@ -118,11 +116,6 @@ def folder(name: Any) -> Path:
     if name not in dataset_names():
         raise Refused('The dataset is no longer on the car.')
     return ROOT / name if name else ROOT
-
-
-def _make(path: Path) -> None:
-    for part in PARTS:
-        (path / part).mkdir(parents=True, exist_ok=True)
 
 
 def new_name(wanted: Any, current: str | None = None) -> str:
@@ -138,7 +131,7 @@ def new_name(wanted: Any, current: str | None = None) -> str:
 
 def create_dataset(wanted: Any) -> str:
     name = new_name(wanted)
-    _make(ROOT / name)
+    make(ROOT / name)
     return name
 
 
@@ -188,11 +181,6 @@ def _class_id(path: Path, name: str) -> int:
 # -- pictures; callers hold _fs_lock --
 
 
-def _numbers(where: Path, stem: str) -> list[int]:
-    found = (PICTURE_ID.fullmatch(f.stem) for f in where.glob(f'{stem}*.jpg'))
-    return sorted(int(m[2]) for m in found if m)
-
-
 def picture(path: Path, pid: Any) -> Path:
     """Return the file of picture `pid` (u7 or img7) in a dataset's folder."""
     m = PICTURE_ID.fullmatch(str(pid))
@@ -206,24 +194,8 @@ def _label_file(path: Path, pid: str) -> Path:
     return path / LABELS / f'{pid}.txt'
 
 
-def _next_unlabeled_number() -> int:
-    """
-    Return the next unlabeled number, counted over all datasets and never reused.
-
-    An unlabeled picture keeps its name when it moves to another dataset.
-    """
-    f = ROOT / 'ucounter'
-    n = int(f.read_text()) if f.exists() else 0
-    used = [
-        i for name in dataset_names() for i in _numbers(ROOT / name / UNLABELED, 'u')[-1:]
-    ]  # fmt: skip
-    n = max([n, *used]) + 1
-    f.write_text(str(n))
-    return n
-
-
 def _next_labeled(path: Path) -> str:
-    return f'img{max(_numbers(path / IMAGES, "img"), default=0) + 1}'
+    return f'img{max(numbers(path / IMAGES, "img"), default=0) + 1}'
 
 
 def boxes(path: Path, pid: str) -> list[dict[str, Any]]:
@@ -259,7 +231,7 @@ def pictures(path: Path) -> list[dict[str, Any]]:
     """
     out = []
     for part, stem in ((UNLABELED, 'u'), (IMAGES, 'img')):
-        for n in _numbers(path / part, stem):
+        for n in numbers(path / part, stem):
             pid = f'{stem}{n}'
             v = (path / part / f'{pid}.jpg').stat().st_mtime_ns
             out.append(
@@ -282,7 +254,7 @@ def _write_labels(path: Path, pid: str, found: list[dict[str, Any]]) -> None:
 def save_labels(path: Path, pid: str, found: list[dict[str, Any]]) -> str:
     """Write a picture's boxes; an unlabeled one becomes labeled. Return its id."""
     source = picture(path, pid)
-    _make(path)
+    make(path)
     new = _next_labeled(path) if pid.startswith('u') else pid
     # Labels first: a labeled picture without them would count as one with no objects.
     _write_labels(path, new, found)
@@ -296,7 +268,7 @@ def move(source: Path, target: Path, pid: str) -> None:
     f = picture(source, pid)
     if source == target:
         return
-    _make(target)
+    make(target)
     if pid.startswith('u'):
         f.rename(target / UNLABELED / f.name)
         return
@@ -313,14 +285,7 @@ def delete(path: Path, pid: str) -> None:
 
 
 def snap(path: Path, data: bytes) -> str:
-    _make(path)
-    pid = f'u{_next_unlabeled_number()}'
-    f = path / UNLABELED / f'{pid}.jpg'
-    f.write_bytes(data)
-    # The file system's own clock moves in steps of milliseconds: two pictures could tie.
-    now = time.time_ns()
-    os.utime(f, ns=(now, now))
-    return pid
+    return picture_sets.add(ROOT, path, data)
 
 
 def _thumb(path: Path) -> bytes:
@@ -347,7 +312,7 @@ def write_dataset(path: Path, target: Path) -> None:
     with zipfile.ZipFile(target, 'w') as z:  # stored: a JPEG does not compress further
         f = path / 'classes.txt'
         z.writestr('classes.txt', f.read_text() if f.is_file() else '')
-        for n in _numbers(path / IMAGES, 'img'):
+        for n in numbers(path / IMAGES, 'img'):
             z.write(path / IMAGES / f'img{n}.jpg', f'images/img{n}.jpg')
             label = _label_file(path, f'img{n}')
             z.writestr(f'labels/img{n}.txt', label.read_text() if label.is_file() else '')
@@ -364,8 +329,8 @@ def info(name: str) -> dict[str, Any]:
         counts = [
             {
                 'name': n,
-                'unlabeled': len(_numbers(ROOT / n / UNLABELED, 'u')),
-                'labeled': len(_numbers(ROOT / n / IMAGES, 'img')),
+                'unlabeled': len(numbers(ROOT / n / UNLABELED, 'u')),
+                'labeled': len(numbers(ROOT / n / IMAGES, 'img')),
             }
             for n in names
         ]
@@ -469,14 +434,14 @@ class Handler(webui.AppHandler):
         with tempfile.NamedTemporaryFile(dir=ROOT, prefix='.dataset-', suffix='.zip') as f:
             with _fs_lock:
                 path = folder(name)
-                if not _numbers(path / IMAGES, 'img'):
+                if not numbers(path / IMAGES, 'img'):
                     raise Refused('No labeled pictures.')
                 write_dataset(path, Path(f.name))
             self.send_file(Path(f.name), 'application/zip', download=zip_name(name))
 
 
 def main() -> None:
-    _make(ROOT)
+    make(ROOT)
     rclpy.init()
     node = CameraNode()
     print(

@@ -62,11 +62,13 @@ def storage_config_file() -> Path:
 TIMESTAMP_FMT = '%Y%m%d_%H%M%S'
 DEFAULT_STORAGE = 'mcap'
 COMPRESSIONS = ('none', 'lz4')
-OWNERS = ('cli', 'capture', 'planner', 'mapper', 'simlink')
+OWNERS = ('cli', 'capture', 'planner', 'mapper', 'modules', 'simlink')
 SUPERVISOR = Path(__file__).resolve().parent / 'log_supervisor.py'
 START_WAIT_SEC = 10.0
 # Beside the bag's own files: who recorded it, why it ended, notes.
 RECORDING_FILE = 'recording.json'
+# When a recording was paused: {"pauses": [[from, to], ...]}, seconds since 1970.
+PAUSES_FILE = 'pauses.json'
 DAY_SEC = 86400.0
 # Storage warning, as the storage watch: over 80% used or under 10 GB free.
 WARN_USED = 0.8
@@ -152,9 +154,12 @@ def build_record_argv(
     split_sec: int | None = None,
     storage_config: str | Path | None = None,
     cache_bytes: int | None = None,
+    node_name: str = '',
 ) -> list[str]:
     """Assemble the `ros2 bag record` command line."""
     argv = ['ros2', 'bag', 'record', '--output', str(bag_dir), '--storage', storage]
+    if node_name:
+        argv += ['--node-name', node_name, '--disable-keyboard-controls']
     if cache_bytes:
         argv += ['--max-cache-size', str(int(cache_bytes))]
     if split_bytes:
@@ -405,6 +410,27 @@ def pid_alive(pid: Any) -> bool:
     except (OSError, TypeError, ValueError):
         return False
     return True
+
+
+def read_pauses(bag: Path) -> list[list[float]]:
+    """Return when a recording was paused, [] when it never was."""
+    found = (read_json(Path(bag) / PAUSES_FILE) or {}).get('pauses')
+    try:
+        return [[float(a), float(b)] for a, b in found or []]
+    except (TypeError, ValueError):
+        return []
+
+
+def pauses_in(pauses: Sequence[Sequence[float]], start: float, end: float) -> list[list[float]]:
+    """Return the parts of the pauses between two times, as seconds after `start`."""
+    cut = ((max(a, start), min(b, end)) for a, b in pauses)
+    return [[round(a - start, 3), round(b - start, 3)] for a, b in cut if b > a]
+
+
+def recorded_sec(bag: Path, start: float, duration: float) -> float:
+    """Return how long a bag was recording, its pauses left out."""
+    paused = pauses_in(read_pauses(bag), start, start + duration)
+    return max(0.0, duration - sum(b - a for a, b in paused))
 
 
 def summarize_topics(counts: dict[str, int], duration_sec: float) -> list[dict[str, Any]]:
@@ -790,6 +816,7 @@ def cmd_start(args: argparse.Namespace) -> int:
             split_sec=limits.get('split_sec'),
             storage_config=storage_config,
             cache_bytes=cache_bytes(topics),
+            node_name=args.node_name or '',
         ),
     )
     with open(spec['stdout'], 'wb') as out:
@@ -1307,7 +1334,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
     duration = meta.duration.nanoseconds / 1e9
     counts = {t.topic_metadata.name: t.message_count for t in meta.topics_with_message_count}
-    rows = summarize_topics(counts, duration)
+    recorded = recorded_sec(bag, meta.starting_time.nanoseconds / 1e9, duration)
+    rows = summarize_topics(counts, recorded)
     size = dir_size(bag)
 
     from racecar_neo_ros2_driver import mission_data
@@ -1321,6 +1349,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
                 {
                     'bag': str(bag),
                     'duration_sec': duration,
+                    'recorded_sec': round(recorded, 3),
                     'size_bytes': size,
                     'messages': meta.message_count,
                     'topics': rows,
@@ -1333,7 +1362,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
 
     print(f'{bag.name}')
     print(f'  path      {bag}')
-    print(f'  duration  {format_duration(duration)}')
+    paused = f' ({format_duration(duration - recorded)} paused)' if duration > recorded else ''
+    print(f'  duration  {format_duration(duration)}{paused}')
     print(f'  size      {format_size(size)}')
     print(f'  messages  {meta.message_count}')
     print(f'  topics    {len(rows)}')
@@ -1535,6 +1565,8 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument('--notes', help='notes saved with the recording')
     start.add_argument('--surface', help='the surface driven on, such as wood floor')
     start.add_argument('--owner', choices=OWNERS, default='cli', help=argparse.SUPPRESS)
+    # The recorder's ROS name; its pause and resume services are under it.
+    start.add_argument('--node-name', help=argparse.SUPPRESS)
     start.add_argument('--map', help=argparse.SUPPRESS)
     # The recording stops when this mapping run ends.
     start.add_argument('--mapping-session', help=argparse.SUPPRESS)

@@ -1,8 +1,8 @@
 """
-One mission's bag, recorded through `racecar log` for the Planner.
+One run's bag, recorded through `racecar log` for the Planner and Modules.
 
 Only a recording this object started is ever stopped: one the user started
-with `racecar log start` is left alone, and then the mission is not recorded.
+with `racecar log start` is left alone, and then the run is not recorded.
 `racecar log` runs as a child, so the recorder itself belongs to init and a
 finished one does not linger as a zombie that still looks alive. No ROS here.
 """
@@ -28,8 +28,14 @@ DAY_SEC = 86400.0
 
 
 class Recorder:
-    def __init__(self, run: Callable[..., Any] = subprocess.run) -> None:
-        self._run = run
+    def __init__(
+        self,
+        run: Callable[..., Any] = subprocess.run,
+        owner: str = 'planner',
+        node: str = '',  # the recorder's ROS name, to pause it by
+    ) -> None:
+        self._owner, self._node, self._run = owner, node, run
+        self.problem = ''  # why the last start failed
         self.folder: Path | None = None
         self._log: Path | None = None
         self._topics: list[str] = []
@@ -40,14 +46,22 @@ class Recorder:
                              text=True, timeout=timeout)  # fmt: skip
         except (OSError, subprocess.TimeoutExpired):
             return False
+        if done.returncode != 0:
+            self.problem = next(iter((done.stderr or '').strip().splitlines()), '')
         return done.returncode == 0
 
     def start(self, name: str, topics: list[str], min_free: float) -> bool:
         """Start recording; False when it cannot (no space, one running, no drive)."""
         self.folder = self._log = None
-        if not topics or racecar_log.active_state() is not None:
+        self.problem = ''
+        if not topics:
             return False
-        argv = ('start', '--name', name, '--owner', 'planner', '--topics', *topics)
+        state = racecar_log.active_state()
+        if state is not None:
+            self.problem = f"Recording by {racecar_log.owner_name(state.get('owner'))}."
+            return False
+        named = ('--node-name', self._node) if self._node else ()
+        argv = ('start', '--name', name, '--owner', self._owner, *named, '--topics', *topics)
         if not self._cli(*argv, timeout=START_TIMEOUT_SEC):
             return False
         state = racecar_log.active_state()

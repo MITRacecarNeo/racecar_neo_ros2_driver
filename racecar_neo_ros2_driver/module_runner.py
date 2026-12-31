@@ -549,6 +549,7 @@ class ModuleRunner:
         self.blocked = False  # held by the program's safety stop
         self.switches: deque[Switch] = deque(maxlen=KEPT_SWITCHES)
         self.t = 0.0  # seconds the program has run
+        self.begun = False  # the car took the program's first command
         self.command = (0.0, 0.0)
         self._wanted = (0.0, 0.0)  # the command before the safety stop
         self._states: dict[str, dict[str, Any]] = {}
@@ -558,6 +559,7 @@ class ModuleRunner:
         self._view = (640, 480)
         self._location: tuple[bool, tuple[float, float, float] | None] = (False, None)
         self._entered = 0
+        self._changes: list[tuple[str, dict[str, Any]]] = []
         self._hands = (-math.inf, behaviors.Hands())  # when, on the owner's clock
 
     @property
@@ -580,9 +582,10 @@ class ModuleRunner:
         """Start a checked program from its first state. Later changes to it do not count."""
         self.program = copy.deepcopy(program)
         self._states = {s['id']: s for s in self.program['states']}
-        self.t, self.command, self.reason = 0.0, (0.0, 0.0), ''
+        self.t, self.command, self.reason, self.begun = 0.0, (0.0, 0.0), '', False
         self._wanted = (0.0, 0.0)
         self.switches.clear()
+        self._changes.clear()
         self._enter(self.program['start'])
         self.state, self._ticked = WAITING, None
 
@@ -716,6 +719,20 @@ class ModuleRunner:
                 return sensor
         return ''
 
+    # -- actions --
+
+    def changes(self) -> list[tuple[str, dict[str, Any]]]:
+        """Return the states entered and left since the last call: ('enter' or 'exit', state)."""
+        out, self._changes = self._changes, []
+        return out
+
+    def showing(self, do: str) -> dict[str, Any] | None:
+        """Return the settings of the running state's display action, None for none."""
+        if self.active is None or not self.running or not self.begun:
+            return None
+        found = (a['settings'] for a in self.active.state.get('actions', []) if a['do'] == do)
+        return next(found, None)
+
     # -- the loop --
 
     def tick(self, clock: float, armed: bool, problem: str = '') -> tuple[float, float]:
@@ -731,6 +748,9 @@ class ModuleRunner:
                 self.stop(problem or f'no_{missing}')
         if self.state == WAITING and armed:
             self.state, self._ticked = RUNNING, clock
+            if self.active is not None and not self.begun:
+                self.begun = True
+                self._changes.append(('enter', self.active.state))
         elif self.state == RUNNING and not armed:
             self.pause('released')
         if self.state != RUNNING or self.active is None or self._ticked is None:
@@ -754,6 +774,7 @@ class ModuleRunner:
             if watch.true(a.trip, a.around, a.behavior, since):
                 goes = a.state['transitions'][row]['to']
                 self.switches.append(Switch(self.t, a.state['id'], row, goes))
+                self._changes += [('exit', a.state), ('enter', self._states[goes])]
                 around = a.around
                 self._enter(goes)
                 assert self.active is not None

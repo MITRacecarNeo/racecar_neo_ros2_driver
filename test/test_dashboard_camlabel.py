@@ -22,7 +22,7 @@ BOX = {'cls': 'car', 'cx': 0.5, 'cy': 0.5, 'w': 0.1, 'h': 0.2}
 def root(tmp_path, monkeypatch):
     monkeypatch.setattr(cl, 'ROOT', tmp_path)
     monkeypatch.setattr(cl, '_live', JPEG)
-    cl._make(tmp_path)
+    cl.make(tmp_path)
     return tmp_path
 
 

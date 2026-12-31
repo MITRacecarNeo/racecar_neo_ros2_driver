@@ -615,7 +615,7 @@ systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 | `markerfollow` | 8096 | `/camera/color`, `/scan`, `/odom` | `/drive` |
 | `carfollow` | 8094 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom` | `/drive`; stores uploaded models in `models/detection/` under the [data root](#car-data) |
 | `instructionfollow` | 8095 | `/scan`, `/odom/integrated`, `/mux/state` | `/drive`; stores programs in `programs/` under the [data root](#car-data) |
-| `modules` | 8097 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom/integrated`, `/joy`, `/mux/state`, `/map`, `/autonomy/pose`, `/autonomy/status`, `/nav/state` | `/drive`, `/nav/command`, `/initialpose`; stores programs in `programs/` under the [data root](#car-data) |
+| `modules` | 8097 | `/camera/color`, `/camera/depth`, `/edgetpu/inference`, `/scan`, `/odom/integrated`, `/joy`, `/mux/state`, `/map`, `/autonomy/pose`, `/autonomy/status`, `/nav/state` | `/drive`, `/nav/command`, `/initialpose`, `/dotmatrix/text`, `/led/pixels`; saves pictures in `datasets/camlabel/`, recordings in `bags/`; stores programs in `programs/` under the [data root](#car-data) |
 | `camlabel` | 8085 | `/camera/color` | nothing; saves pictures and labels, sorted into datasets, to `datasets/camlabel/` under the [data root](#car-data) |
 
 Install (also runs as phase 12 of `setup_all.sh`):
@@ -666,7 +666,7 @@ Steps: `scripts/dashboards/instructionfollow_dashboard/README.md`.
 
 **Modules programs.** The Modules app joins these behaviors into one program: states on
 a graph, with transitions such as a marker, a line, a distance or a button between
-them. Steps: `scripts/dashboards/modules_dashboard/README.md`.
+them, and actions that show text, light the LED strip, save pictures or record data. Steps: `scripts/dashboards/modules_dashboard/README.md`.
 
 ## Autonomy gate
 
@@ -1014,7 +1014,7 @@ a recording for its tabs:
 - Map: the path colored by speed, on the map it ran on, with the car's arrow
   and the mission's numbered waypoints.
 - Timeline: when each topic's messages came. Zoom, drag or scroll it; a tap
-  moves playback there.
+  moves playback there. Gray bands are the pauses of a Modules recording.
 - Plots: tiles you add, remove and pick from a list. Save and Save all give
   PNG images to download or keep in the recording's `plots/` folder.
 - Sensors: color camera, depth camera, lidar from above, and the car in 3D,

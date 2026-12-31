@@ -32,7 +32,7 @@ import bag_plots  # noqa: E402  sibling scripts, after the path insert
 import racecar_log as rl  # noqa: E402
 
 SUMMARY_FILE = 'summary.json'
-SUMMARY_VERSION = 5
+SUMMARY_VERSION = 6
 # Every chart line at full rate, for a zoomed chart; rebuilt with the summary.
 SERIES_FILE = 'series.npz'
 MANIFEST_SCHEMA = 'racecar-data-package'
@@ -252,11 +252,13 @@ def build_summary(bag: Path) -> dict[str, Any]:
     duration_ns = int((info.get('duration') or {}).get('nanoseconds') or 0)
     topics = []
     types = {}
+    start, length = t0 / 1e9, duration_ns / 1e9
+    recorded = rl.recorded_sec(bag, start, length)
     for row in info.get('topics_with_message_count') or []:
         meta = row.get('topic_metadata') or {}
         types[meta.get('name')] = meta.get('type')
         count = int(row.get('message_count') or 0)
-        rate = count / (duration_ns / 1e9) if duration_ns else 0.0
+        rate = count / recorded if recorded else 0.0
         topics.append({'name': meta.get('name'), 'type': meta.get('type'), 'count': count,
                        'mean_rate_hz': round(rate, 3)})  # fmt: skip
     topics.sort(key=lambda r: r['name'] or '')
@@ -288,6 +290,7 @@ def build_summary(bag: Path) -> dict[str, Any]:
         'name': bag.name,
         'start': t0 / 1e9,
         'duration_sec': duration_ns / 1e9,
+        'pauses': rl.pauses_in(rl.read_pauses(bag), start, start + length),
         'size_bytes': rl.dir_size(bag),
         'messages': int(info.get('message_count') or 0),
         'storage': info.get('storage_identifier'),
@@ -679,6 +682,11 @@ def cut(
         if kept:
             (out / mission_data.EVENTS_FILE).write_text(
                 ''.join(json.dumps(e) + '\n' for e in kept)
+            )
+        paused = rl.pauses_in(rl.read_pauses(bag), lo / 1e9, hi / 1e9)
+        if paused:
+            rl.write_json(
+                out / rl.PAUSES_FILE, {'pauses': [[lo / 1e9 + a, lo / 1e9 + b] for a, b in paused]}
             )
         mission = bag / mission_data.MISSION_FILE
         if mission.is_file():

@@ -26,7 +26,7 @@
 <style>
   /* Canvas colors, read by the scripts. */
   :root { --map-free: #423f52; --map-wall: #ffffff; --map-unknown: #232228; --map-outline: #231f20; --map-y: #ffb84a; --map-line: #3b3947; --map-scan: #f63c47; --path-ideal: #e3e3eb; --path-driven: #f49a4b; --path-old: #8a8a9c; --wp-todo: #ffb84a; --wp-done: #6fd08c; }
-  .work { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 13fr) minmax(0, 7fr); gap: var(--rcn-space-4); height: max(760px, calc(100vh - 104px)); }
+  .work { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 2fr) minmax(0, 1fr); gap: var(--rcn-space-4); height: max(924px, calc(100vh - 104px)); }
   .work > .rcn-section { display: flex; flex-direction: column; min-height: 0; padding: var(--rcn-space-3); }
   .rcn-main > .rcn-section { padding: var(--rcn-space-3); }
   .bar { display: flex; align-items: center; gap: var(--rcn-space-2); min-height: 40px; }
@@ -48,12 +48,17 @@
   .rcn-status.line { min-height: 32px; padding: 4px 14px 4px 10px; border: 0; border-radius: 16px; font-size: 14px; text-align: left; white-space: normal; }
   .rcn-status.line svg { width: 16px; height: 16px; }
   button.rcn-status { cursor: pointer; }
-  #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+  #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  #palette div { flex: none; display: flex; flex-wrap: wrap; gap: 3px; }
+  #palette h3 { flex: 1 0 100%; margin: 0; font: 600 13px/16px var(--rcn-font-sans); color: var(--rcn-text-muted); }
   #palette[inert] { opacity: 0.5; }
-  [data-add] { flex: none; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 6px; background: var(--rcn-crimson); color: var(--rcn-paper); font: 600 14px/20px var(--rcn-font-sans); text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #palette button { flex: 1 0 100%; }
+  [data-add], [data-do] { min-height: 25px; padding: 2px 10px; border: 0; border-radius: 6px; background: var(--rcn-crimson); color: var(--rcn-paper); font: 600 14px/20px var(--rcn-font-sans); text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   [data-add].quiet { background: var(--rcn-steel); box-shadow: inset 0 0 0 1px #8a8a9c; }
   [data-add].manual { background: var(--rcn-success); }
-  [data-add].held { position: fixed; z-index: 90; width: 128px; margin: 0; cursor: grabbing; pointer-events: none; }
+  [data-do] { background: var(--rcn-action); }
+  @media (pointer: coarse) { [data-add], [data-do] { min-height: 36px; } }
+  [data-add].held, [data-do].held { position: fixed; z-index: 90; width: 128px; margin: 0; cursor: grabbing; pointer-events: none; }
   .chart { position: relative; flex: 1; min-height: 0; margin-top: var(--rcn-space-2); }
   #hint { position: absolute; left: 8px; top: 48px; max-width: calc(100% - 16px); padding: 4px 10px; border-radius: 6px; background: var(--rcn-code-bg); font: 600 14px/20px var(--rcn-font-sans); pointer-events: none; }
   #hint:empty { display: none; }
@@ -77,7 +82,13 @@
   .field input[type="range"] { width: 100%; min-width: 0; margin: 0; }
   .field .rcn-input, .goes .rcn-input { width: 100%; min-width: 0; height: 36px; padding: 0 8px; border-color: #8a8a9c; background: var(--rcn-bg); font: 600 14px/20px var(--rcn-font-sans); }
   .field .rcn-input { grid-column: 2 / 4; }
-  .field .swatch, .rcn-graph .swatch { display: inline-block; width: 34px; height: 12px; border-radius: 3px; vertical-align: middle; }
+  .field input[type="color"].rcn-input { padding: 3px; cursor: pointer; }
+  .field .said { grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #parameters #own h3:not(:first-child) { margin-top: var(--rcn-space-3); }
+  .doing { border-top: 1px solid #5a586e; }
+  .doing .goes { grid-template-columns: minmax(0, 1fr) 36px; }
+  .doing .goes .open > .rcn-icon.of { transform: none; }
+  .field .swatch, .goes .swatch, .rcn-graph .swatch { display: inline-block; width: 34px; height: 12px; border-radius: 3px; vertical-align: middle; }
   .field .swatch { grid-column: 2 / 4; width: 100%; height: 16px; }
   #fields :disabled { opacity: 0.55; }
   .way { border-top: 1px solid #5a586e; }
@@ -122,6 +133,7 @@
     #path { order: 4; height: 60vh; min-height: 340px; }
   }
   @media (max-width: 600px) {
+    #program { height: 880px; }
     .bar { flex-wrap: wrap; }
     .bar .name { flex: 1; }
     .bar .tools { flex: 1 0 100%; }
@@ -130,8 +142,14 @@
     .bar.play .rcn-btn { justify-content: center; gap: 4px; padding: 6px 2px; }
     .bar.play .speed { grid-column: 1 / -1; }
     .stage { flex-direction: column; }
-    #palette { width: auto; flex-flow: row wrap; gap: 6px; }
-    [data-add] { min-height: 36px; }
+    #palette { width: auto; flex-flow: row wrap; gap: 14px 16px; }
+    #palette div { flex: 1 0 100%; gap: 6px; }
+    #palette .teleop, #palette .terminal { flex: none; display: grid; grid-template-columns: auto auto; }
+    #palette .teleop h3, #palette .terminal h3 { grid-column: 1 / -1; }
+    #palette button { flex: none; }
+    #palette .terminal { order: -1; }
+    #palette .teleop { order: -2; }
+    [data-add], [data-do] { min-height: 36px; }
     #fields { grid-template-columns: minmax(0, 1fr); }
     #fields > div + div { margin-top: var(--rcn-space-3); }
     .goes { grid-template-columns: minmax(0, 1fr) 44px 44px; padding: 2px 0 6px; }
@@ -177,7 +195,7 @@
         <input type="range" id="maxSpeed" min="0" max="1" step="0.01" value="0.25"><b id="maxValue">0.25</b></label>
     </div>
     <div class="stage">
-      <div id="palette" role="group" aria-label="States"></div>
+      <div id="palette" role="group" aria-label="States and actions"></div>
       <div class="canvas"><div id="graph" role="group" aria-label="Program graph"></div><div id="status" role="status"></div></div>
       <pre id="code" tabindex="0" aria-label="Python code" hidden></pre>
     </div>
@@ -260,7 +278,10 @@ const { $, esc, icon, pill, setHtml, token, store, toast } = RcnUi;
 const { postJson } = RcnApi;
 const DRAFT = 'modules.draft', MINE = 'modules.mine';   // the program; the one another page's run took the place of
 const ICONS = { line_follow: 'line', wall_follow: 'wall', marker_follow: 'marker', car_follow: 'car', waypoint_follow: 'navigate', instruction_follow: 'queue', manual_drive: 'gamepad', stop: 'pause', end: 'check' };
-const LOOK = { manual_drive: 'manual', stop: 'quiet', end: 'quiet' };   // the box's color; crimson otherwise
+const LOOK = { manual_drive: 'manual', instruction_follow: 'manual', stop: 'quiet', end: 'quiet' };   // the box's color; crimson otherwise
+const GROUPS = [['Teleop', 'manual'], ['Auto', ''], ['Actions'], ['Terminal', 'quiet']];   // of the palette, with their color
+const FIRST = 'Manual Drive';   // of its group; the others are in order of their names
+const DOES = { dot_matrix: 'grid', led_strip: 'led', capture_image: 'camera', record: 'record' };
 const COLOR = ['h_low', 'h_high', 's_low', 's_high', 'v_low', 'v_high'];
 
 // Ranges of the sliders, as on the dashboards; the file takes more.
@@ -294,16 +315,19 @@ const SLIDERS = {
   radius: { min: 0.25, max: 3, step: 0.05, tip: 'Distance from the point that counts as reached' },
   heading: { min: -5, max: 355, step: 5, tip: 'Left end: any heading', show: (v) => v ?? -5, read: (n) => (n < 0 ? null : n) },
   tolerance: { min: 5, max: 180, step: 5 },
+  rate: { min: 0.1, max: 3, step: 0.1, tip: 'Repeats per second' },
   speed: { min: 0, max: 100, step: 1, label: 'Speed (%)', tip: 'Share of the max speed' },
 };
 const MODES = ['Static', 'Dynamic'], SPEED = { kind: 'number', label: 'Speed (%)', default: 100, low: 0, high: 100, whole: true };
 const WHAT = { line: 'Line', marker: 'Marker', object: 'Object' }, SIDES = { either: 'Either', left: 'Left', right: 'Right' };
+const NAMED = { solid: 'Solid', blink: 'Blink', breathe: 'Breathe', chase: 'Chase', rainbow: 'Rainbow', color: 'Color', depth: 'Depth', lidar: 'Lidar', enter: 'On Enter', exit: 'On Exit' };
 const WAYS = ['forward', 'backward', 'left', 'right'];
 
 // ---- the program ----
 let offer = null;                      // what the editor offers: behaviors, transitions, classes
 let program = null, dirty = false;
 let picked = null, openRow = null;     // the state and the transition in the parameters
+let openAct = null;                    // the action in the parameters
 let openPoint = null;                  // the waypoint in the parameters
 let edited = false;                    // since the last run: its result no longer shows
 let wrong = null, timer = null, asked = 0, sending = false;
@@ -314,7 +338,7 @@ let recheck = false;                   // the last check did not reach the car
 let car = { state: 'idle', switches: [], entered: [], number: 0 };
 const active = () => ['waiting', 'running', 'paused'].includes(car.state);
 const state = (id) => program.states.find((s) => s.id === id);
-const empty = () => ({ format: 'racecar-neo-modules', version: 1, max_speed: 0.25, stop_distance: 0, map: '', start: null, start_at: [0, 0], states: [] });
+const empty = () => ({ format: 'racecar-neo-modules', version: 1, max_speed: 0.25, stop_distance: 0, map: '', record: null, start: null, start_at: [0, 0], states: [] });
 const transitionName = (t) => (t.when === 'lost' ? offer.losses[t.settings.what] : offer.transitions[t.when].name);
 
 function check() {
@@ -354,7 +378,7 @@ function changed(kind = '') {
 let before = '';
 function use(next, isDirty) {
   endTool();
-  program = next; dirty = isDirty; past = []; lastKind = ''; picked = null; openRow = null; wrong = null; edited = true;
+  program = next; dirty = isDirty; past = []; lastKind = ''; picked = null; openRow = openAct = null; wrong = null; edited = true;
   if (program.states.some((s) => !s.at) || !program.start_at) arrange();
   before = JSON.stringify(program);
   setSpeed();
@@ -378,7 +402,7 @@ function arrange() {
   let below = 68;
   program.start_at = [0, 0];
   for (const s of [...program.states].sort((a, b) => order(a) - order(b))) {
-    const high = 100 + 24 * values(s).length + 28 * s.transitions.length;
+    const high = 100 + 24 * values(s).length + 28 * (s.transitions.length + s.actions.length);
     if (graph.tall()) { s.at = [40, below]; below += high; continue; }
     const d = order(s);
     s.at = [130 + d * 270, low[d] || 0];
@@ -402,6 +426,7 @@ function word(key, spec, v) {
   if (key === 'direction') return SIDES[v];
   if (key === 'what') return WHAT[v];
   if (WAYS.includes(key)) return offer.controls[v];
+  if (['pattern', 'picture', 'when'].includes(key)) return NAMED[v];
   if (key === 'heading' && v === null) return 'Any';
   if (key === 'x' || key === 'y') return v.toFixed(2);
   if (key === 'target_marker') return v === '' ? 'All' : v;
@@ -440,12 +465,46 @@ function summary(t) {
   }
 }
 
+// ---- actions ----
+// The settings that count: a rainbow has its own colors, a solid color stands still.
+const actCounts = (a) => Object.entries(offer.actions[a.do].settings).filter(([k]) => !(k === 'color' && a.settings.pattern === 'rainbow') && !(k === 'rate' && a.settings.pattern === 'solid'));
+function actSummary(a) {
+  const s = a.settings;
+  if (a.do === 'dot_matrix') return esc(s.text || '-');
+  if (a.do === 'capture_image') return NAMED[s.picture] + (s.when === 'exit' ? ', exit' : '');
+  return `${NAMED[s.pattern]}${s.pattern === 'rainbow' ? '' : `<i class="swatch" style="background: ${esc(s.color)}"></i>`}`;
+}
+const presetName = (id) => (offer.presets.find((p) => p.id === id) || { name: id || '-' }).name;
+const actsOf = (id) => (id === 'start' ? (program.record ? ['record'] : []) : state(id).actions.map((a) => a.do));
+const actName = (what) => (what === 'record' ? offer.record : offer.actions[what].name);
+// Why a box cannot have an action, '' when it can.
+function refuses(what, id) {
+  if (what === 'record') return id !== 'start' ? `${offer.record} goes on Start.` : program.record ? `Start has ${offer.record}.` : '';
+  if (id === 'start' || state(id).module === 'end') return `${actName(what)} goes on a state.`;
+  const most = offer.actions[what].most;
+  return actsOf(id).filter((a) => a === what).length < most ? '' : `Use up to ${most} ${actName(what)} in a state.`;
+}
+function attach(what, id, settings = null) {
+  const why = id ? refuses(what, id) : 'Click a state first.';
+  if (why) { toast(why); return; }
+  if (what === 'record') program.record = { preset: (offer.presets[0] || { id: '' }).id };
+  else state(id).actions.push({ do: what, settings: settings || Object.fromEntries(Object.entries(offer.actions[what].settings).map(([k, x]) => [k, x.default])) });
+  picked = id;
+  changed(); pick(id, null, actsOf(id).length - 1);
+}
+function removeAct(id, i) {
+  if (id === 'start') program.record = null; else state(id).actions.splice(i, 1);
+  openAct = null;
+  changed(); parameters();
+}
+
 // ---- the graph ----
 const graph = RcnStateGraph.create($('graph'), {
   palette: $('palette'),
-  describe: (s) => ({
+  describe: (s) => (s.id === 'start' ? { acts: program.record ? [[DOES.record, offer.record, esc(presetName(program.record.preset))]] : [] } : {
     icon: ICONS[s.module], color: LOOK[s.module] || '', values: values(s),
     rows: s.transitions.map((t) => [transitionName(t), summary(t)]), grows: s.module !== 'end',
+    acts: s.actions.map((a) => [DOES[a.do], actName(a.do), actSummary(a)]),
   }),
   on: {
     async add(module, x, y) {
@@ -465,6 +524,15 @@ const graph = RcnStateGraph.create($('graph'), {
       changed(); parameters();
     },
     edit: (what) => EDITS[what](),
+    acts: actsOf,
+    takes: (what, id) => !refuses(what, id),
+    attach: (what, id) => attach(what, id || (what === 'record' ? 'start' : picked)),
+    act: (id, i) => pick(id, null, i),
+    moveAct(id, i, to) {
+      const [a] = state(id).actions.splice(i, 1);
+      attach(a.do, to, a.settings);
+    },
+    removeAct,
     grow: (id) => { pick(id, null); chooseTransition(); },
   },
 });
@@ -474,6 +542,7 @@ function insert(s) {
   const base = used.has(s.name) ? s.name.replace(/ \d+$/, '') : s.name;
   s.id = `s${Math.max(0, ...numbers) + 1}`;
   for (let i = 2; used.has(s.name); i += 1) s.name = `${base.slice(0, 36)} ${i}`;
+  s.actions = s.actions || [];
   for (const t of s.transitions) if (t.to === SELF) t.to = s.id;
   program.states.push(s);
   if (!program.start) program.start = s.id;
@@ -505,10 +574,10 @@ const EDITS = {
   undo,
 };
 const KEYS = { c: copy, x: EDITS.cut, v: EDITS.paste, d: EDITS.duplicate, z: undo };
-function pick(id, row) {
+function pick(id, row, act = null) {
   endTool();
   if (id !== picked) openPoint = null;
-  picked = id; openRow = id === null || id === 'start' ? null : row ?? null;
+  picked = id; openAct = act; openRow = id === null || id === 'start' ? null : row ?? null;
   parameters();
 }
 // A behavior keeps one of each transition it must have.
@@ -538,7 +607,7 @@ function undo() {
   program = JSON.parse(past.pop());
   before = JSON.stringify(program); lastKind = ''; dirty = edited = true;
   if (picked && picked !== 'start' && !state(picked)) picked = null;
-  setSpeed(); graph.show(program); pick(picked, openRow); check(); draw();
+  setSpeed(); graph.show(program); pick(picked, openRow, picked && actsOf(picked)[openAct] ? openAct : null); check(); draw();
 }
 
 // ---- parameters ----
@@ -556,6 +625,8 @@ function field(key, spec, v) {
   if (key === 'target_class') return choice(key, name, option('', 'All classes', v) + [...new Set([...offer.classes, v])].filter(Boolean).map((c) => option(c, c, v)).join(''));
   if (key === 'target_marker') return choice(key, name, option('', 'All', v) + Array.from({ length: 250 }, (_, i) => option(i, i, v)).join(''));
   if (spec.kind === 'choice') return choice(key, name, spec.choices.map((c) => option(c, word(key, spec, c), v)).join(''));
+  if (spec.kind === 'text') return `<label class="field"><span>${esc(name)}</span><input class="rcn-input" type="text" data-key="${key}" maxlength="80" autocomplete="off" value="${esc(v)}"></label>`;
+  if (spec.kind === 'color') return `<label class="field"><span>${esc(name)}</span><input class="rcn-input" type="color" data-key="${key}" value="${esc(v)}"></label>`;
   const [min, max] = s.show === px ? [Math.max(s.min, Math.ceil(Math.sqrt(spec.low * 640 * 480))), s.max] : [s.min, s.max];
   return `<label class="field" title="${esc(tip)}"><span>${esc(name)}</span><input type="range" data-key="${key}" min="${min}" max="${max}" step="${s.step}" value="${s.show ? s.show(v) : v}"><b>${word(key, spec, v)}</b></label>`;
 }
@@ -585,13 +656,28 @@ function points(s) {
   });
   return `<div class="points"><div class="top"><span>Waypoints</span><span class="rcn-spacer"></span><button type="button" class="rcn-btn quiet small addPoint" aria-pressed="false">${icon('plus')}Waypoint</button><button type="button" class="rcn-btn quiet small copy">Load mission</button></div>${rows.join('')}</div>`;
 }
+// One action under a state's own settings; the picture's dataset is told by the program's name.
+function doing(i, what, summed, more) {
+  return `<div class="doing" data-act="${i}"><div class="goes"><button type="button" class="open" aria-expanded="${i === openAct}">${icon('chevron-down')}<span>${esc(actName(what))}</span><span class="what">${summed}</span></button>
+    <button type="button" class="rcn-btn quiet off" aria-label="Delete ${esc(actName(what))}" title="Delete">${icon('trash')}</button></div>${i === openAct ? `<div class="more">${more}</div>` : ''}</div>`;
+}
+function doings(s) {
+  if (!s.actions.length) return '';
+  return `<h3>Actions</h3>${s.actions.map((a, i) => doing(i, a.do, actSummary(a), fields(actCounts(a), a.settings)
+    + (a.do === 'capture_image' ? `<div class="field" title="Open it in Camera Label"><span>Dataset</span><span class="said">${esc(files.name || 'Modules')}</span></div>` : ''))).join('')}`;
+}
+function recording() {
+  if (!program.record) return '';
+  const held = program.record.preset, list = offer.presets.some((p) => p.id === held) ? offer.presets : [{ id: held, name: held || '-' }, ...offer.presets];
+  return `<h3>Actions</h3>${doing(0, 'record', esc(presetName(held)), choice('preset', 'Preset', list.map((p) => option(p.id, p.name, held)).join('')))}`;
+}
 function parameters() {
   const s = picked && picked !== 'start' ? state(picked) : null, top = $('fields').scrollTop;
   $('picked').textContent = picked === 'start' ? 'Start' : s ? s.name : 'Parameters';
   $('rename').hidden = $('remove').hidden = !s;
   $('fields').classList.toggle('one', !s || s.module === 'end');
   let html = '<div class="rcn-muted">Click a state.</div>';
-  if (picked === 'start') html = `<div>${choice('start', 'Goes to', targets(program.start))}</div>`;
+  if (picked === 'start') html = `<div>${choice('start', 'Goes to', targets(program.start))}${recording()}</div>`;
   if (s) {
     const moves = !['stop', 'end'].includes(s.module);
     let own = moves ? field('speed', SPEED, s.speed) : '';
@@ -601,12 +687,13 @@ function parameters() {
     }
     own += fields(counts(s), s.settings);
     if (s.module === 'waypoint_follow') own += points(s);
+    own += doings(s);
     const ways = s.module === 'end' ? '' : `<div><h3>Transitions</h3>${s.transitions.map((t, i) => transition(s, t, i)).join('')}<button type="button" class="rcn-btn quiet small grow">${icon('plus')}Transition</button></div>`;
     html = `${own || ways ? `<div id="own">${own}</div>` : '<div></div>'}${ways}`;
   }
   $('fields').innerHTML = html;
   $('fields').scrollTop = top;
-  graph.select(picked, openRow);
+  graph.select(picked, openRow, openAct);
   lock();
   pressed();
 }
@@ -618,13 +705,16 @@ function lock() {
 // The settings a control belongs to, and their specs.
 function owner(el) {
   const s = state(picked), way = el.closest('.more'), point = el.closest('.point');
+  const act = el.closest('.doing');
+  if (act) { const a = s.actions[Number(act.dataset.act)]; return [a.settings, offer.actions[a.do].settings]; }
   if (point) return [s.settings.points[Number(point.dataset.point)], offer.point];
   if (!way) return [s.settings, offer.modules[s.module].settings];
   const t = s.transitions[Number(way.dataset.row)];
   return el.closest('[data-of]') ? [t.settings.of, offer.finders[t.settings.what]] : [t.settings, offer.transitions[t.when].settings];
 }
 function redraw(el) {
-  const way = el.closest('.way'), point = el.closest('.point'), s = state(picked);
+  const way = el.closest('.way'), point = el.closest('.point'), act = el.closest('.doing'), s = state(picked);
+  if (act) { act.querySelector('.what').innerHTML = actSummary(s.actions[Number(act.dataset.act)]); return; }
   if (point) point.querySelector('.at span:last-child').textContent = pointText(owner(el)[0]);
   if (way) way.querySelector('.what').innerHTML = summary(s.transitions[Number(way.dataset.row)]);
   const color = el.closest('.more, #own').querySelector('.swatch:not(.what *)');
@@ -632,19 +722,25 @@ function redraw(el) {
 }
 $('fields').addEventListener('input', (e) => {
   const el = e.target, key = el.dataset.key;
+  if (['text', 'color'].includes(el.type)) {
+    owner(el)[0][key] = el.value;
+    changed(`${picked}.act${openAct}.${key}`); redraw(el);
+    return;
+  }
   if (el.type !== 'range') return;
   const raw = Number(el.value), s = SLIDERS[key], v = s && s.read ? s.read(raw) : raw;
   if (key === 'speed') state(picked).speed = v; else owner(el)[0][key] = v;
   el.nextElementSibling.textContent = word(key, key === 'speed' ? SPEED : owner(el)[1][key], v);
-  changed(`${picked}.${openRow}.${openPoint}.${key}`);
+  changed(`${picked}.${openRow}.${openPoint}.${openAct}.${key}`);
   redraw(el);
   map.draw();
 });
 $('fields').addEventListener('change', async (e) => {
   const el = e.target, key = el.dataset.key;
-  if (el.type === 'range') return;
+  if (['range', 'text', 'color'].includes(el.type)) return;
   if (el.matches('.to')) { state(picked).transitions[Number(el.closest('.way').dataset.row)].to = el.value || null; changed(); return; }
   if (key === 'start') { program.start = el.value || null; changed(); return; }
+  if (key === 'preset') { program.record.preset = el.value; changed(); parameters(); return; }
   if (key === 'steps') {
     const s = state(picked), name = el.value;
     let res = { ok: true, settings: {} };
@@ -663,7 +759,7 @@ $('fields').addEventListener('change', async (e) => {
     held.of = Object.fromEntries(Object.entries(offer.finders[what]).map(([k, x]) => [k, start(what, k, x)]));
   }
   changed();
-  if (key === 'mode' || key === 'what') parameters(); else redraw(el);
+  if (['mode', 'what', 'pattern'].includes(key)) parameters(); else redraw(el);
 });
 // A detector's first settings: the dashboard's own.
 const DASHBOARD = { line: 'line_follow', marker: 'marker_follow', object: 'car_follow' };
@@ -675,6 +771,14 @@ $('fields').addEventListener('click', (e) => {
   if (b.matches('.addPoint')) { if (tool === 'points') endTool(); else startTool('points'); return; }
   if (b.matches('.place')) { if (tool === 'switch') endTool(); else startTool('switch'); return; }
   if (b.matches('.copy')) { chooseMission(); return; }
+  const act = b.closest('.doing');
+  if (act) {
+    const n = Number(act.dataset.act);
+    if (b.matches('.off')) { removeAct(picked, n); return; }
+    openAct = openAct === n ? null : n;
+    parameters(); $('fields').querySelectorAll('.doing .open')[n].focus();
+    return;
+  }
   const point = b.closest('.point');
   if (point) {
     const n = Number(point.dataset.point);
@@ -685,7 +789,7 @@ $('fields').addEventListener('click', (e) => {
     return;
   }
   const i = Number(b.closest('.way').dataset.row), list = state(picked).transitions;
-  if (b.matches('.open')) { openRow = openRow === i ? null : i; parameters(); $('fields').querySelectorAll('.open')[i].focus(); return; }
+  if (b.matches('.open')) { openRow = openRow === i ? null : i; parameters(); $('fields').querySelectorAll('.way .open')[i].focus(); return; }
   if (b.matches('.up')) {
     [list[i - 1], list[i]] = [list[i], list[i - 1]];
     if (openRow === i) openRow = i - 1; else if (openRow === i - 1) openRow = i;
@@ -828,22 +932,24 @@ function flash(d) {
 
 // ---- play ----
 const send = async (path, data) => { const res = await postJson(path, data); if (!res.ok) toast(res.message); poll.now(); return res; };
-$('play').onclick = async () => { sending = started = true; draw(); started = (await send('play', { program })).ok; sending = false; draw(); };
+$('play').onclick = async () => { sending = started = true; draw(); started = (await send('play', { program, name: files.name })).ok; sending = false; draw(); };
 $('pause').onclick = () => send('pause');
 $('stop').onclick = () => send('stop');
 $('reset').onclick = () => send('reset');
 // The pill over the graph: words, their kind (RcnUi.pill), and the state a mistake is in.
 function status() {
   const at = car.running && state(car.running) ? state(car.running).name : '';
+  if (sending && started) return ['Starting', 'off'];
   if (car.state === 'waiting') return ['Hold RB or turn on the safety override.', 'info'];
   const way = car.waypoint;
   if (car.state === 'running' && way && !car.blocked && (way.state === 'lost' || way.message)) return [way.message || 'Wait until the car is localized.', 'warn'];
-  if (car.state === 'running') return car.blocked ? ['Safety Stop', 'err'] : car.bouncing ? ['The states switch back and forth very fast.', 'warn'] : ['Running', 'ok'];
+  if (car.state === 'running') return car.blocked ? ['Safety Stop', 'err'] : car.bouncing ? ['The states switch back and forth very fast.', 'warn'] : car.warning ? [car.warning, 'warn'] : ['Running', 'ok'];
   if (car.state === 'paused') return [car.reason === 'released' ? 'Paused. RB was released.' : 'Paused', 'off'];
   if (car.state === 'stopped' && car.message && !edited) return [`Stopped in ${at}. ${car.message}`, 'err'];
   if (!program.states.length) return ['Add a state.', 'off'];
   if (wrong) return [wrong.text, 'warn', wrong];
   if (mapMissing()) return [mapMissing(), 'warn'];
+  if (!edited && car.warning && car.state !== 'idle') return [car.warning, 'warn'];
   if (!edited && car.state === 'stopped') return ['Stopped', 'off'];
   return [!edited && car.state === 'done' ? 'Finished' : 'Ready', 'ok'];
 }
@@ -1204,7 +1310,10 @@ document.addEventListener('visibilitychange', async () => {
 (async () => {
   const wait = () => new Promise((r) => { setTimeout(r, 1000); });
   while (!offer) { offer = await catalog(); if (!offer) await wait(); }
-  $('palette').innerHTML = Object.entries(offer.modules).map(([k, m]) => `<button type="button" data-add="${k}"${LOOK[k] ? ` class="${LOOK[k]}"` : ''}>${esc(m.name)}</button>`).join('');
+  const states = Object.entries(offer.modules).map(([k, m]) => ({ name: m.name, look: LOOK[k] || '', key: `data-add="${k}"` }));
+  const does = [...Object.keys(offer.actions), 'record'].map((k) => ({ name: actName(k), key: `data-do="${k}"` }));
+  $('palette').innerHTML = GROUPS.map(([title, look]) => `<div class="${title.toLowerCase()}"><h3>${title}</h3>` + (look === undefined ? does : states.filter((x) => x.look === look))
+    .sort((x, y) => (y.name === FIRST) - (x.name === FIRST) || x.name.localeCompare(y.name)).map((x) => `<button type="button" ${x.key} class="${x.look || ''}">${esc(x.name)}</button>`).join('') + '</div>').join('');
   let draft = null;
   try { draft = JSON.parse(store.get(DRAFT, 'null')); } catch (err) { /* unreadable: start empty */ }
   // The app reads the draft as it reads a file, so an old one cannot break the page.

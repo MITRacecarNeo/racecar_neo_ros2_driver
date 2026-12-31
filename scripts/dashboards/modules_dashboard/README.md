@@ -6,6 +6,7 @@ A state machine builder for the RACECAR Neo, on port 8097. A program is a set of
 
 - [Service Control](#service-control)
 - [Program Graph](#program-graph)
+- [Actions](#actions)
 - [Parameters](#parameters)
 - [Controls](#controls)
 - [Display](#display)
@@ -30,10 +31,13 @@ Dashboard: `http://<car-ip>:8097`.
 
 ## Program Graph
 
+The list left of the graph has four groups: **Teleop**, **Auto**, **Actions** and **Terminal**.
+
 | To | Do this |
 |---|---|
 | add a state | drag its label onto the graph, or click it |
 | add a transition | click **+ Transition** on the state |
+| add an action | drag its label onto a state, or select the state and click the label. See [Actions](#actions) |
 | connect a transition | drag its orange dot onto a state |
 | see or change a transition | click its wire |
 | reroute it | drag the wire onto another state |
@@ -53,6 +57,19 @@ A copy keeps the settings and the transitions. Its wires to other states are not
 A filled dot is connected and a ring is not. A state's box shows only the settings that differ from the shipped defaults. The behaviors, the transitions and the rules of a run are in `docs/modules.md` in the driver.
 
 The transitions of a state are checked from top to bottom, and the first one that is true wins.
+
+## Actions
+
+| Action | Goes on | Settings |
+|---|---|---|
+| Capture Image | any state but Start and End, up to four | **Picture**: Color, Depth or Lidar. **When**: On Enter or On Exit |
+| Dot Matrix | any state but Start and End | **Text**, up to 80 characters |
+| LED Strip | any state but Start and End | **Pattern**, **Color** and **Speed (Hz)** |
+| Record Data | Start | **Preset** of Data Capture |
+
+Actions are the blue rows of a state's box. Drag one onto another state to move it, or onto the trash can to delete it. Click a row to see its settings.
+
+Pictures are saved in a Camera Label dataset with the name of the program. The recording is in Data Review with the name of the program. It pauses while RB is released.
 
 ## Parameters
 
@@ -133,6 +150,9 @@ Files end in `.modules.json`. Save keeps a program in `programs/` under the data
 | Safety Stop | something is within the safety stop distance; the car goes on when the path is clear |
 | The states switch back and forth very fast. | two transitions are true at the same time; the run goes on |
 | No camera data. | no picture for 0.5 s in a state that uses the camera; the same for the lidar, detections and odometry |
+| Image not saved. | a picture failed, for the reason that follows; the run goes on |
+| Record Data: | the recording cannot start, for the reason that follows; Play is refused |
+| The recording stopped. | the storage is full or the recorder ended; the run goes on |
 | Another app is driving. | another app holds the car |
 | Navigation is starting. | the map was loaded a moment ago; the car drives when Nav2 is ready |
 | Wait until the car is localized. | the car does not know its place on the map; drive it a little or click **Set pose** |
@@ -141,7 +161,7 @@ Files end in `.modules.json`. Save keeps a program in `programs/` under the data
 
 ## Tests
 
-`test/test_module_program.py`, `test/test_module_runner.py`, `test/test_module_code.py`, `test/test_modulekit.py`, `test/test_nav_drive.py`, `test/test_lidar_path.py`, `test/test_moduleview.py` and `test/test_dashboard_modules.py` in the driver; no ROS graph needed.
+`test/test_module_program.py`, `test/test_module_runner.py`, `test/test_module_code.py`, `test/test_modulekit.py`, `test/test_captures.py`, `test/test_program_actions.py`, `test/test_nav_drive.py`, `test/test_lidar_path.py`, `test/test_moduleview.py` and `test/test_dashboard_modules.py` in the driver; no ROS graph needed.
 
 ## Safety
 

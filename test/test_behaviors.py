@@ -79,3 +79,24 @@ def test_a_line_is_found_in_every_picture_size():
         img = np.full((h, w, 3), 110, np.uint8)
         cv2.rectangle(img, (int(0.72 * w), h // 2), (int(0.78 * w), h), (255, 80, 0), -1)
         assert behaviors.see_line(img, p).error == pytest.approx(0.5, abs=0.02)
+
+
+# -- the LED strip --
+
+
+def leds(pattern, seconds, color='#ff8000', hz=1.0):
+    frame = behaviors.led_frame(pattern, color, hz, seconds)
+    assert len(frame) == behaviors.LEDS * 3
+    return [tuple(frame[i:][:3]) for i in range(0, len(frame), 3)]
+
+
+def test_led_patterns():
+    on, off = (255, 128, 0), (0, 0, 0)
+    assert set(leds('solid', 7.3)) == {on}
+    assert set(leds('blink', 0.2)) == {on} and set(leds('blink', 0.7)) == {off}
+    assert set(leds('blink', 0.2, hz=3.0)) == {off}
+    assert set(leds('breathe', 0)) == {off} and set(leds('breathe', 0.5)) == {on}
+    chase = leds('chase', 0.5)
+    assert chase[42] == on and off in chase and chase.index(max(chase)) == 42
+    assert len(set(leds('rainbow', 0))) > 60
+    assert leds('rainbow', 0) != leds('rainbow', 0.25) and leds('rainbow', 0) == leds('rainbow', 1)

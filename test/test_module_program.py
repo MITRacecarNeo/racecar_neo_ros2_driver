@@ -247,3 +247,60 @@ class TestManualDrive:
     def test_bumpers_are_not_offered(self):
         s = state('a', 'manual_drive', settings={'forward': 'RB'})
         assert wrong(program(s))[0].startswith('Forward: choose ')
+
+
+def acts(*actions, **more):
+    return {**program({**state('a', 'stop'), 'actions': list(actions)}), **more}
+
+
+def test_actions_get_their_defaults():
+    done = mp.checked(
+        acts({'do': 'dot_matrix', 'settings': {'text': ' Hi '}}, {'do': 'led_strip'})
+    )
+    assert done['states'][0]['actions'] == [
+        {'do': 'dot_matrix', 'settings': {'text': 'Hi'}},
+        {'do': 'led_strip', 'settings': {'pattern': 'solid', 'color': '#00a0ff', 'rate': 1.0}},
+    ]
+    assert mp.checked(program(state('a', 'stop')))['states'][0]['actions'] == []
+    assert mp.checked(program(state('a', 'stop')))['record'] is None
+
+
+@pytest.mark.parametrize(
+    ('action', 'says'),
+    [
+        ({'do': 'dot_matrix'}, 'Dot Matrix: enter a text.'),
+        ({'do': 'dot_matrix', 'settings': {'text': 'x' * 81}}, 'up to 80 characters'),
+        ({'do': 'led_strip', 'settings': {'color': 'red'}}, 'enter a color like'),
+        ({'do': 'led_strip', 'settings': {'rate': 9}}, 'from 0.1 to 3'),
+        ({'do': 'capture_image', 'settings': {'picture': 'map'}}, 'choose color, depth, lidar'),
+        ({'do': 'fly'}, 'damaged'),
+        ('fly', 'damaged'),
+    ],
+)
+def test_a_wrong_action_names_its_state(action, says):
+    with pytest.raises(mp.ModuleError, match=says) as e:
+        mp.checked(acts(action))
+    assert e.value.state == 'a'
+
+
+def test_how_many_actions_a_state_takes():
+    picture = {'do': 'capture_image'}
+    mp.checked(acts(*[picture] * 4))
+    with pytest.raises(mp.ModuleError, match='up to 4 Capture Image'):
+        mp.checked(acts(*[picture] * 5))
+    with pytest.raises(mp.ModuleError, match='up to 1 LED Strip'):
+        mp.checked(acts(*[{'do': 'led_strip'}] * 2))
+
+
+def test_end_takes_no_action():
+    with pytest.raises(mp.ModuleError):
+        mp.checked(
+            program(state('a', 'stop'), {**state('z', 'end'), 'actions': [{'do': 'led_strip'}]})
+        )
+
+
+def test_the_recording_needs_a_preset():
+    assert mp.checked(acts(record={'preset': 'state'}))['record'] == {'preset': 'state'}
+    assert mp.checked(acts(record={}), draft=True)['record'] == {'preset': ''}
+    with pytest.raises(mp.ModuleError, match='Record Data: choose a preset.'):
+        mp.checked(acts(record={}))

@@ -90,7 +90,7 @@ Eight nodes ship in this package (`setup.py` console scripts):
 
 | Node | Responsibility |
 |---|---|
-| `pit_node` | Sole owner of the Teensy UART. Encodes drive commands, decodes telemetry, forwards display and LED frames (a fresh low-battery alert frame first, then the user's frame, then the override flash), and integrates odometry (`odometry.py`) into `odom -> base_link`. |
+| `pit_node` | Sole owner of the Teensy UART. Encodes drive commands, decodes telemetry, forwards display and LED frames (a fresh low-battery alert frame first, then the override flash on the LED strip, then the user's frame), and integrates odometry (`odometry.py`) into `odom -> base_link`. |
 | `mux_node` | Arbitrates teleop against autonomy, enforces speed and steering limits, gates on the controller or on a live FlySky transmitter, zeroes output when the joystick drops. |
 | `throttle_node` | Clamps `/mux_out` to `[-1, 1]` and applies per-direction speed and steering caps onto `/motor`; while `/autonomy/status` reports mapping, clips speed to `mapping_speed_cap` and steering to `mapping_steering_cap`; clips speed to `speed_cap` at all times (1.0, off). The Teensy maps the normalized command to PWM. |
 | `gamepad_node` | Maps `/joy` axes into an Ackermann drive command. |
@@ -727,6 +727,11 @@ and drives one, and `scripts/racecar_modules.py` runs one from the terminal.
 which has its own copy of `behaviors.py` (`docs/modules.md`). `nav_drive.py` sends the
 waypoints of a state to `nav_server_node`, under the program's own drive lease.
 
+A state's actions go to `/dotmatrix/text` and `/led/pixels` (`modulekit.py`), to a
+Camera Label dataset (`captures.py`, `picture_sets.py`), and the program's recording
+to a bag (`scripts/module_recording.py`). `program_actions.py` gives the last two to a
+Python program on the student library.
+
 `racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
 steps, repeats and functions, their unrolled order, the modblocks file, and the
 path an ideal car would drive. `step_runner.py` keeps the time of each step and
@@ -742,7 +747,7 @@ car. None of them needs a ROS graph. The block editor is
   /joy ─────────────┘   (glyph fallback)                    │
   battery_guard ─ /dotmatrix/alert ─────────────────────────┤
                                                             ├─▶ pit_node ─▶ Teensy ─▶ MAX7219 x3, LED strip
-  /led/pixels (user code, teleop dashboard) ────────────────┤   (alert > user frame > override flash)
+  /led/pixels (user code, Modules, teleop dashboard) ───────┤   (alert > override flash > user frame)
   battery_guard ─ /led/alert ───────────────────────────────┘
 ```
 
@@ -780,7 +785,7 @@ patterns on `/dotmatrix/pixels`.
 | `/odom` | `nav_msgs/Odometry` | `pit_node` | lab dashboards, user code |
 | `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | `instructionfollow`, `modules`, user code |
 | `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, `markerfollow`, `carfollow`, `camlabel`, user code |
-| `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, user code |
+| `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, `modules`, user code |
 | `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `markerfollow`, `carfollow`, `instructionfollow`, `modules`, user code |
 | `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, `carfollow`, user code |
 | `/dotmatrix/text`, `/dotmatrix/pixels` | `std_msgs/String`, `UInt8MultiArray` | user code | `dotmatrix_node` |

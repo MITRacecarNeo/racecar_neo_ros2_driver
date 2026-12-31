@@ -311,6 +311,10 @@ class TestFiles:
             fresh = program(state('a', name, settings=module['saved']))
             checked(fresh, draft=True)
 
+    def test_catalog_has_the_presets_and_no_single_sensor(self):
+        presets = {p['id']: p['name'] for p in f.catalog()['presets']}
+        assert presets['state'] == 'Car state' and 'camera' not in presets
+
     def test_no_detection_model_leaves_only_all_classes(self, monkeypatch):
         monkeypatch.setattr(f.detection_model, 'model_files', lambda: [])
         assert f.classes() == []
@@ -322,6 +326,7 @@ class TestPage:
         groups = [m['settings'] for m in offered['modules'].values()]
         groups += [t['settings'] for t in offered['transitions'].values()]
         groups += offered['finders'].values()
+        groups += [a['settings'] for a in offered['actions'].values()]
         block = HTML.split('const SLIDERS = {')[1].split('\n};')[0]
         found = re.findall(r'^  (\w+): \{ min: (-?[\d.]+), max: (-?[\d.]+)', block, re.M)
         assert len(found) > 15
@@ -333,6 +338,19 @@ class TestPage:
             for s in specs:
                 assert s['low'] <= float(low) and float(high) <= s['high'], key
 
+    def test_every_action_has_an_icon_and_every_choice_a_name(self):
+        offered = f.catalog()
+        icons = HTML.split('const DOES = {')[1].split('}')[0]
+        assert set(re.findall(r'(\w+):', icons)) == {*offered['actions'], 'record'}
+        names = HTML.split('const NAMED = {')[1].split('}')[0]
+        choices = {
+            c
+            for a in offered['actions'].values()
+            for s in a['settings'].values()
+            for c in s.get('choices', ())
+        }
+        assert set(re.findall(r'(\w+):', names)) == choices
+
     def test_every_behavior_has_an_icon(self):
         icons = dict(
             re.findall(r"(\w+): '([\w-]+)'", HTML.split('const ICONS = {')[1].split('}')[0])
@@ -341,6 +359,12 @@ class TestPage:
         symbols = (Path(f.__file__).parents[2] / 'web' / 'icons.svg').read_text()
         for icon in icons.values():
             assert f'id="{icon}"' in symbols, icon
+
+    def test_every_state_is_in_a_group_of_the_palette(self):
+        looks = re.search(r'const LOOK = \{(.*?)\}', HTML).group(1)
+        groups = re.search(r'const GROUPS = \[(.*)\];', HTML).group(1)
+        for look in re.findall(r": '(\w+)'", looks):
+            assert f"', '{look}']" in groups, look
 
 
 class TestRoutes:
@@ -464,7 +488,7 @@ class TestRoutes:
         assert ask('/detections', {'on': True})[1]['ok'] and asked == [('detections', True)]
 
     def test_another_site_cannot_drive(self, ask, node, monkeypatch):
-        monkeypatch.setattr(node, 'start', lambda program: pytest.fail('it drove'))
+        monkeypatch.setattr(node, 'start', lambda program, name: pytest.fail('it drove'))
         monkeypatch.setattr(node, 'reset', lambda: pytest.fail('it reset'))
         monkeypatch.setattr(node, 'load_map', lambda name: pytest.fail('it loaded a map'))
         monkeypatch.setattr(node.maps, 'set_pose', lambda *pose: pytest.fail('it moved'))
@@ -473,7 +497,7 @@ class TestRoutes:
 
     def test_play_and_running(self, ask, node, monkeypatch):
         assert ask('/running')[1] == {'program': None}
-        monkeypatch.setattr(node, 'start', lambda program: 'No lidar data.')
+        monkeypatch.setattr(node, 'start', lambda program, name: 'No lidar data.')
         assert ask('/play', {'program': TWO})[1] == {'ok': False, 'message': 'No lidar data.'}
         drive(node, 0.1)
         node.play(TWO)

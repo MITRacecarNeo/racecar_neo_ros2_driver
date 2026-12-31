@@ -108,7 +108,8 @@ class TestAnalyze:
     def test_reads_the_bag_and_the_events(self, tmp_path, monkeypatch, capsys):
         log = load_script('racecar_log')
         topic = SimpleNamespace(topic_metadata=SimpleNamespace(name='/scan'), message_count=20)
-        meta = SimpleNamespace(duration=SimpleNamespace(nanoseconds=2e9), message_count=20,
+        meta = SimpleNamespace(starting_time=SimpleNamespace(nanoseconds=0),
+                               duration=SimpleNamespace(nanoseconds=2e9), message_count=20,
                                topics_with_message_count=[topic])  # fmt: skip
         monkeypatch.setattr(log, 'find_bag', lambda name: tmp_path)
         monkeypatch.setattr(log, '_read_metadata', lambda bag: meta)

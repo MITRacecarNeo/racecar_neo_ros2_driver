@@ -16,12 +16,16 @@ A program is what the file holds (`<name>.modules.json`):
          "settings": {"kp": 0.5}, a missing setting gets its default
          "transitions": [         checked from the top; the first true one wins
            {"when": "time", "settings": {"seconds": 5}, "to": "s2"}
+         ],
+         "actions": [             done while the state runs
+           {"do": "dot_matrix", "settings": {"text": "Hello"}}
          ]}
-      ]
+      ],
+      "record": {"preset": "state"}   a recording of the whole run, null for none
     }
 
-MODULES and TRANSITIONS list what there is and each setting's default and
-range. A setting named as in a dashboard's yaml file has the same meaning
+MODULES, TRANSITIONS and ACTIONS list what there is and each setting's default
+and range. A setting named as in a dashboard's yaml file has the same meaning
 there. Other keys of a state (its place on the page) are kept.
 
 `lost` watches the thing its state follows, with that state's settings. In a
@@ -37,6 +41,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 from typing import Any
 
 from racecar_neo_ros2_driver import behaviors, missions, step_program
@@ -116,6 +121,17 @@ class MarkerId:
         return str(int(text)) if text else ''
 
 
+@dataclass(frozen=True)
+class Color:
+    label: str
+    default: str
+
+    def read(self, value: Any) -> str:
+        if not isinstance(value, str) or not re.fullmatch('#[0-9a-fA-F]{6}', value):
+            raise ValueError(f'{self.label}: enter a color like #00a0ff.')
+        return value.lower()
+
+
 HEADING = Number('Heading (deg)', None, 0, 360, optional=True)  # None: any
 RADIUS = Number('Radius (m)', missions.DEFAULT_RADIUS_M, *missions.RADIUS_M)
 FAR = 10000.0  # meters on a map
@@ -134,7 +150,7 @@ class Points:
         return [_settings(POINT, _mapping(point)) for point in value]
 
 
-Setting = Number | Choice | Text | MarkerId | Points
+Setting = Number | Choice | Text | MarkerId | Points | Color
 POINT: dict[str, Setting] = {
     'x': Number('X (m)', None, -FAR, FAR),
     'y': Number('Y (m)', None, -FAR, FAR),
@@ -278,6 +294,27 @@ TRANSITION_NAMES = {
     'localized': 'On Localization Found',
 }
 LOSS_NAMES = {'line': 'On Line Loss', 'marker': 'On AR Marker Loss', 'object': 'On Object Loss'}
+
+# What a state does beside its behavior, and how many of each it can have.
+ACTIONS: dict[str, dict[str, Setting]] = {
+    'dot_matrix': {'text': Text('Text')},
+    'led_strip': {
+        'pattern': Choice('Pattern', 'solid', behaviors.LED_PATTERNS),
+        'color': Color('Color', '#00a0ff'),
+        'rate': Number('Speed (Hz)', 1.0, *behaviors.LED_HZ),
+    },
+    'capture_image': {
+        'picture': Choice('Image', 'color', ('color', 'depth', 'lidar')),
+        'when': Choice('When', 'enter', ('enter', 'exit')),
+    },
+}
+ACTION_NAMES = {
+    'dot_matrix': 'Dot Matrix',
+    'led_strip': 'LED Strip',
+    'capture_image': 'Capture Image',
+}
+RECORD_NAME = 'Record Data'
+ACTION_LIMITS = {'dot_matrix': 1, 'led_strip': 1, 'capture_image': 4}
 DAMAGED = 'The program is damaged.'
 
 
@@ -378,6 +415,7 @@ def _state(given: dict[str, Any], ids: set[str], draft: bool) -> dict[str, Any]:
     try:
         settings = module_settings(module, _mapping(given.get('settings', {})), draft)
         speed = Number('Speed (%)', 100, 0, 100).read(given.get('speed', 100))
+        actions = _actions(given.get('actions', []), module, draft)
     except ValueError as e:
         raise ModuleError(str(e), given['id']) from e
     rows = given.get('transitions', [])
@@ -404,7 +442,39 @@ def _state(given: dict[str, Any], ids: set[str], draft: bool) -> dict[str, Any]:
         'speed': speed,
         'settings': settings,
         'transitions': done,
+        'actions': actions,
     }
+
+
+def _actions(given: Any, module: str, draft: bool) -> list[dict[str, Any]]:
+    if not isinstance(given, list) or (module == END and given):
+        raise ValueError(DAMAGED)
+    out = []
+    for action in map(_mapping, given):
+        do = action.get('do')
+        if not isinstance(do, str) or do not in ACTIONS:
+            raise ValueError(DAMAGED)
+        settings = _settings(ACTIONS[do], _mapping(action.get('settings', {})))
+        if do == 'dot_matrix' and not settings['text'] and not draft:
+            raise ValueError(f'{ACTION_NAMES[do]}: enter a text.')
+        out.append({'do': do, 'settings': settings})
+    for do, most in ACTION_LIMITS.items():
+        if sum(a['do'] == do for a in out) > most:
+            raise ValueError(f'Use up to {most} {ACTION_NAMES[do]} in a state.')
+    return out
+
+
+def _record(given: Any, draft: bool) -> dict[str, str] | None:
+    if given is None:
+        return None
+    if not isinstance(given, dict):
+        raise ModuleError(DAMAGED)
+    preset = given.get('preset') or ''
+    if not isinstance(preset, str) or len(preset) > MAX_TEXT:
+        raise ModuleError(DAMAGED)
+    if not preset and not draft:
+        raise ModuleError(f'{RECORD_NAME}: choose a preset.')
+    return {'preset': preset}
 
 
 def has_waypoints(program: dict[str, Any]) -> bool:
@@ -455,6 +525,7 @@ def checked(program: Any, draft: bool = False) -> dict[str, Any]:
         'start_at': place(program.get('start_at')),
         'max_speed': top_speed,
         'stop_distance': stop,
+        'record': _record(program.get('record'), draft),
         'states': [_state(s, set(ids), draft) for s in states],
     }
     if not draft and has_waypoints(out) and not on_map:
@@ -472,7 +543,7 @@ def _shown(specs: dict[str, Setting]) -> dict[str, dict[str, Any]]:
 
 
 def catalog() -> dict[str, Any]:
-    """Return every behavior and transition with its settings, for the editor."""
+    """Return every behavior, transition and action with its settings, for the editor."""
     return {
         'modules': {
             k: {'name': MODULE_NAMES[k], 'settings': _shown(v), 'follows': FOLLOWS.get(k)}
@@ -482,6 +553,11 @@ def catalog() -> dict[str, Any]:
             k: {'name': TRANSITION_NAMES[k], 'settings': _shown(v), 'map': k in MAP_TRANSITIONS}
             for k, v in TRANSITIONS.items()
         },
+        'actions': {
+            k: {'name': ACTION_NAMES[k], 'settings': _shown(v), 'most': ACTION_LIMITS[k]}
+            for k, v in ACTIONS.items()
+        },
+        'record': RECORD_NAME,
         'losses': LOSS_NAMES,
         'controls': behaviors.CONTROLS,
         'point': _shown(POINT),

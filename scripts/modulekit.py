@@ -26,9 +26,17 @@ from ackermann_msgs.msg import AckermannDriveStamped
 from diagnostic_msgs.msg import DiagnosticStatus
 from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
 import labkit
+from module_recording import ProgramRecording
 from nav_msgs.msg import Odometry
 import programkit
-from racecar_neo_ros2_driver import behaviors, car_profile, drive_lease, frames, imaging
+from racecar_neo_ros2_driver import (
+    behaviors,
+    captures,
+    car_profile,
+    drive_lease,
+    frames,
+    imaging,
+)
 from racecar_neo_ros2_driver.drive_lease import DriveGate, DriveLease, MODULES_OWNER
 from racecar_neo_ros2_driver.geometry import yaw_of
 from racecar_neo_ros2_driver.lidar_path import distance_behind, gap_ahead
@@ -47,7 +55,7 @@ from racecar_neo_ros2_driver.step_runner import RUNNING
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import Image, Joy, LaserScan
-from std_msgs.msg import String
+from std_msgs.msg import String, UInt8MultiArray
 from vision_msgs.msg import Detection2DArray
 import yaml
 
@@ -64,6 +72,12 @@ SENSOR_WAIT_SEC = 5.0
 LAST_SEC = 0.5  # the command to stand goes out this long after a program
 MAP_STALE_SEC = 3.0  # /autonomy/status comes once a second
 NAV_STALE_SEC = 0.5
+DEPTH = 'depth'  # only for pictures: the program runs without it
+PICTURE_FROM = {'color': CAMERA, 'depth': DEPTH, 'lidar': LIDAR}
+PICTURE_OLD_SEC = 1.0
+PICTURE_WAIT_SEC = 2.0
+TEXT_EVERY_SEC = 1.0  # dotmatrix_node drops a text after 6 s
+RECORD_CHECK_SEC = 1.0
 
 PROBLEMS = {
     'no_camera': 'No camera data.',
@@ -121,6 +135,13 @@ class ModuleNode(Node):
         self._armed = False
         self._mux_at: float | None = None
         self._down: frozenset[str] = frozenset()
+        self.captures = captures.Captures()
+        self.recording = ProgramRecording(self)
+        self._checked_at = -math.inf  # the recorder
+        self._text_pub = self.create_publisher(String, '/dotmatrix/text', 10)
+        self._led_pub = self.create_publisher(UInt8MultiArray, '/led/pixels', 10)
+        self._text: tuple[str, float] = ('', -math.inf)  # what the dot matrix shows, sent when
+        self._led_began: tuple[int, float] = (0, 0.0)  # the state's number, when
         self._ticks: deque[float] = deque()
         self.create_subscription(String, '/mux/state', self._mux_cb, LATCHED)
         self.create_subscription(Joy, '/joy', self._joy_cb, qos_profile_sensor_data)
@@ -145,6 +166,7 @@ class ModuleNode(Node):
             CAMERA: (Image, '/camera/color', self._image_cb, qos_profile_sensor_data),
             LIDAR: (LaserScan, '/scan', self._scan_cb, qos_profile_sensor_data),
             DETECTIONS: (Detection2DArray, '/edgetpu/inference', self._objects_cb, 10),
+            DEPTH: (Image, '/camera/depth', self._depth_cb, qos_profile_sensor_data),
         }
         for sensor, topic in topics.items():
             if sensor in sensors and sensor not in self._subs:
@@ -159,6 +181,9 @@ class ModuleNode(Node):
             self.latest[CAMERA] = (now, frame)
             with self.lock:
                 self.runner.picture(frame, now)
+
+    def _depth_cb(self, msg: Image) -> None:
+        self.latest[DEPTH] = (time.monotonic(), msg)
 
     def _scan_cb(self, msg: LaserScan) -> None:
         ahead, behind = gap_ahead(msg, self._mount), distance_behind(msg, self._mount)
@@ -241,6 +266,14 @@ class ModuleNode(Node):
             if self.runner.running:
                 self.runner.resume()
                 return ''
+            wrong = self.unready(program)
+            if not wrong:
+                self.runner.play(checked(program))
+            return wrong
+
+    def unready(self, program: Any) -> str:
+        """Return why a program cannot start now, '' for nothing."""
+        with self.lock:
             if self.refused:
                 return self.refused
             try:
@@ -254,7 +287,6 @@ class ModuleNode(Node):
                 return f'Load the map {program["map"]}.'
             if not self._controlled(time.monotonic()):
                 return PROBLEMS['no_control']
-            self.runner.play(program)
         return ''
 
     def _controlled(self, now: float) -> bool:
@@ -270,27 +302,59 @@ class ModuleNode(Node):
                 return 'other_map' if name else 'no_location'
         return '' if self._controlled(now) else 'no_control'
 
-    def start(self, program: Any) -> str:
-        """Play, with up to SENSOR_WAIT_SEC for sensors not read until now."""
+    def start(self, program: Any, name: str = '') -> str:
+        """
+        Play, with up to SENSOR_WAIT_SEC for sensors not read until now.
+
+        name is the program's: its pictures and its recording are called so.
+        """
         with self.lock:
             if self.runner.running:
                 return self.play(program)
             try:
-                needed = self.runner.needed(checked(program))
+                whole = checked(program)
+                needed = self.runner.needed(whole)
             except ModuleError as e:
                 return str(e)
             self.starting, self._called_off = True, False
-            self.listen(needed)
+            pictured = pictures_of(whole)
+            self.listen(needed | pictured)
         waits = {PROBLEMS[f'no_{s}'] for s in SENSORS} | {PROBLEMS['no_control']}
         end = time.monotonic() + SENSOR_WAIT_SEC
         try:
-            while (wrong := self.play(program)) in waits and time.monotonic() < end:
+            while (wrong := self.unready(program)) in waits and time.monotonic() < end:
                 time.sleep(0.05)
                 if self._called_off:
                     return ''
+            if wrong:
+                return wrong
+            self._wait_for_pictures(pictured)
+            self.captures.start(name)
+            self.recording.problem = ''
+            if whole['record'] is not None:
+                wrong = self.recording.start(
+                    whole['record']['preset'], name, lambda: self._called_off
+                )
+                if wrong:
+                    return wrong
+            with self.lock:
+                wrong = '' if self._called_off else self.play(program)
+                if not self.runner.running:
+                    self.recording.end()
+            return wrong
         finally:
             self.starting = False
-        return wrong
+
+    def _fresh(self, sensor: str) -> bool:
+        return time.monotonic() - self.latest.get(sensor, (-math.inf,))[0] <= PICTURE_OLD_SEC
+
+    def _wait_for_pictures(self, sensors: set[str]) -> None:
+        """Give the cameras time to send; the program starts without them too."""
+        end = time.monotonic() + PICTURE_WAIT_SEC
+        while time.monotonic() < end and not self._called_off:
+            if all(self._fresh(s) for s in sensors):
+                return
+            time.sleep(0.05)
 
     def call_off(self) -> None:
         """End a run, or a start that still waits for its sensors."""
@@ -308,7 +372,58 @@ class ModuleNode(Node):
             self.runner.navigation(self.nav.status, self.nav_speed(now))
             command = self.runner.tick(now, self._armed, problem)
             self.nav.want(self.runner.goal(self.speeds.speed_of))
+            self._act(now)
             return command
+
+    # -- actions --
+
+    def _act(self, now: float) -> None:
+        """Carry out what the states do beside driving."""
+        for change, state in self.runner.changes():
+            for action in state.get('actions', []):
+                s = action['settings']
+                if action['do'] == 'capture_image' and s['when'] == change:
+                    self._capture(s['picture'])
+        self._show_text(now)
+        self._show_led(now)
+        if self.recording.on:
+            if now - self._checked_at >= RECORD_CHECK_SEC:
+                self._checked_at = now
+                self.recording.check()
+            self.recording.follow(self.runner.state == RUNNING)
+            if not self.runner.running and not self.starting:
+                self.recording.end()
+
+    def _capture(self, picture: str) -> None:
+        sensor = PICTURE_FROM[picture]
+        if not self._fresh(sensor):
+            self.captures.fail(f'No {picture} data.')
+            return
+        data = self.latest[sensor][1]
+        encode = {
+            'color': lambda: captures.color_jpeg(data),
+            'depth': lambda: captures.depth_jpeg(data),
+            'lidar': lambda: captures.lidar_jpeg(data, self._mount),
+        }
+        self.captures.add(encode[picture])
+
+    def _show_text(self, now: float) -> None:
+        shown = self.runner.showing('dot_matrix')
+        text, (was, at) = shown['text'] if shown else '', self._text
+        if text != was or (text and now - at >= TEXT_EVERY_SEC):
+            self._text = (text, now)
+            self._text_pub.publish(String(data=text))  # '' gives the display back
+
+    def _show_led(self, now: float) -> None:
+        shown, active = self.runner.showing('led_strip'), self.runner.active
+        if shown is None or active is None:
+            return
+        if self._led_began[0] != active.number:
+            self._led_began = (active.number, now)
+        frame = behaviors.led_frame(
+            shown['pattern'], shown['color'], shown['rate'], now - self._led_began[1]
+        )
+        self._led_pub.publish(UInt8MultiArray(data=frame))
 
     def rate(self) -> float:
         """Return the measured loop rate, Hz."""
@@ -337,10 +452,16 @@ class ModuleNode(Node):
         """Stop the car and give it back."""
         with self.lock:
             self.runner.stop()
+            self.recording.end()
             self.nav.close()
             if self._gate.allow(False):
                 self._pub.publish(labkit.drive_msg(0.0, 0.0))
+            if self._text[0]:
+                self._text = ('', 0.0)
+                self._text_pub.publish(String(data=''))
             self._gate.lease.release()
+        self.recording.wait()
+        self.captures.finish()
 
     def shown(self) -> dict[str, Any]:
         """Return what the program is doing."""
@@ -358,6 +479,9 @@ class ModuleNode(Node):
                 'blocked': r.blocked,
                 'bouncing': r.bouncing,
                 'rate': self.rate(),
+                'warning': self.recording.problem or self.captures.problem,
+                'recording': self.recording.on,
+                'images': self.captures.count,
                 'waypoint': self._waypoint(),
                 'switches': [
                     {'at': round(s.at, 2), 'from': s.came, 'row': s.row, 'to': s.went}
@@ -392,6 +516,16 @@ def saved_settings(module: str) -> dict[str, Any]:
         except ValueError:  # a file edited by hand
             out[key] = spec.default
     return out
+
+
+def pictures_of(program: dict[str, Any]) -> set[str]:
+    """Return the sensors that a checked program saves pictures of."""
+    return {
+        PICTURE_FROM[action['settings']['picture']]
+        for state in program['states']
+        for action in state['actions']
+        if action['do'] == 'capture_image'
+    }
 
 
 def state_name(program: dict[str, Any], number: str) -> str:

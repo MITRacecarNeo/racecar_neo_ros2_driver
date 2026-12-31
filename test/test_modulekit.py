@@ -14,7 +14,14 @@ from sensor_msgs.msg import Joy, LaserScan
 from test_module_program import program, state, when
 import yaml
 
-for name in ('webui', 'labkit', 'programkit'):
+for name in (
+    'webui',
+    'labkit',
+    'programkit',
+    'racecar_log',
+    'mission_recorder',
+    'module_recording',
+):
     load_script(name)
 modulekit = load_script('modulekit')
 racecar_modules = load_script('racecar_modules')
@@ -276,7 +283,7 @@ class TestTerminal:
     def test_each_change_is_printed_once(self, capsys):
         prog = checked(program(state('a', 'line_follow', when('lost')), state('b')))
         report = racecar_modules.Report(prog)
-        shown = {'state': RUNNING, 'blocked': False, 'bouncing': False, 'time': 0.0}
+        shown = {'state': RUNNING, 'blocked': False, 'bouncing': False, 'time': 0.0, 'warning': ''}
         shown |= {'running': 'a', 'switches': []}
         report.update(shown)
         shown = shown | {'time': 2.0, 'blocked': True}
@@ -323,3 +330,142 @@ class TestController:
         node._joy_cb(Joy(axes=[0.0, 1.0, 1.0, 1.0, 0.0, 1.0], buttons=[0] * 12))
         clock.now += 0.03
         assert node.step(clock.now) == (0.25, -1.0)
+
+
+# -- actions --
+
+
+def does(do, **settings):
+    return {'do': do, 'settings': settings}
+
+
+def act(first, *actions, **more):
+    first['actions'] = list(actions)
+    return checked({**program(first, state('z', 'stop')), **more})
+
+
+class FakeRecording:
+    def __init__(self):
+        self.calls, self.on, self.problem, self.refuses = [], False, '', ''
+
+    def start(self, preset, name, give_up):
+        self.calls.append(('start', preset, name))
+        self.on = not self.refuses
+        return self.refuses
+
+    def follow(self, runs):
+        if self.calls[-1] != runs:
+            self.calls.append(runs)
+
+    def end(self):
+        if self.on:
+            self.on = False
+            self.calls.append('end')
+
+    def check(self):
+        pass
+
+    def wait(self):
+        pass
+
+
+@pytest.fixture
+def acting(node, monkeypatch, tmp_path):
+    """Return a node whose publishers keep what they send; pictures go to a temporary folder."""
+    out = {}
+    for name in ('_pub', '_text_pub', '_led_pub'):
+        out[name] = []
+        setattr(node, name, SimpleNamespace(publish=out[name].append))
+    node.captures = modulekit.captures.Captures(lambda: tmp_path)
+    node.recording = FakeRecording()
+    node.out, node.folder = out, tmp_path
+    return node
+
+
+def test_text_and_pattern_show_while_the_state_runs(acting, clock):
+    shown = act(
+        state('a', 'stop', when('time', 'z', seconds=1)),
+        does('dot_matrix', text='Hello'),
+        does('led_strip', pattern='solid', color='#102030'),
+    )
+    mux(acting, 'manual')
+    acting.play(shown)
+    drive(acting, clock, 0.5, 'manual')
+    assert not acting.out['_text_pub'] and not acting.out['_led_pub']  # RB is not held yet
+    drive(acting, clock, 0.5)
+    assert acting.out['_text_pub'][-1].data == 'Hello'
+    assert bytes(acting.out['_led_pub'][-1].data) == bytes([16, 32, 48]) * 84
+    drive(acting, clock, 0.7)
+    sent = len(acting.out['_led_pub'])
+    assert acting.out['_text_pub'][-1].data == ''  # the next state has no text
+    drive(acting, clock, 1.5)
+    assert len(acting.out['_led_pub']) == sent
+
+
+def test_a_text_is_repeated_and_taken_back_on_stop(acting, clock):
+    mux(acting)
+    acting.play(act(state('a', 'stop'), does('dot_matrix', text='Go')))
+    drive(acting, clock, 5)
+    assert [m.data for m in acting.out['_text_pub']].count('Go') >= 4
+    acting.call_off()
+    drive(acting, clock, 0.1)
+    assert acting.out['_text_pub'][-1].data == ''
+
+
+def test_pictures_on_enter_and_on_exit(acting, clock):
+    mux(acting)
+    acting._scan_cb(scan())
+    acting.captures.start('Loop 1')
+    acting.play(
+        act(
+            state('a', 'stop', when('time', 'z', seconds=0.5)),
+            does('capture_image', picture='lidar', when='enter'),
+            does('capture_image', picture='lidar', when='exit'),
+            does('capture_image', picture='depth', when='exit'),
+        )
+    )
+    drive(acting, clock, 0.3)
+    acting.captures.finish()
+    saved = acting.folder / 'Loop 1' / 'unlabeled'
+    assert [f.name for f in saved.iterdir()] == ['u1.jpg']
+    drive(acting, clock, 0.4)
+    acting.captures.finish()
+    assert sorted(f.name for f in saved.iterdir()) == ['u1.jpg', 'u2.jpg']
+    view = acting.shown()
+    assert view['images'] == 2 and view['warning'] == 'Image not saved. No depth data.'
+    assert view['state'] == RUNNING
+
+
+def test_pictures_do_not_stop_a_program_without_a_camera(acting, clock):
+    mux(acting)
+    acting.play(act(state('a', 'stop'), does('capture_image', picture='color')))
+    drive(acting, clock, 1)
+    assert acting.shown()['state'] == RUNNING
+
+
+def test_the_recording_follows_the_run(acting, clock, monkeypatch):
+    whole = act(state('a', 'stop'), record={'preset': 'state'})
+    mux(acting)
+    assert acting.start(whole, 'Loop 1') == ''
+    drive(acting, clock, 0.5)
+    drive(acting, clock, 0.5, 'manual')
+    acting.play(whole)
+    drive(acting, clock, 0.5)
+    acting.call_off()
+    drive(acting, clock, 0.1)
+    assert acting.recording.calls == [
+        ('start', 'state', 'Loop 1'),
+        True,
+        False,
+        True,
+        False,
+        'end',
+    ]
+
+
+def test_play_is_refused_without_the_recording(acting, clock):
+    acting.recording.refuses = 'Record Data: Recording by Data Capture.'
+    mux(acting)
+    wrong = acting.start(act(state('a', 'stop'), record={'preset': 'state'}))
+    assert wrong == 'Record Data: Recording by Data Capture.'
+    assert not acting.runner.running

@@ -251,6 +251,7 @@ body.locked { overflow: hidden; }
   let open = null, sum = null, tab = 'map', solo = null, full = false, mode = '', cuts = [], maps = [], mapImg = null;
   const loading = progressBar($('loading'));
   const duration = () => (sum ? sum.duration_sec : 0);
+  const pausedSec = () => Math.round((sum.pauses || []).reduce((s, [a, b]) => s + b - a, 0));
   const readyIn = (t) => (sum ? sum.displays.filter((d) => d.tab === t && d.ready) : []);
   const readIds = (key, d) => { try { return JSON.parse(store.get(key, 'null')) || d; } catch (err) { return d; } };
 
@@ -333,7 +334,7 @@ body.locked { overflow: hidden; }
     const zstd = ['zstd', 'mixed'].includes(sum.chunk_compression);
     $('download').classList.toggle('busy', zstd);
     $('download').dataset.tip = zstd ? 'zstd recordings cannot be downloaded' : 'Download';
-    $('dmeta').textContent = `${clock(sum.duration_sec)} \u00b7 ${sizeOf(sum.size_bytes)} \u00b7 ${sum.messages} messages \u00b7 ${sum.files} file${sum.files === 1 ? '' : 's'}`;
+    $('dmeta').textContent = `${clock(sum.duration_sec)}${pausedSec() ? ` (${clock(pausedSec())} paused)` : ''} \u00b7 ${sizeOf(sum.size_bytes)} \u00b7 ${sum.messages} messages \u00b7 ${sum.files} file${sum.files === 1 ? '' : 's'}`;
     if (document.activeElement !== $('dnotes')) $('dnotes').value = sum.notes || '';
     fillMaps();
     for (const p of [tlPager, topicPager, legPager]) p.page = 0;
@@ -747,6 +748,14 @@ body.locked { overflow: hidden; }
     const X = (t) => lw + ((t - win[0]) / (span() || 1)) * plotW;
     box.timeX = (t) => (t < win[0] - 1e-6 || t > win[1] + 1e-6 ? null : X(t));
     ctx.font = RcnUi.font(12, 500);
+    for (const [from, to] of sum.pauses || []) {
+      const a = Math.max(lw, X(from)), b = Math.min(lw + plotW, X(to));
+      if (b <= a) continue;
+      ctx.fillStyle = token('--rcn-steel');
+      ctx.fillRect(a, 0, b - a, h - 20);
+      ctx.fillStyle = token('--rcn-paper');
+      if (b - a > 50) ctx.fillText('Paused', a + 6, 14);
+    }
     rows.forEach(([topic, counts], i) => {
       const y = i * row, top = Math.max(1, ...counts);
       let name = topic;
