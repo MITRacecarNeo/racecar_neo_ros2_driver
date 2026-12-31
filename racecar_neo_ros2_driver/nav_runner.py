@@ -15,8 +15,8 @@ the car fails or stalls, a mission started with `resumable` pauses; any other
 ends (failed, stalled) and gives the car back. `log` (a key, '' for off) keeps
 the mission's events for the front end that sent it.
 
-A student program holds the drive lease itself while it runs. Its start
-carries its `pid` and `heartbeat`: the goal is driven under the program's
+A student program and Modules hold the drive lease themselves. Their start
+carries the `pid` and `heartbeat`: the goal is driven under the program's
 lease (the program marks its record `nav`, and the drive bridge follows it),
 the verb `alive` refreshes it, and it stops HEARTBEAT_SEC after the last
 refresh, or when the program no longer holds the car.
@@ -32,7 +32,7 @@ import time
 from typing import Any
 
 from . import missions
-from .drive_lease import DriveLease, is_program, refused
+from .drive_lease import DriveLease, may_navigate, refused
 
 YAW_TOLERANCE = 0.5  # rad, Nav2's yaw_goal_tolerance (config/nav2.yaml)
 # Nav2 can report a new goal reached for the path to the one before it. Its word
@@ -466,11 +466,9 @@ class Commander:
         found = self.lease.holder()
         if not pid or found is None:
             return False
-        return is_program(found.owner) and found.pid == pid
+        return may_navigate(found.owner) and found.pid == pid
 
-    def _problem(
-        self, localized: bool | None, stalled: bool, ready: bool, pid: int = 0
-    ) -> str:
+    def _problem(self, localized: bool | None, stalled: bool, ready: bool, pid: int = 0) -> str:
         """Return why a mission cannot start, or ''."""
         if not ready or localized is None:
             return NO_MAP
@@ -486,6 +484,8 @@ class Commander:
         self, now: float, pose: Pose | None, localized: bool | None, stalled: bool
     ) -> list[Action]:
         """Advance the mission, and keep the lease from its start to its end."""
+        if localized is None and self.run.underway():
+            self.message = NO_MAP
         actions = self.run.tick(now, pose, localized, stalled)
         if not self.resumable:
             actions += self.run.give_up()

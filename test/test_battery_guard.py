@@ -172,8 +172,8 @@ class TestEstimateShutdown:
         _, events = _run(guard, OK_V, 70, t)
         assert events == ['shutdown']
 
-    def test_diana_supply_sag(self):
-        # 2026-11-06 parity car on a wall supply: 7.80 V, sag to about 7.2 V
+    def test_supply_sag(self):
+        # 2026-11-06 a car on a wall supply: 7.80 V, sag to about 7.2 V
         # for 100 s with the current barely moving, then back to 7.75 V.
         guard = bg.Guard(BatteryConfig(shutdown_enabled=True))
         t, _ = _run(guard, 7.80, 65, 0.0, amps=1.9)

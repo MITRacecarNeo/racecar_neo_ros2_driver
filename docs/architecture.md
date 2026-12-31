@@ -1,8 +1,15 @@
 # Architecture
 
 Structure of `racecar_neo_ros2_driver`: the nodes it ships, how they connect,
-and what supervises them. Companion to the operational instructions in
-[../README.md](../README.md).
+and what supervises them. For use and setup, see [apps.md](apps.md) and the
+[handbook](handbook/index.md).
+
+The package succeeds
+[`racecar-neo-ros2-backend`](https://github.com/MITRacecarNeo/racecar-neo-ros2-backend).
+Its safety, uptime and recovery parts come from
+[`uav_neo_ros2_driver`](https://github.com/MITUavNeo/uav_neo_ros2_driver), whose
+[feature list](https://github.com/MITUavNeo/uav_neo_ros2_driver/blob/main/docs/features.md)
+describes them.
 
 ## Contents
 
@@ -40,8 +47,8 @@ rather than vendored.
 Boot-level state is reconciled by `scripts/setup_raspi_config.sh`: I2C and SPI,
 the serial console, the RTC backup-cell trickle charge, and four bootloader
 EEPROM keys. `PSU_MAX_CURRENT=5000` lifts the 600 mA USB peripheral cap that a
-BEC-fed car (no USB-PD negotiation) otherwise gets; see README "Bootloader
-EEPROM".
+BEC-fed car (no USB-PD negotiation) otherwise gets; see
+[Bootloader EEPROM](advanced-settings.md#bootloader-eeprom).
 
 Storage: root runs from the SD card. The PCIe lane is split by an ASMedia
 ASM1182e switch between the Coral Edge TPU and an NVMe drive. The NVMe, ext4
@@ -54,7 +61,7 @@ holds the data root; see [Data root](#data-root).
 |---|---|---|---|
 | Motor, steering, IMU, power, display bridge | NEO-PIT PCB (Teensy 4.1; LSM9DS1 + INA226 + hall encoder) | UART `/dev/neo-pit-pcb` | `pit_node` |
 | Camera (color, depth, IMU) | Intel RealSense D435i | USB 3.x (`8086:0b3a`) | `realsense2_camera_node` |
-| 2D LIDAR | RPLIDAR A3-class | UART `/dev/lidar` | `sllidar_node` |
+| 2D LIDAR | RPLIDAR A1M8 | UART `/dev/lidar` | `sllidar_node` |
 | Gamepad | Switch Pro / EasySMX | USB HID `/dev/input/*` | `joy_node` |
 | ML inference | Coral Edge TPU M.2 (Apex, PCIe) | `/dev/apex_0` | `edgetpu_node` |
 | Dot matrix display | MAX7219, 3 cascaded | driven by the Teensy, fed over UART | `dotmatrix_node` plus `pit_node` |
@@ -90,7 +97,7 @@ Eight nodes ship in this package (`setup.py` console scripts):
 
 | Node | Responsibility |
 |---|---|
-| `pit_node` | Sole owner of the Teensy UART. Encodes drive commands, decodes telemetry, forwards display and LED frames (a fresh low-battery alert frame first, then the user's frame, then the override flash), and integrates odometry (`odometry.py`) into `odom -> base_link`. |
+| `pit_node` | Sole owner of the Teensy UART. Encodes drive commands, decodes telemetry, forwards display and LED frames (a fresh low-battery alert frame first, then the override flash on the LED strip, then the user's frame), and integrates odometry (`odometry.py`) into `odom -> base_link`. |
 | `mux_node` | Arbitrates teleop against autonomy, enforces speed and steering limits, gates on the controller or on a live FlySky transmitter, zeroes output when the joystick drops. |
 | `throttle_node` | Clamps `/mux_out` to `[-1, 1]` and applies per-direction speed and steering caps onto `/motor`; while `/autonomy/status` reports mapping, clips speed to `mapping_speed_cap` and steering to `mapping_steering_cap`; clips speed to `speed_cap` at all times (1.0, off). The Teensy maps the normalized command to PWM. |
 | `gamepad_node` | Maps `/joy` axes into an Ackermann drive command. |
@@ -212,7 +219,7 @@ script. `racecar_neo_ros2_driver/apps.py` reads it, and runs as a plain script
 for the shell side.
 
 ```
-config/apps.yaml ──▶ apps.py ─┬─▶ dashboard.py   tiles, open_app, Clear apps, CORS ports
+config/apps.yaml ──▶ apps.py ─┬─▶ dashboard.py   tiles, open_app, Clear Apps, CORS ports
                               ├─▶ map_control.py DRIVING_APPS (stopped by mapping)
                               ├─▶ safe_shutdown  DRIVING_UNITS
                               ├─▶ each app       its PORT
@@ -233,7 +240,7 @@ Every app's server is built on `scripts/webui.py`:
 | `web/route.js` | `RcnRoute.app(id, sub)`: another app's address, in the name form on port 80 and the port form otherwise, from `apps.routes()` (`{{routes}}`) |
 | `own_host`, `car_names` | `AppHandler.parse_request` refuses (421) any request whose Host is not the car's own: an IP address, `localhost`, the hostname, `hostname.local`, or `car.yaml` `web_hosts`; a name pointed at the car (DNS rebinding) would otherwise pass the Origin checks |
 | `same_origin`, `sibling_origin`, `AppHandler.refuse_cross_site` | Origin checks for page-only calls and for CORS from the other app ports; every app's `do_POST` refuses another site's page |
-| `scripts/web/` `ui.js`, `api.js`, `tune.js`, `logs.js` | The page side: helpers, POST and `/state` polling, tuning sliders, the Logs section (`docs/dashboards.md`) |
+| `scripts/web/` `ui.js`, `api.js`, `tune.js`, `logs.js`, `details.js` | The page side: helpers, POST and `/state` polling, tuning sliders, the Logs section, the Details button (`docs/dashboards.md`) |
 
 ### Name paths
 
@@ -296,12 +303,14 @@ follows the same rule. The mux is unchanged.
 `racecar_neo_ros2_driver/drive_lease.py` lets one source at a time publish
 `/drive`: a record in `/run/racecar/drive_lease.json` with the holder and a
 heartbeat, free once the heartbeat is 1 s old. `DriveGate` is the check before
-every publish (Web Teleop, Line Follow, Wall Follow, the Drive panels);
+every publish (Web Teleop, Line Follow, Wall Follow, Marker Follow, Car Follow,
+Instructions, the Drive panels);
 dynamics calibration and `nav_bridge_node` use `DriveLease`. The first to take
 it holds it; the second is refused with the holder's name. A source refused or
 cut off while moving stays off until its command is zero. Without the folder
-nothing is enforced. 8080 reads the record for `/api/driver` (the header pill
-and `scripts/web/driving.js`, which shows "X is driving." and grays the Drive
+nothing is enforced. 8080 reads the record for `/api/driver` (the header pill,
+which names the `mover()`: nobody while the car stands still for 2 s or waits for the
+operator, and `scripts/web/driving.js`, which shows "X is driving." and grays the Drive
 panels on the driving pages), `racecar status` for its `driving` row, and
 `open_app` to refuse a driving app over a holder that is not an app. Its
 sampler also holds the lease for a student program whose library takes none
@@ -421,6 +430,155 @@ it was closed. Its profile is `~/.cache/racecar-browser/firefox`, with a
 `user.js` that skips the first-run screens. `/novnc/` serves only noVNC's
 `core/` and `vendor/` files.
 
+### Data Capture
+
+`scripts/capture_app.py` (`racecar-capture.service`, port 8091, tools
+group), page `scripts/capture.html`. Every action runs `racecar log`
+(`/api/start` with `--owner capture`, `/api/stop`, `/api/note`), so the
+page and the CLI share one recording. `/api/state` returns the status record
+(`racecar_log.status_record` plus `topic_counts`), the groups with their
+`mbps` estimates (`config/mission_data.yaml`), the saved defaults and free
+space; a calibration run shows as the record lease holder alone.
+`/api/topics` runs `ros2 topic list -t`, cached 10 s. `/api/preset` and
+`/api/preset/delete` run `racecar log preset`; user presets are groups with
+`user: true` in the car profile's `params/mission_data.yaml`
+(`mission_data.save_preset`, `delete_preset`); each group's `kind` places it
+under Presets, Sensors or Actuators. The unit has
+`KillMode=process`: the recording runs in the supervisor's session and
+outlives the server.
+
+Recording engine: `racecar log start` starts `scripts/log_supervisor.py` in
+its own session. The supervisor takes the
+record lease (`racecar_neo_ros2_driver/record_lease.py`, the drive lease's
+mechanism with `record_lease.json`), starts `ros2 bag record` with a cache of
+about a second of data (`racecar_log.cache_bytes`), writes the state, and
+each second writes `log.status` with per-topic counts
+(`racecar_log.TopicRates`: MCAP record headers read as the file grows,
+Channel records from inside chunks while it is written) and checks the stops
+(free space floor, `--stop-size`, `--stop-after`, recorder exit). At the end
+it writes `recording.json` in the bag and `log.last` in the car profile, and
+releases the lease. The steering, lidar and dynamics calibrations take the
+same lease around their own recorder (`calibrate_dynamics.Driver.drive`). The
+8080 `/api/recording` feeds the banner (`web/recording.js`) on every page.
+
+Finished recordings: `scripts/bag_review.py`. `summary` reads a bag once and
+caches `summary.json` in it (topics, a message timeline from the MCAP message
+indexes, the path from `/autonomy/pose` or `/odom/integrated`, speed, battery and motion
+series, the map from `/autonomy/status`, frame ids, firmware, mission events).
+The charts are declared in `scripts/bag_plots.py` (`PLOTS`: topics and lines;
+`Signals`: the math); `summary.json` lists the ones the bag's topics support,
+with lines thinned to 800 points, and `series.npz` keeps them at full rate for
+`/api/series` (left out of the package). `write_package` streams the data package: `manifest.json` (schema
+`racecar-data-package` 1), the bag folder, and `map/` with the saved map;
+a zstd bag is refused. `cut` copies raw messages of time ranges into new bags
+(trim, split) with `rosbag2_py`.
+
+### Data Review
+
+`scripts/review_app.py` (`racecar-review.service`, port 8092, tools group),
+page `scripts/review.html`; `?bag=NAME` opens a recording.
+`/api/bags` is the recordings list and free space, cached 5 s
+(`scripts/bag_api.py`, drawn by `web/bags.js`).
+
+```
+bag (.mcap) ─▶ bag_review.summary ─▶ summary.json ─▶ /api/bag     map, plots, mission, displays
+     │                          └─▶ series.npz ───▶ /api/series, /api/body, /api/csv
+     ├─▶ bag_review.window_timeline ──────────────▶ /api/timeline
+     ├─▶ bag_sensors.Frames ──────────────────────▶ /api/frame    one message at a time
+     └─▶ racecar log trim, split, delete, note ◀── POST /api/trim, split, delete, bagnote, bagmap
+```
+
+- `/api/bag`: the summary, built by one low-priority background thread while
+  the page asks again. `displays` lists every view with its topics, or the
+  topics it lacks (`bag_review.displays`).
+- `/api/frame?name&sensor&t`: the last message at or before `t`, as JPEG, or
+  the scan's points in base_link as JSON. `X-Frame-Time` and `X-Next-Time`
+  bound the time it stands for, so the page asks again only past it; one
+  request runs per pane, at most ten a second. `Frames` keeps four readers
+  open and seeks only on a jump.
+- `/api/body`: roll, pitch, heading, the car's acceleration without gravity,
+  and turn rate at up to 20 Hz (`bag_plots.Signals.attitude`). The page draws
+  the floor, the acceleration arrow and the turn arc on a 2D canvas.
+- `/api/car.glb`: a small copy of the Car Profile model
+  (`car_model.small_path`): vertices merged per 4 mm and parts per material,
+  15 MB to under 1 MB. It is made on first use, kept beside the model as
+  `*_small1.glb` with the model's date, and made again when that differs.
+  `web/car3d.js` draws it with three.js on a hidden canvas from the 2D
+  drawing's viewpoint, and the page copies it in. Without a model or WebGL
+  the page draws a simple shape.
+- `/api/map.png`: a saved map with its geometry in `X-Map-Info`.
+- `/api/download`: the package, streamed; the connection closes after it.
+- POST `/api/plots`: PNGs the page draws from its charts, saved in the bag's
+  `plots/` folder or returned as one `.zip` (`Handler.max_body` is 16 MB;
+  `webui.AppHandler.max_body` defaults to 64 KB).
+
+On the page one playback time and one time window serve every tab. The
+expanded view is a class on the `#stage` element, so a tab keeps its state.
+
+### Sim Link
+
+`scripts/simlink_app.py` (`racecar-simlink.service`, port 8093, tools group),
+page `scripts/simlink.html`, CLI `scripts/racecar_simlink.py`.
+
+```
+simulator ── ws :9090 ────▶ rosbridge_websocket, rosapi_node   children of simlink_app.py
+          │                   config/simlink.yaml: reads listed topics, writes nothing
+          └─ http :8084 ──▶ mapview.py  /api/v1: state, maps, recordings, commands
+simlink_app.py ── /racecar/info (latched) ──▶ rosbridge
+mux_node ──────── /mux/state (latched) ─────▶ rosbridge
+```
+
+- `Bridge` starts both programs when the switch turns on and stops them when
+  it turns off. A program that exits is started again, up to five times in a
+  row. As children of the unit they end with the app.
+- `config/simlink.yaml` names a topic, service and action that do not exist
+  in its closed lists: rosbridge takes an empty list as no limit, and
+  `topics_glob` applies to publishing as well. `test/test_simlink_bridge.py`
+  tries every write against it, and against an open bridge.
+- `racecar_neo_ros2_driver/simlink.py` builds the description served as
+  `/racecar/info` and `/api/v1/info`: speed range from the firmware's report,
+  frames, calibration and caps from the car profile. An unknown value is null.
+- `scripts/link_log.py` writes one CSV row a second while a client is
+  connected, to `dashboards/simlink/link_<date>_<time>.csv` under the data
+  root (newest 20 kept). `unsent_kb`, `resent` and `rtt_ms` come from `ss` on
+  port 9090, the radio columns from `iw`, `sent_kbps` counts everything on
+  that interface. `time_utc` lines up with a client's own log. Late data with
+  `unsent_kb` near 0 waited inside rosbridge or at the client.
+- `/api/v1/info` always answers; everything else answers 503 while the link is
+  off. The link counts as on while a program listens on port 9090
+  (`simlink.listening`, from `/proc/net/tcp`).
+- `scripts/link_api.py` answers `/api/v1` for the Mapper (the Planner's
+  handler, a subclass, does not serve it):
+
+  | Method and path | Use |
+  |---|---|
+  | `GET info` | the car's description |
+  | `GET state` | mode, map, pose, the running or last job, the running recording |
+  | `POST action` | `start` (`name`, `record` "none" or "session"), `save`, `stop` of a mapping run; needs `client` and `confirm: true` |
+  | `POST recording` | `start` (`name`, `notes`, `surface`), `stop`; needs `client` |
+  | `GET recordings`, `GET recordings/<name>/package` | the recordings, newest first, and one as a data package |
+  | `GET maps`, `maps/<name>`, `maps/<name>/files/<file>` | saved maps; `<name>.pgm`, `<name>.yaml`, `meta.yaml`, `last_pose.yaml` |
+
+  A refusal is `{"ok": false, "reason", "message"}`, with the status in
+  `link_api.REASONS`. A simulator never stops what someone at the car uses:
+  a map start is refused while autonomy or anything that drives runs
+  (`racecar map start --if-idle` checks again after the parked checks), and
+  Planner and calibration recordings are left alone. No request drives the
+  car or loads, replaces or deletes a map.
+- Map commands go through the page's own `mapview.Job`, one at a time. The
+  job keeps the client's name, and the Mapper page says when a simulator
+  started one.
+- `scripts/link_package.py` builds packages one at a time in a child at low
+  priority, into `cache/link/` under the data root, and keeps the newest
+  three. Each has a record with its SHA-256 and a key of the files it was
+  built from; a changed key means a new build. `bag_review.write_package`
+  takes its times from the recording, so a rebuild gives the same bytes and
+  an interrupted download can resume.
+- `webui.AppHandler.send_file` sends a file in blocks with single byte
+  ranges, `X-Content-SHA256` and 416 past the end.
+- rosbridge runs on the EventsExecutor: 52% of a core with one client reading
+  13 topics, against 92% on the default executor.
+
 ### Files app
 
 `scripts/files_app.py` (`racecar-files.service`, port 8089, core group),
@@ -445,6 +603,8 @@ leads to the other pages.
 car.yaml, params/, frames ──▶ /api/car, /api/part ◀── PARTS (model node -> part)
 docs/handbook/*.md ──▶ handbook.render ──▶ /api/handbook/<page> ──▶ /handbook/<page>
 Live node: a part's topics subscribed while polled, IdleGate closes 10 s after
+topics ──▶ part_live.PartLive ──▶ /api/live?id= , /api/live/<color|depth>.jpg ──▶ web/part_views.js
+/led/pixels, /dotmatrix/*, /drive (speed 0) ◀── PartLive ◀── POST /api/live/control
 ```
 
 `PARTS` maps the model's node names (sim export: three decks, named parts) to
@@ -453,16 +613,45 @@ The RealSense rates come from `/diagnostics`, the board's firmware from
 `/pit/firmware`; the rest are counted from arrivals over 2 s. The model is
 not in the driver; a car without it shows the part list only.
 
+`scripts/part_live.py` holds the live views. `VIEWS` maps a part to its view
+and the feeds it reads; a feed's subscription closes 3 s after the last
+request. Camera pictures come from `overview.Overview`, encoded at the page's
+rate. The LED strip and the dot matrix keep what the page sent while the page
+shows that part (`scripts/displays.py`, shared with Web Teleop).
+`SteerControl` publishes `/drive` with speed 0 only, holds the drive lease
+only while the page steers, and straightens the wheels when the page lets go
+or is silent for 0.5 s; the mux forwards it only while RB is held or the
+safety override is on. The 3D body
+in the IMU view is `web/body3d.js`, shared with Data Review.
+
+The Setup page (`scripts/profile_setup.html`) draws `car_setup.STEP_GROUPS`:
+one column per group, numbered in `STEPS` order. `NEEDS` names the steps
+another waits for, and `step_fields` the questions a popup asks. A `must`
+field, the drive erase, is refused by `setup_argv` until it is answered. The
+drive's serial goes with the request, so only the drive that was shown can be
+erased. `racecar_disk.situation` sorts a drive into none, ready, ours, blank
+or other. After a change it writes `/run/racecar/reboot_needed`, which the
+Reboot step reads and a reboot clears.
+
+The Checks page (`scripts/profile_checks.html`) draws
+`profile_app.CHECK_GROUPS` from `checks/last.json` and, for shake and poke,
+the newest health report. `out_of_date` marks a result older than the boot or
+the newest calibration. `scripts/calibration/drive_check.py` drives the
+steering check's three runs through `SteeringCalibrator`, and rates the
+odometry (straight forward leg, heading of all turning legs) and the steering
+table (forward legs) from the same bags; `--bags` rates recorded runs.
+
 A new app is one entry, its unit, and for 8080 start and stop its unit in
 `scripts/polkit/49-racecar-dashboards.rules`; `test/test_apps.py` checks that
 the rule grants exactly the startable apps.
 
 ### Lab dashboards
 
-Four dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
+Eight dashboards in `scripts/dashboards/` run as `racecar-*` units, installed
 by `scripts/setup_dashboards.sh`: `webteleop` on 8081, `linefollow` on 8082,
-`wallfollow` on 8083 and `camlabel` on 8085, beside the driver's own dashboard
-on 8080 and the map viewer on 8084. The first three publish `/drive` and so
+`wallfollow` on 8083, `markerfollow` on 8096, `carfollow` on 8094, `instructionfollow` on 8095,
+`modules` on 8097 and `camlabel` on 8085, beside the driver's own dashboard on 8080 and the map
+viewer on 8084. The first seven publish `/drive` and so
 are mutually exclusive; a second publisher fights the mux, and both
 `racecar service start` and the 8080 apps page (`open_app` in
 `scripts/dashboard.py`) keep one at a time. Autonomy is exclusive with them
@@ -471,8 +660,9 @@ opening one stops autonomy (saving a mapping run first), and every
 `racecar map` start, load, or resume stops them (`DRIVING_APPS` in
 `scripts/map_control.py`). The pages ask before either. `camlabel` only reads the camera.
 The apps page starts a stopped app through systemd and opens it once its port
-answers (`/launch`, `/api/ready`); Clear apps stops them all. Both are allowed
-for these four units by `scripts/polkit/49-racecar-dashboards.rules`. The map
+answers (`/launch`, `/api/ready`). Clear Apps stops one (`/api/clear-app`) or all
+(`/api/clear-apps`) of the apps that do not start at boot. Starting and stopping is
+allowed for these units by `scripts/polkit/49-racecar-dashboards.rules`. The map
 viewer and JupyterLab start at boot and are left running. `setup_dashboards.sh` also removes
 units left by the three retired dashboards (`eps`, `pursuit`,
 `smartfollow`). Internals, data pipelines and the lidar convention:
@@ -520,11 +710,43 @@ sources are fresh within `source_timeout_sec`, and passes a single source
 through untouched when only one is. RealSense bias correction is applied in the
 subscription callback, once per message.
 
-`edgetpu_node` infers at `inference_rate_hz` (15) rather than at the camera's
+`edgetpu_node` infers at `inference_rate_hz` (30) rather than at the camera's
 60 fps. Frames above the rate are dropped before the decode, and the
 stale-input watchdog still stamps every frame, so it reports on the camera
 rather than on the rate gate. `diagnose.py`'s nominal for
 `/edgetpu/inference` tracks the same number.
+
+`racecar_neo_ros2_driver/detection_model.py` holds what a model file is: the
+shipped and uploaded files, class names, the check before a file is used, and
+the decoding of EfficientDet, YOLO and YOLOv9 outputs. It needs neither ROS nor
+the Edge TPU. Setting `model_path` and `labels_path` on the running node loads
+another model; Car Follow does this and keeps the choice in the car profile's
+`params/edgetpu.yaml`.
+
+`racecar_neo_ros2_driver/behaviors.py` holds what the driving behaviors see and
+how they steer: the line, the walls or the open heading, markers and detected
+objects. Line Follow, Wall Follow, Marker Follow and Car Follow all drive with it.
+It needs numpy and OpenCV only.
+
+`module_program.py` and `module_runner.py` hold Modules programs: states that each
+run one of these behaviors, and the transitions between them. `scripts/modulekit.py`
+is their ROS node. The Modules page (`scripts/dashboards/modules_dashboard/`) builds
+and drives one, and `scripts/racecar_modules.py` runs one from the terminal.
+`module_code.py` writes one as Python for the student library's `racecar_modules`,
+which has its own copy of `behaviors.py` (`docs/modules.md`). `nav_drive.py` sends the
+waypoints of a state to `nav_server_node`, under the program's own drive lease.
+
+A state's actions go to `/dotmatrix/text` and `/led/pixels` (`modulekit.py`), to a
+Camera Label dataset (`captures.py`, `picture_sets.py`), and the program's recording
+to a bag (`scripts/module_recording.py`). `program_actions.py` gives the last two to a
+Python program on the student library.
+
+`racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
+steps, repeats and functions, their unrolled order, the modblocks file, and the
+path an ideal car would drive. `step_runner.py` keeps the time of each step and
+its pauses. `lidar_path.py` measures the free distance ahead of and behind the
+car. None of them needs a ROS graph. The block editor is
+`scripts/web/step_blocks.js` on Blockly, vendored in `scripts/web/vendor/blockly/`.
 
 ## Display path
 
@@ -534,7 +756,7 @@ rather than on the rate gate. `diagnose.py`'s nominal for
   /joy ─────────────┘   (glyph fallback)                    │
   battery_guard ─ /dotmatrix/alert ─────────────────────────┤
                                                             ├─▶ pit_node ─▶ Teensy ─▶ MAX7219 x3, LED strip
-  /led/pixels (user code, teleop dashboard) ────────────────┤   (alert > user frame > override flash)
+  /led/pixels (user code, Modules, teleop dashboard) ───────┤   (alert > override flash > user frame)
   battery_guard ─ /led/alert ───────────────────────────────┘
 ```
 
@@ -553,6 +775,8 @@ patterns on `/dotmatrix/pixels`.
 | `/mux_out` | `ackermann_msgs/AckermannDriveStamped` | `mux_node` | `throttle_node` |
 | `/mux/override` | `std_msgs/UInt32` | `dashboard.py` | `mux_node` |
 | `/mux/override_active` | `std_msgs/Bool` (latched) | `mux_node` | `dashboard.py`, `dotmatrix_node`, `pit_node` |
+| `/mux/state` | `std_msgs/String` (latched JSON, on change and 2 Hz) | `mux_node` | simulators through rosbridge |
+| `/racecar/info` | `std_msgs/String` (latched JSON) | `simlink_app.py`, while the link is on | simulators through rosbridge |
 | `/motor` | `ackermann_msgs/AckermannDriveStamped` | `throttle_node` | `pit_node` |
 | `/imu/lsm9ds1`, `/imu/lsm9ds1/raw` | `sensor_msgs/Imu` | `pit_node` | `imu_fusion_node`, `calibrate_imu.py` |
 | `/mag`, `/mag/raw` | `sensor_msgs/MagneticField` | `pit_node` | `calibrate_mag.py` |
@@ -568,11 +792,11 @@ patterns on `/dotmatrix/pixels`.
 | `/pit/firmware` | `std_msgs/String` (latched; `key=value` lines, empty when unknown) | `pit_node` | user code |
 | `/pit/stall` | `diagnostic_msgs/DiagnosticStatus` (latched, on change; state, name, seconds_left, trips) | `pit_node` | user code, test logs |
 | `/odom` | `nav_msgs/Odometry` | `pit_node` | lab dashboards, user code |
-| `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | user code |
-| `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, user code |
-| `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, user code |
-| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, user code |
-| `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, user code |
+| `/odom/integrated`, `/tf` (`odom -> base_link`) | `nav_msgs/Odometry`, `tf2_msgs/TFMessage` | `pit_node` | `instructionfollow`, `modules`, user code |
+| `/camera/color` | `sensor_msgs/Image` | `realsense2_camera_node` | `edgetpu_node`, `webteleop`, `linefollow`, `markerfollow`, `carfollow`, `camlabel`, user code |
+| `/camera/depth` | `sensor_msgs/Image` | `realsense2_camera_node` | `webteleop`, `modules`, user code |
+| `/scan` | `sensor_msgs/LaserScan` | `sllidar_node` | `webteleop`, `wallfollow`, `markerfollow`, `carfollow`, `instructionfollow`, `modules`, user code |
+| `/edgetpu/inference` | `vision_msgs/Detection2DArray` | `edgetpu_node` | `webteleop`, `carfollow`, user code |
 | `/dotmatrix/text`, `/dotmatrix/pixels` | `std_msgs/String`, `UInt8MultiArray` | user code | `dotmatrix_node` |
 | `/dotmatrix/frame`, `/led/pixels` | `std_msgs/UInt8MultiArray` | `dotmatrix_node`, user code | `pit_node` |
 | `/dotmatrix/alert`, `/led/alert` | `std_msgs/UInt8MultiArray` (8 x 24 pixels, one byte each; 84 RGB triplets) | `battery_guard.py` | `pit_node` |
@@ -807,8 +1031,9 @@ which `autonomy_node` writes each second, so a crash loses at most the time
 since the last autosave. `scripts/polkit/49-racecar-autonomy.rules` lets the
 `racecar` user start, stop, and restart this one unit without sudo.
 
-Beside them: the three lab-dashboard units (`racecar-webteleop`,
-`racecar-linefollow`, `racecar-wallfollow`), rendered by
+Beside them: the driving lab-dashboard units (`racecar-webteleop`,
+`racecar-linefollow`, `racecar-wallfollow`, `racecar-markerfollow`, `racecar-carfollow`,
+`racecar-instructionfollow`, `racecar-modules`), rendered by
 `setup_dashboards.sh` and installed disabled, and
 `scripts/racecar-eth-monitor.service`, a diagnostic that no setup phase
 installs.
@@ -984,8 +1209,8 @@ draws the banner on every page from it.
 
 `shake` and `poke` run `health_watch.Watch`: four threads (EXT5V as fast as
 vcgencmd answers; a 1 s loop for throttle bits and a data-root write; a
-`journalctl -k -f` follower; an rclpy node on `/imu/lsm9ds1` stamps, `/scan`
-arrivals, and `/diagnostics` RealSense rates) append timestamped events.
+`journalctl -k -f` follower; an rclpy node on `/scan` arrivals and on
+`/diagnostics` for the Teensy link report and the RealSense rates) append timestamped events.
 `run_steps` times each prompted step; `rate_drops` compares each step with
 the first, still one; `step_checks` charges each event to the step it falls
 in (with 1 s of grace after the step ends). The poke list is
@@ -1109,6 +1334,7 @@ node's `<name>_config` launch argument.
 | `slam_mapping.yaml`, `slam_localization.yaml` | `slam_toolbox`, `lifecycle_manager_slam` | frames, laser range 0.3 to 12 m, node spacing, loop closure |
 | `amcl.yaml` | `amcl`, `map_server`, `lifecycle_manager_localization` | motion and laser models, particles, beam skipping, update distances |
 | `foxglove.yaml` | `foxglove_bridge` (autonomy launch, when on) | port, topic whitelist, `/initialpose` as the only client topic |
+| `simlink.yaml` | `rosbridge_websocket`, `rosapi_node` (Sim Link) | port, readable topics, closed write lists; no per-car override |
 | `foxglove_layout.json` | Lichtblick, imported by hand (not a node file) | 3D view, status table, pose plot |
 | `battery.yaml` | `battery_guard.py` | capacity, measured curve, cell count, load correction (`r_internal_ohm` above `curve_amps`), floor per cell, warning and shutdown minutes, capacity learning, `shutdown_enabled` |
 | `health.yaml` | `scripts/health.py` (not a node file) | connectors for `racecar health poke`, in prompt order |
@@ -1154,6 +1380,8 @@ under the root, created if absent. The student library's
 | `bags/` | `scripts/racecar_log.py` (`RACECAR_LOG_DIR`, `--dir` override) |
 | `maps/` | `maps.py`, `scripts/map_control.py` (`RACECAR_MAP_ROOT` overrides) |
 | `datasets/camlabel/` | the camlabel dashboard |
+| `models/detection/` | detection models uploaded in the carfollow dashboard |
+| `programs/` | programs saved in the instructionfollow (`.blocks.json`) and modules (`.modules.json`) dashboards |
 | `dashboards/<name>/` | lab dashboard CSV logs |
 | `slam_eval/` | `scripts/validation/slam_eval.py`, `slam_session.py` |
 | `images/` | lab programs, through the library's `rc_utils.get_data_dir("images")` |
@@ -1170,7 +1398,7 @@ through sudo. `diagnose.check_data_root` gives the `racecar status` row, and
 
 ## Student library
 
-`config/student_library.yaml` pins the library tag and the labs branch.
+`config/student_library.yaml` pins the library and labs tags.
 `scripts/student_library.py` (`racecar library install`, run by
 `setup_jupyter.sh` with `--labs-if-missing`) clones the library as root into
 `/opt/racecar-neo/library-<tag>/`, precompiles it, and points the
@@ -1211,7 +1439,12 @@ keeps any other keys already in it.
 
 The tools live in `scripts/calibration/`; `calibrate.py` (behind `racecar
 calibrate`) runs them in order (`dynamics` only when named), reports old and
-new values, and offers a teleop restart. The IMU tools fit accelerometer bias and
+new values, and offers a teleop restart. `stock.py` writes the values of
+`config/calibration_stock.yaml` in place of a run, `values_file.py` saves and
+loads every value as one file (`<data root>/calibration/`), and `car.yaml` records each
+step's source (measured, stock, or file) with a fingerprint of the values its last
+check rated. `--verify` holds the previous files until the check passes or the
+user picks the values to keep, and restores them when stopped. The IMU tools fit accelerometer bias and
 scale per axis from the six orientations, applied by `pit_node` and
 `imu_fusion_node` as (raw - bias) * scale (`accelerometer.scale`,
 `realsense_accel_scale`, unit by default). After a run, restart teleop; no
@@ -1256,8 +1489,8 @@ racecar_neo_ros2_driver/
 │   │                          check); run from source
 │   └── dashboards/            lab-dashboard checkouts (gitignored)
 ├── test/                      pytest suite (ament convention; not tests/)
-├── models/                    EdgeTPU models: COCO EfficientDet-Lite0 (default)
-│                              and the single-class generic model, with labels
+├── models/                    EdgeTPU models: single-class car EfficientDet-Lite0
+│                              (default) and the COCO one, with labels
 ├── depend/                    vendored Coral debs and wheels
 ├── resource/                  ament index marker
 ├── docs/                      this file, changelog, troubleshooting,

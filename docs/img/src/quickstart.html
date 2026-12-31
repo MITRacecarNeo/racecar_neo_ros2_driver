@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/ui/rcn.css"><link rel="stylesheet" href="graphics.css">
+<style>
+#art { display: grid; grid-template-columns: repeat(5, 1fr); gap: 34px; padding: 54px 36px 44px; }
+.step { position: relative; text-align: center; }
+.step + .step::before { content: ""; position: absolute; left: -25px; top: 56px; width: 14px; height: 14px;
+  border: solid var(--rcn-orange); border-width: 4px 4px 0 0; transform: rotate(45deg); }
+.glyph { position: relative; display: inline-grid; place-items: center; width: 128px; height: 128px; border-radius: 32px;
+  background: var(--rcn-slate); border: 3px solid var(--rcn-steel); box-sizing: border-box; font-size: 62px; }
+.glyph b { position: absolute; left: -16px; top: -16px; width: 46px; height: 46px; border-radius: 50%; background: var(--rcn-orange);
+  color: var(--rcn-ink); font: 700 28px/46px var(--rcn-font-display); }
+h3 { margin: 20px 0 8px; font-size: 32px; line-height: 36px; }
+p { margin: 0; font-size: 23px; line-height: 29px; color: var(--rcn-mist); }
+</style>
+<div id="art"></div>
+<script>
+const STEPS = [
+  ['save', 'Install Ubuntu', 'Write Ubuntu 24.04 to the SD card'],
+  ['terminal', 'Install Driver', 'Clone this repository and run its setup'],
+  ['board', 'Fit Hardware', 'Connect the parts and reboot'],
+  ['check', 'Set Up Car', 'Follow the 13 guided steps'],
+  ['home', 'Open Apps', 'Use any browser on the same network'],
+];
+document.getElementById('art').innerHTML = STEPS.map(([icon, name, what], i) => `<div class="step">
+  <span class="glyph"><b>${i + 1}</b><svg class="rcn-icon"><use href="/ui/icons.svg#${icon}"/></svg></span><h3>${name}</h3><p>${what}</p></div>`).join('');
+</script>

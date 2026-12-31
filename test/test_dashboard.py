@@ -333,20 +333,51 @@ class FakeRun:
 class TestHome:
     def test_apps_cover_every_dashboard(self, dashboard):
         ports = [a['port'] for a in dashboard.APPS]
-        assert ports == [8088, 8888, 8089, 8086, 8087, 8081, 8082, 8083, 8085, 8084, 8090]
+        assert ports == [8088, 8888, 8089, 8086, 8087, 8085, 8091, 8092, 8093, 8081, 8095,
+                         8082, 8083, 8096, 8094, 8084, 8090, 8097]  # fmt: skip
         groups = {g: [a['id'] for a in dashboard.APPS if a['group'] == g]
-                  for g in ('core', 'tools', 'autonomy')}  # fmt: skip
+                  for g in ('core', 'tools', 'dashboards', 'autonomy')}  # fmt: skip
         assert groups == {
             'core': ['profile', 'jupyter', 'files'],
-            'tools': ['terminal', 'browser', 'webteleop', 'linefollow', 'wallfollow', 'camlabel'],
-            'autonomy': ['mapview', 'planner'],
+            'tools': ['terminal', 'browser', 'camlabel', 'capture', 'review', 'simlink'],
+            'dashboards': [
+                'webteleop',
+                'instructionfollow',
+                'linefollow',
+                'wallfollow',
+                'markerfollow',
+                'carfollow',
+            ],
+            'autonomy': ['mapview', 'planner', 'modules'],
         }
         assert next(a for a in dashboard.APPS if a['id'] == 'mapview')['name'] == 'Mapper'
         exclusive = [a['id'] for a in dashboard.APPS if a['exclusive']]
-        assert exclusive == ['webteleop', 'linefollow', 'wallfollow', 'planner']
+        assert exclusive == [
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'markerfollow',
+            'carfollow',
+            'planner',
+            'modules',
+        ]
         startable = [a['id'] for a in dashboard.APPS if a['startable']]
         assert startable == [
-            'terminal', 'browser', 'webteleop', 'linefollow', 'wallfollow', 'camlabel', 'planner'
+            'terminal',
+            'browser',
+            'camlabel',
+            'capture',
+            'review',
+            'simlink',
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'markerfollow',
+            'carfollow',
+            'planner',
+            'modules',
         ]
 
     def test_every_app_icon_exists(self, dashboard):
@@ -394,7 +425,13 @@ class TestHome:
     def test_between_apps_the_page_asks_instead(self, dashboard, lease):
         lease('nav', 'Planner').take()
         assert dashboard.open_app('linefollow', FakeRun({}))[0]
-        assert dashboard.driver_view() == {'name': 'Planner', 'share': False}
+        assert dashboard.driver_view() == {'name': 'Planner', 'share': False, 'moves': 'Planner'}
+
+    def test_an_app_that_stands_still_moves_nothing(self, dashboard, lease):
+        app = lease('webteleop', 'Web Teleop')
+        app.idle = True
+        app.take()
+        assert dashboard.driver_view() == {'name': 'Web Teleop', 'share': False, 'moves': ''}
 
     def test_open_running_exclusive_does_nothing(self, dashboard):
         run = FakeRun({'racecar-wallfollow': 'active'})
@@ -430,6 +467,28 @@ class TestHome:
         assert run.states['racecar-camlabel'] == 'inactive'
         for unit in ('racecar-mapview', 'racecar-jupyter', 'racecar-dashboard', 'racecar-teleop'):
             assert run.states[unit] == 'active'
+
+    def test_clear_one_app_leaves_the_others(self, dashboard):
+        run = FakeRun({'racecar-webteleop': 'active', 'racecar-camlabel': 'active'})
+        assert dashboard.clear_app('camlabel', run) == (True, '')
+        assert run.states['racecar-camlabel'] == 'inactive'
+        assert run.states['racecar-webteleop'] == 'active'
+
+    @pytest.mark.parametrize('target', ['mapview', 'jupyter', 'profile', 'files', 'teleop', ''])
+    def test_a_boot_app_is_not_cleared(self, dashboard, target):
+        run = FakeRun({'racecar-mapview': 'active', 'racecar-jupyter': 'active'})
+        assert not dashboard.clear_app(target, run)[0]
+        assert not run.calls
+
+    def test_clear_one_app_failure_names_it(self, dashboard):
+        run = FakeRun({'racecar-linefollow': 'active'}, fail='stop', stderr='Failed to stop.')
+        assert dashboard.clear_app('linefollow', run) == (False, 'Could not stop Line Follow.')
+
+    def test_the_page_may_stop_what_it_marks(self, dashboard):
+        rules = Path(dashboard.__file__).parent / 'polkit' / '49-racecar-dashboards.rules'
+        marked = {a['unit'] for a in dashboard.app_list({}) if a['clearable']}
+        allowed = set(re.findall(r'"(racecar-[a-z]+)[.]service"', rules.read_text()))
+        assert marked == allowed
 
     def test_clear_apps_failure_is_one_line(self, dashboard):
         stderr = 'Failed to stop: Interactive authentication required.'
@@ -507,9 +566,7 @@ class TestHome:
         stderr = 'Failed to start: Interactive authentication required.'
         run = FakeRun({}, fail='start', stderr=stderr)
         ok, message = dashboard.activate('linefollow', run)
-        assert not ok and message == (
-            'Could not start Line Follow.'
-        )
+        assert not ok and message == ('Could not start Line Follow.')
 
     def test_activate_refuses_unknown_and_core_units(self, dashboard):
         run = FakeRun({})
@@ -523,8 +580,12 @@ class TestHome:
         text = (scripts / 'polkit' / '49-racecar-dashboards.rules').read_text()
         for unit in (
             'racecar-webteleop',
+            'racecar-instructionfollow',
             'racecar-linefollow',
             'racecar-wallfollow',
+            'racecar-markerfollow',
+            'racecar-carfollow',
+            'racecar-modules',
             'racecar-camlabel',
             'racecar-terminal',
         ):
@@ -772,10 +833,12 @@ class TestCrossSitePosts:
     def names(self, dashboard, monkeypatch):
         names = frozenset({'localhost', 'car', 'car.local'})
         monkeypatch.setattr(dashboard.webui, 'car_names', lambda: names)
+
     POSTS = (
         ('/api/override', {'action': 'start'}),
         ('/api/open', {'app': 'webteleop'}),
         ('/api/feature', {'feature': 'camera', 'on': False}),
+        ('/api/clear-app', {'app': 'webteleop'}),
         ('/api/clear-apps', {}),
         ('/api/clear-log', {}),
         ('/api/shutdown', {}),
@@ -816,7 +879,13 @@ class TestCrossSitePosts:
 
         monkeypatch.setattr(dashboard, '_override', Session())
         monkeypatch.setattr(dashboard, '_sampler', Sampler())
-        for name in ('open_app', 'change_feature', 'clear_apps', 'clear_watchdog_log'):
+        for name in (
+            'open_app',
+            'change_feature',
+            'clear_app',
+            'clear_apps',
+            'clear_watchdog_log',
+        ):
             monkeypatch.setattr(dashboard, name, stub(name))
         monkeypatch.setattr(dashboard, 'turn_off', stub('turn_off'))
         monkeypatch.setattr(dashboard, '_refresh_apps', lambda: None)
@@ -940,8 +1009,13 @@ TELEOP, AUTONOMY = 'racecar-teleop.service', 'racecar-autonomy.service'
 class TestFeatures:
     def test_tiles(self, dashboard):
         assert [f['id'] for f in dashboard.FEATURES] == ['camera', 'detections', 'autonomy']
-        needs = [a['id'] for a in dashboard.APPS if a.get('needs') == 'camera']
-        assert needs == ['linefollow', 'camlabel']
+        needs = {a['id']: a['needs'] for a in dashboard.APPS if a['needs']}
+        assert needs == {
+            'camlabel': 'camera',
+            'linefollow': 'camera',
+            'markerfollow': 'camera',
+            'carfollow': 'detections',
+        }
 
     def test_states(self, dashboard):
         wanted = {'camera': True, 'detections': False}
@@ -1070,7 +1144,8 @@ class TestFeatureEndpoint:
     def test_page_has_features(self, dashboard):
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
         assert 'id="features"' in html and 'id="autosheet"' in html
-        assert '`Turn on the camera and open ${app.name}?`' in html
+        # An app that needs a feature turns it on from its tile, detections with the camera.
+        assert "'detections and the camera'" in html and 'setFeature({ feature: turnOn' in html
         assert 'The car stops for about 15 seconds.' not in html
 
 
@@ -1264,6 +1339,10 @@ class TestBatteryEndpoints:
         assert status == 200 and server.cors == 'http://127.0.0.1:8084'
         assert body['battery']['estimate']['shutdown_in'] == 42.0
 
+    def test_features_for_the_car_follow_switch(self, server, dashboard, monkeypatch):
+        monkeypatch.setattr(dashboard, 'features_view', lambda: {'items': [], 'job': {}})
+        assert server('GET', '/api/features') == (200, {'items': [], 'job': {}})
+
     def test_stall_for_a_lab_page(self, server, dashboard, monkeypatch):
         class Sampler:
             def stall(self):
@@ -1283,9 +1362,14 @@ class TestBatteryEndpoints:
 class TestDriver:
     def test_pill_in_the_header(self, dashboard):
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
-        where = [html.index(f'id="{name}"') for name in ('driver', 'net-pill', 'batt-time')]
+        where = [html.index(f'id="{name}"') for name in ('host', 'driver', 'clock', 'net-pill')]
         assert where == sorted(where)
         assert 'ui/driving.js?v=' in html
+
+    def test_pill_names_only_who_moves_the_car(self, dashboard):
+        text = (dashboard.webui.WEB_DIR / 'driving.js').read_text()
+        assert "const moves = driver ? driver.moves : '';" in text
+        assert 'pill.hidden = !moves;' in text
 
 
 class TestBatteryPage:
@@ -1293,7 +1377,8 @@ class TestBatteryPage:
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
         assert html.index('id="override"') < html.index('id="poweroff"')
         assert html.index('id="poweroff"') < html.index('id="apps-tools"')
-        assert html.index('id="apps-tools"') < html.index('id="apps-autonomy"')
+        assert html.index('id="apps-tools"') < html.index('id="apps-dashboards"')
+        assert html.index('id="apps-dashboards"') < html.index('id="apps-autonomy"')
         assert '<span class="name">Shut Down</span>' in html and 'Turn Off' not in html
         assert "confirm('Shut down the car?')" in html
         assert 'api/shutdown' in html
@@ -1565,7 +1650,7 @@ class TestSetupGate:
     def test_page_grays_out_locked_tiles(self, dashboard):
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
         assert 'id="setup-note"' in html and "a.group !== 'core'" in html
-        assert 'Finish setup to unlock Tools and Autonomy.' in html
+        assert 'Finish setup to unlock Tools, Dashboards and Autonomy.' in html
         assert "'Finish setup to unlock'" in html and 'racecar setup car' not in html
 
 
@@ -1574,16 +1659,6 @@ def test_footer_names_the_car(dashboard):
     assert dashboard.car_label('racecar-neo-0', '') == 'racecar-neo-0'
     footer = (Path(dashboard.__file__).parent / 'web' / 'footer.js').read_text()
     assert 'class="rcn-car"' in footer and 'about.car' in footer
-
-
-def test_planned_apps_show_as_placeholders(dashboard):
-    html = (Path(dashboard.__file__).parent / 'dashboard.html').read_text()
-    assert "name: 'Files'" in html
-    # No placeholder ships for an app that is not built.
-    for name in ('Modules', 'Scripter', 'Planner'):
-        assert f"name: '{name}'" not in html, name
-    assert '.app.planned .glyph { border-style: dashed;' in html
-    assert '!apps.some((a) => a.name === p.name)' in html
 
 
 def test_connections_tile_and_configure_link(dashboard):
@@ -1637,10 +1712,15 @@ def test_connections_page_text(dashboard):
     assert "'Sign-in needed'" in html
     # Sign in opens the Browser, only while the WiFi row says Sign-in needed.
     assert "state === 'portal'" in html and "RcnRoute.app('browser')" in html
-    assert html.count('class="switch"') == 1
+    assert html.count('class="switch rcn-touch"') == 1
     # Confirms ask only the question; graying shows a running change.
     gone_text = (
-        '...', 'It may disconnect', 'Rejoin with', 'Not saved', "'Off'", 'No other networks'
+        '...',
+        'It may disconnect',
+        'Rejoin with',
+        'Not saved',
+        "'Off'",
+        'No other networks',
     )
     for gone in gone_text:
         assert gone not in html, gone
@@ -1670,9 +1750,43 @@ GONE_8080 = (
 @pytest.mark.parametrize(
     'name',
     ['dashboard.html', 'dashboard_launch.html', 'web/battery.js', 'web/stall.js',
-     'web/override.js', 'web/lost.js', 'web/footer.js', 'web/api.js'],
+     'web/recording.js', 'web/override.js', 'web/lost.js', 'web/footer.js', 'web/api.js'],
 )  # fmt: skip
 def test_removed_wordings_stay_out(dashboard, name):
     text = (Path(dashboard.__file__).parent / name).read_text()
     for gone in GONE_8080:
         assert gone not in text, (name, gone)
+
+
+class TestRecordingBanner:
+    def test_nothing_records(self, dashboard, tmp_path, monkeypatch):
+        monkeypatch.setenv('RACECAR_DRIVE_LEASE_DIR', str(tmp_path))
+        assert dashboard.recording_banner() is None
+
+    def test_a_racecar_log_recording(self, dashboard, monkeypatch):
+        state = {'owner': 'planner', 'name': '20261209_0900_mission_a', 'started': 100.0}
+        monkeypatch.setattr(dashboard.racecar_log, 'active_state', lambda: state)
+        assert dashboard.recording_banner(now=130.0) == {
+            'owner': 'planner',
+            'owner_name': 'Planner',
+            'name': '20261209_0900_mission_a',
+            'elapsed_sec': 30.0,
+        }
+
+    def test_a_calibration_run(self, dashboard, tmp_path, monkeypatch):
+        from racecar_neo_ros2_driver import record_lease
+
+        monkeypatch.setenv('RACECAR_DRIVE_LEASE_DIR', str(tmp_path))
+        monkeypatch.setattr(dashboard.racecar_log, 'active_state', lambda: None)
+        assert record_lease.lease('calibration', '20261209_0900_steer_c0').take()
+        assert dashboard.recording_banner() == {
+            'owner': 'calibration',
+            'owner_name': 'Calibration',
+            'name': '20261209_0900_steer_c0',
+            'elapsed_sec': None,
+        }
+
+    def test_the_page_script_asks_the_home_page(self, dashboard):
+        raw = (Path(dashboard.__file__).parent / 'web' / 'recording.js').read_text()
+        assert "RcnRoute.app('home', 'api/recording')" in raw
+        assert "'Open Data Capture'" in raw and '`Recording${time}`' in raw

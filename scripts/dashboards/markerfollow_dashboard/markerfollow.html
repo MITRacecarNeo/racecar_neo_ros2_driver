@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" data-app="Marker Follow">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marker Follow - RACECAR Neo</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/driving.js?v={{asset}}" defer></script>
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<script src="ui/override.js?v={{asset}}" defer></script>
+<script src="ui/charts.js?v={{asset}}"></script>
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/api.js?v={{asset}}"></script>
+<script src="ui/tune.js?v={{asset}}"></script>
+<script src="ui/logs.js?v={{asset}}"></script>
+<style>
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rcn-space-4); }
+  @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  #offsetChart, #sizeChart { height: 150px; margin-top: var(--rcn-space-3); }
+  #camera[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }
+  .tunecols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rcn-space-4) var(--rcn-space-6); }
+  @media (max-width: 1100px) { .tunecols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .tunecols { grid-template-columns: minmax(0, 1fr); } }
+  .tunecols select.rcn-input { display: block; width: 100%; margin-top: var(--rcn-space-1); }
+  .tunecols .rcn-btn { margin-top: var(--rcn-space-3); }
+</style>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <div class="rcn-heading">
+    <h1 class="rcn-title">Marker Follow</h1>
+    <span class="rcn-meta">offset <b id="err">-</b> &middot; size <b id="size">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; ahead <b id="ahead">-</b> &middot; processed <b id="fps">-</b> fps</span>
+  </div>
+  <span class="rcn-spacer"></span>
+  <button class="rcn-btn quiet small" id="camera" aria-pressed="false" title="Color and depth camera" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#camera"/></svg>Camera</button>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
+  <button class="rcn-btn quiet small" onclick="reset()" title="Back to the default settings">Reset</button>
+  <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
+</header>
+
+<main class="rcn-main">
+<div class="grid">
+  <div class="rcn-section">
+    <h2>Camera</h2>
+    <img id="view" class="rcn-view" alt="Camera" title="Orange: target. Gray: other markers. Dashed: stop size">
+  </div>
+  <div class="rcn-section">
+    <h2>State</h2>
+    <div class="rcn-state" id="state">-</div>
+    <div class="rcn-chart" id="offsetChart" title="Offset from the picture center. -1: left edge. +1: right edge"></div>
+    <div class="rcn-legend" id="offsetLegend"></div>
+    <div class="rcn-chart" id="sizeChart" title="Length of the marker's longest side"></div>
+    <div class="rcn-legend" id="sizeLegend"></div>
+  </div>
+</div>
+
+<div class="rcn-section">
+  <h2>Settings</h2>
+  <div class="tunecols">
+    <div>
+      <h3>1. Marker</h3>
+      <label class="rcn-slider" title="Grid of the ArUco markers to look for">Marker type
+        <select class="rcn-input" id="markerType"><option value="5x5">5x5</option><option value="6x6">6x6</option></select></label>
+      <label class="rcn-slider" title="ID of the marker to follow">Target marker
+        <select class="rcn-input" id="targetMarker"></select></label>
+    </div>
+    <div>
+      <h3>2. Steering</h3>
+      <div id="steerform"></div>
+    </div>
+    <div>
+      <h3>3. Speed</h3>
+      <div id="speedform"></div>
+    </div>
+    <div>
+      <h3>4. Stopping</h3>
+      <div id="sizeform"></div>
+      <button class="rcn-btn quiet small" id="useSize" title="Set the stop size to the target's size now">Use current size</button>
+    </div>
+  </div>
+  <div class="rcn-tools">
+    <button class="rcn-btn primary small" onclick="saveTune()">Save</button>
+    <button class="rcn-btn quiet small" onclick="loadTune()">Load</button>
+  </div>
+</div>
+
+<div class="rcn-section" id="logs"><h2>Logs</h2></div>
+</main>
+
+<script>
+'use strict';
+const { $, setHtml } = RcnUi;
+const { post, postJson } = RcnApi;
+const { timeChart, legendHtml, recentTicks } = RcnCharts;
+// The setting is the longest side squared, as a part of the picture; the page
+// shows the side in pixels.
+let res = [640, 480];
+const px = (part) => Math.round(Math.sqrt(part * res[0] * res[1]));
+const part = (side) => Math.min(1, Number((side * side / (res[0] * res[1])).toFixed(4)));
+const FORMS = [
+  RcnTune.sliders($('steerform'), [
+    { key: 'angle_kp', label: 'Angle kp', tip: 'Proportional steering gain', min: 0, max: 4, step: 0.01 },
+    { key: 'angle_kd', label: 'Angle kd', tip: 'Derivative steering gain. Raise it if the car weaves', min: 0, max: 4, step: 0.01 },
+  ]),
+  RcnTune.sliders($('speedform'), [
+    { key: 'speed', label: 'Speed', tip: 'Throttle, 0 to 1', min: 0, max: 1, step: 0.01 },
+    { key: 'speed_kp', label: 'Speed kp', tip: 'Slows the car as the target gets closer. 0: constant speed until the stop size', min: 0, max: 1, step: 0.01 },
+  ]),
+  RcnTune.sliders($('sizeform'), [
+    { key: 'safety_area', label: 'Stop size (px)', tip: 'Length of the marker\'s longest side where the car stops', min: 20, max: 400, step: 1, show: px, read: part },
+    { key: 'stop_distance', label: 'Safety stop distance (m)', tip: 'Stop for anything closer ahead of the lidar. 0: off', min: 0, max: 2, step: 0.05 },
+    { key: 'target_hold', label: 'Target hold (s)', tip: 'Time the last command is kept after the target is lost', min: 0, max: 5, step: 0.1 },
+  ]),
+];
+
+function saveTune() { post('save').then(() => RcnUi.toast('Saved.')); }
+function loadTune() { post('load'); }
+function reset() { post('reset'); }
+function stopCar() { post('params', { speed: 0 }); }
+
+RcnUi.frames($('view'), 'frame', 100);
+
+// ---- state ----
+let feature = { state: 'unknown', message: '', on: [] };
+const CAMERA = { inactive: ['Camera Off', ''], activating: ['Restarting Sensors', ''] };
+const STATES = {
+  following: (d) => [`Following Marker ${d.target}`, ''],
+  at_stop_size: () => ['At Stop Size', ''],
+  holding: () => ['Target Lost', 'accent'],
+  no_target: () => ['No Target in View', ''],
+  too_close: () => ['Safety Stop', 'err'],
+  no_lidar: () => ['No Lidar Data', 'err'],
+  no_camera: () => CAMERA[feature.state] || ['No Camera Data', 'err'],
+};
+const LOST = '<span><svg viewBox="0 0 22 8"><rect x="1" y="1" width="20" height="6" fill="var(--rcn-led-red)"/></svg>Target lost</span>';
+setHtml('offsetLegend', legendHtml([{ name: 'Offset (-1 left edge, +1 right edge)', style: 'a' }]) + LOST);
+setHtml('sizeLegend', legendHtml([{ name: 'Size (px)', style: 'a' }, { name: 'Stop size (px)', style: 'b' }]));
+let size = null;
+
+RcnApi.poll('state', 120, (d) => {
+  if (d.res[0]) res = d.res;
+  const show = (id, v, unit = '') => { $(id).textContent = v === null ? '-' : `${v}${unit}`; };
+  show('err', d.error); show('size', d.size === null ? null : px(d.size), ' px'); show('steer', d.steer); show('thr', d.speed_cmd);
+  show('enc', d.enc_speed); show('ahead', d.ahead, ' m'); show('fps', d.det_fps);
+  const [text, cls] = (STATES[d.state] || (() => ['-', '']))(d);
+  $('state').textContent = text;
+  $('state').className = `rcn-state ${cls}`;
+  size = d.size;
+  $('useSize').disabled = size === null;
+  for (const f of FORMS) f.sync(d.params);
+  syncMarker(d.params, d.ids);
+  const hist = d.hist || [];
+  const now = hist.length ? hist[hist.length - 1][0] : 0;
+  const lost = hist.map((r) => [r[0], r[3]]);
+  timeChart($('offsetChart'), now - 30, now,
+    [{ name: 'Offset', style: 'a', axis: 'l', unit: '', digits: 2, pts: hist.map((r) => [r[0], r[1]]) }],
+    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [-1, 1] }, marks: d.marks.map(([t, text]) => [t, text.replace(/safety_area ([\d.]+)/, (m, v) => `stop size ${px(v)} px`)]), bands: lost });
+  const stop = px(d.params.safety_area);
+  timeChart($('sizeChart'), now - 30, now,
+    [{ name: 'Size', style: 'a', axis: 'l', unit: ' px', digits: 0, pts: hist.map((r) => [r[0], px(r[2])]) },
+     { name: 'Stop size', style: 'b', axis: 'l', unit: ' px', digits: 0, pts: hist.map((r) => [r[0], stop]) }],
+    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [0, Math.ceil(stop * 1.5 / 50) * 50] }, bands: lost });
+});
+$('useSize').onclick = () => { if (size !== null) post('params', { safety_area: size }); };
+
+// ---- camera: the car's feature, as on the home page; a change restarts the sensors ----
+const cameraButton = $('camera');
+function showFeature(f) {
+  if (f.message && f.message !== feature.message) RcnUi.toast(f.message);
+  feature = f;
+  cameraButton.setAttribute('aria-pressed', f.state === 'activating' ? !!f.wanted : f.state === 'active');
+  cameraButton.disabled = !['active', 'inactive'].includes(f.state);
+}
+const featurePoll = RcnApi.poll('camera', 2000, showFeature, () => showFeature({ state: 'unknown', message: '', on: [] }));
+cameraButton.onclick = async () => {
+  const on = feature.state !== 'active';
+  if (!confirm(on ? 'Turn on the camera?' : `Turn off the camera${feature.on.includes('detections') ? ' and detections' : ''}?`)) return;
+  cameraButton.disabled = true;
+  const res = await postJson('camera', { on });
+  if (!res.ok) RcnUi.toast(res.message);
+  featurePoll.now();
+};
+
+// ---- the marker to follow: those in view first ----
+const ALL_IDS = Array.from({ length: 250 }, (_, i) => i);
+function syncMarker(params, ids) {
+  const type = $('markerType'), target = $('targetMarker');
+  if (document.activeElement !== type) type.value = params.marker_type;
+  if (document.activeElement === target) return;
+  const option = (n) => `<option value="${n}">${n}</option>`;
+  setHtml('targetMarker', `<option value="">All markers</option>${ids.length ? `<optgroup label="In view">${ids.map(option).join('')}</optgroup>` : ''}<optgroup label="All IDs">${ALL_IDS.map(option).join('')}</optgroup>`);
+  target.value = params.target_marker;
+}
+for (const [id, key] of [['markerType', 'marker_type'], ['targetMarker', 'target_marker']]) {
+  $(id).onchange = (e) => { post('params', { [key]: e.target.value }); e.target.blur(); };
+}
+
+RcnLogs.mount($('logs'), (rows, marks, name) => {
+  const lost = rows.map((r) => [r[0], r[6]]);
+  return {
+    info: `${name}: ${rows.length} rows, ${marks.length} changes, ${rows.filter((r) => r[6]).length} with the target lost`,
+    series: [
+      { name: 'Offset', style: 'a', axis: 'l', unit: '', digits: 2, pts: rows.map((r) => [r[0], r[1]]) },
+      { name: 'Size', style: 'b', axis: 'r', unit: ' px', digits: 0, minSpan: 50, pts: rows.map((r) => [r[0], px(r[2])]) },
+    ],
+    opts: { fixed: { l: [-1, 1] }, bands: lost },
+    legend: legendHtml([{ name: 'Offset (left)', style: 'a' }, { name: 'Size (px, right)', style: 'b' }]) + LOST,
+  };
+});
+</script>
+</body>
+</html>

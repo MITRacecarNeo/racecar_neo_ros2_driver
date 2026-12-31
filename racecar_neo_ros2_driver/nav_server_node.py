@@ -21,6 +21,8 @@ from typing import Any
 from action_msgs.msg import GoalStatus
 from diagnostic_msgs.msg import DiagnosticStatus
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.msg import SpeedLimit
 from racecar_neo_ros2_driver import nav_link
@@ -33,8 +35,10 @@ from rclpy.node import Node
 from std_msgs.msg import String
 
 ACTION = 'navigate_to_pose'
+NAVIGATOR_STATE = 'bt_navigator/get_state'
 TICK_SEC = 0.1
 STATE_EVERY = 2  # ticks
+ASK_EVERY = 5  # ticks between two questions whether Nav2 has started
 ANSWERS_KEPT = 16
 
 
@@ -56,12 +60,28 @@ class NavServerNode(Node):
         self._event_pub = self.create_publisher(String, nav_link.EVENT_TOPIC, nav_link.event_qos())
         self._speed_pub = self.create_publisher(SpeedLimit, '/speed_limit', 1)
         self._action = ActionClient(self, NavigateToPose, ACTION)
+        self._navigator = self.create_client(GetState, NAVIGATOR_STATE)
+        self._active = False  # Nav2 takes goals; before, it rejects them
         self.create_subscription(String, nav_link.COMMAND_TOPIC, self._on_command, 10)
         self.create_subscription(DiagnosticStatus, '/autonomy/status', self._on_status, LATCHED)
         self.create_subscription(DiagnosticStatus, '/pit/stall', self._on_stall, LATCHED)
         self.create_subscription(PoseWithCovarianceStamped, '/autonomy/pose', self._on_pose, 10)
         self.create_timer(TICK_SEC, self._tick)
         self.get_logger().info('Navigator ready')
+
+    def _ready(self) -> bool:
+        return self._active and self._action.server_is_ready()
+
+    def _ask_active(self) -> None:
+        if not self._action.server_is_ready():
+            self._active = False
+        elif not self._active and self._navigator.service_is_ready():
+            self._navigator.call_async(GetState.Request()).add_done_callback(self._on_active)
+
+    def _on_active(self, future: Any) -> None:
+        answer = future.result()
+        if answer is not None and answer.current_state.id == State.PRIMARY_STATE_ACTIVE:
+            self._active = True
 
     # -- inputs --
 
@@ -85,7 +105,7 @@ class NavServerNode(Node):
             return
         try:
             ok, message, actions = self.commander.command(
-                raw, self._pose, self._localized, self._stalled, self._action.server_is_ready()
+                raw, self._pose, self._localized, self._stalled, self._ready()
             )
         except (ValueError, KeyError, TypeError) as exc:
             self.get_logger().warn(f'Command refused: {exc}')
@@ -103,6 +123,8 @@ class NavServerNode(Node):
         self._apply(self.commander.tick(now, self._pose, self._localized, self._stalled))
         self._publish_events()
         self._ticks += 1
+        if self._ticks % ASK_EVERY == 0:
+            self._ask_active()
         if self._ticks % STATE_EVERY == 0:
             self._publish()
 
@@ -121,7 +143,7 @@ class NavServerNode(Node):
             self._version = view['version']
             mission = {'version': self._version, 'mission': self.commander.run.mission}
             self._mission_pub.publish(String(data=json.dumps(mission)))
-        view['ready'] = self._action.server_is_ready()
+        view['ready'] = self._ready()
         view['answers'] = self._answers
         self._state_pub.publish(String(data=json.dumps(view)))
 

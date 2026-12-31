@@ -38,10 +38,11 @@ class TestTrimFit:
         assert fit.gain_left == pytest.approx(3.6) and fit.gain_right == pytest.approx(3.6)
 
     def test_saturated_commands_do_not_move_the_trim(self, st):
-        # The reference car: asymmetric at +/-0.5, nearly straight at 0.
+        # The reference car: asymmetric at +/-0.5, nearly straight at 0. The
+        # line through the center runs averages the straight run's scatter.
         arcs = [_arc(st, 0.0, -0.016), _arc(st, 0.25, 0.9), _arc(st, -0.25, -0.9)]
         arcs += [_arc(st, 0.5, 1.845), _arc(st, -0.5, -2.05)]
-        assert st.fit_trim(arcs).trim_delta == pytest.approx(0.016 / 3.6, rel=0.01)
+        assert st.fit_trim(arcs).trim_delta == pytest.approx(0.016 / 3 / 3.6, rel=0.01)
 
     def test_one_side_is_enough(self, st):
         fit = st.fit_trim([_arc(st, 0.0, 0.036), _arc(st, -0.25, -0.864)])
@@ -49,6 +50,29 @@ class TestTrimFit:
 
     def test_needs_the_straight_run(self, st):
         assert st.fit_trim([_arc(st, 0.25, 0.9), _arc(st, -0.25, -0.9)]) is None
+
+
+class TestKeptRuns:
+    def test_round_trip(self, st, tmp_path, monkeypatch):
+        monkeypatch.setattr(st, 'runs_path', lambda: tmp_path / 'cache' / 'runs.json')
+        assert st.load_runs() == ({}, {})
+        runs = {(0.25, 0.25): (_arc(st, 0.25, 0.9), _arc(st, 0.25, 0.92))}
+        st.save_runs(runs, {(0.25, 0.25): 0.0225})
+        results, trims = st.load_runs()
+        assert trims == {(0.25, 0.25): 0.0225}
+        assert [a.curvature for a in results[0.25, 0.25]] == [0.9, 0.92]
+        assert results[0.25, 0.25][0].match.inliers == 0.9
+
+    def test_unreadable_file(self, st, tmp_path, monkeypatch):
+        (tmp_path / 'runs.json').write_text('[{"command": 0}]')
+        monkeypatch.setattr(st, 'runs_path', lambda: tmp_path / 'runs.json')
+        assert st.load_runs() == ({}, {})
+
+    def test_runs_with_different_trims_fit_together(self, st):
+        # The same steering linkage driven at trim 0 and at trim 0.02.
+        offsets = {0.0: 0.0, 0.25: 0.0, -0.25: 0.02}
+        arcs = [_arc(st, c, 3.6 * (c + t - 0.01)) for c, t in offsets.items()]
+        assert st.fit_trim(arcs, offsets).trim_delta == pytest.approx(0.01, abs=1e-6)
 
 
 class TestRuns:
@@ -70,16 +94,42 @@ class TestRuns:
 
 class TestCriteria:
     @pytest.mark.parametrize(
-        'drift,status', [(0.4, 'PASS'), (-2.7, 'WARN'), (-4.0, 'WARN'), (5.2, 'FAIL')]
+        'drift,status',
+        [(0.4, 'PASS'), (-4.0, 'PASS'), (5.2, 'WARN'), (-9.0, 'WARN'), (10.5, 'FAIL')],
     )
     def test_drift(self, st, drift, status):
         assert st.drift_criterion(drift).status == status
 
     def test_warning_advice(self, st):
-        assert st.drift_criterion(-2.7).advice == (
+        assert st.drift_criterion(-7.0).advice == (
             'Run the check again. If the drift stays, run racecar calibrate steering'
         )
-        assert 'check the servo horn' in st.drift_criterion(6.0).advice
+        assert 'check the servo horn' in st.drift_criterion(11.0).advice
+
+    @pytest.mark.parametrize('drift,status', [(-4.0, 'PASS'), (5.2, 'WARN'), (16.4, 'WARN')])
+    def test_reverse_drift_never_fails(self, st, drift, status):
+        assert st.reverse_drift_criterion(drift).status == status
+
+    def test_check_rates_both_directions(self, st, monkeypatch):
+        from types import SimpleNamespace
+
+        def leg(drift):
+            return SimpleNamespace(
+                curvature=math.radians(drift), heading_deg=1.0, odom_heading_deg=1.0, match=None
+            )
+
+        cal = st.SteeringCalibrator.__new__(st.SteeringCalibrator)
+        cal.log, cal.report, cal.trim = None, None, 0.0
+        cal.run_pairs = lambda plan: {(0.0, st.DRIVE_SPEED): (leg(1.0), leg(16.4))}
+        cal.live_trim = lambda: 0.0
+        monkeypatch.setattr(st.steering, 'load', lambda: None)
+        monkeypatch.setattr(st, 'table_criteria', lambda *a: [])
+        monkeypatch.setattr(
+            st, 'match_criterion', lambda name, m: st.Criterion(name, '', '', 'PASS')
+        )
+        monkeypatch.setattr(st, 'finish_check', lambda log, criteria, report: criteria)
+        found = {c.name: c.status for c in cal._check()}
+        assert found['straight drift'] == 'PASS' and found['reverse drift'] == 'WARN'
 
     def test_trim_not_loaded_fails(self, st):
         assert st.trim_criterion(-0.045, 0.0).status == 'FAIL'
@@ -430,20 +480,20 @@ class TestFullLockPooling:
 
     def test_small_fall_at_full_lock_is_pooled(self, st):
         pooled, notes, problem = st.pool_flat(self.CMDS, [-2.255, -2.282, -2.193, -1.685, 0.0])
-        assert problem == ''
+        assert problem == []
         assert pooled[0] == pooled[1] == pytest.approx((-2.255 - 2.282) / 2, abs=1e-4)
         assert pooled[2:] == [-2.193, -1.685, 0.0]
         assert len(notes) == 1 and '-1 (-2.255)' in notes[0]
 
     def test_reverse_scatter_pools_three(self, st):
         pooled, notes, problem = st.pool_flat(self.CMDS, [-2.070, -2.236, -2.109, -1.528, 0.0])
-        assert problem == '' and pooled[0] == pooled[1] == pytest.approx(-2.153, abs=1e-3)
+        assert problem == [] and pooled[0] == pooled[1] == pytest.approx(-2.153, abs=1e-3)
         assert pooled[2] == -2.109
         assert all(b >= a for a, b in zip(pooled, pooled[1:], strict=False))
 
     def test_large_fall_is_refused(self, st):
-        _, _, problem = st.pool_flat(self.CMDS, [-1.5, -2.282, -2.193, -1.685, 0.0])
-        assert 'falls across' in problem
+        _, notes, falls = st.pool_flat(self.CMDS, [-1.5, -2.282, -2.193, -1.685, 0.0])
+        assert 'falls across' in notes[-1] and falls
 
 
 class TestTiming:

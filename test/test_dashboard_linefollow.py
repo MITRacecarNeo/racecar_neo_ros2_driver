@@ -16,6 +16,7 @@ from conftest import load_dashboard
 import cv2
 import numpy as np
 import pytest
+from racecar_neo_ros2_driver import behaviors
 from sensor_msgs.msg import Image
 
 BASE = Path(__file__).resolve().parents[1] / 'scripts' / 'dashboards' / 'linefollow_dashboard'
@@ -138,7 +139,7 @@ def test_update_clamps_hsv_and_speed(params):
 def test_update_keeps_the_band_ordered(params):
     lf.TUNING.update({'crop_top': 0.9, 'crop_bottom': 0.4})
     assert params['crop_top'] < params['crop_bottom']
-    assert params['crop_bottom'] - params['crop_top'] >= lf.MIN_BAND - 1e-9
+    assert params['crop_bottom'] - params['crop_top'] >= behaviors.MIN_BAND - 1e-9
     assert params['crop_bottom'] <= 1.0
 
 
@@ -154,9 +155,9 @@ def test_update_marks_only_real_changes(params):
 def test_threshold_wraps_hue_for_red(params):
     hsv = cv2.cvtColor(np.full((4, 4, 3), RED, np.uint8), cv2.COLOR_BGR2HSV)
     params.update(h_low=170, h_high=10, s_low=100, s_high=255, v_low=100, v_high=255)
-    assert lf.threshold(hsv, params).all()
+    assert behaviors.threshold(hsv, params).all()
     params.update(h_low=20, h_high=160)
-    assert not lf.threshold(hsv, params).any()
+    assert not behaviors.threshold(hsv, params).any()
 
 
 def test_find_line_takes_the_largest_contour_in_the_band():
@@ -164,7 +165,7 @@ def test_find_line_takes_the_largest_contour_in_the_band():
     cv2.rectangle(mask, (40, 150), (60, 230), 255, -1)  # small, in band
     cv2.rectangle(mask, (200, 150), (260, 230), 255, -1)  # large, in band
     cv2.rectangle(mask, (150, 0), (170, 100), 255, -1)  # above the band
-    contour, (cx, cy), area = lf.find_line(mask, 144, 240, 30)
+    contour, (cx, cy), area = behaviors.find_line(mask, 144, 240, 30)
     assert 225 <= cx <= 235
     assert 185 <= cy <= 195  # in full-mask rows, not band rows
     assert contour[:, 0, 1].min() >= 144
@@ -173,7 +174,7 @@ def test_find_line_takes_the_largest_contour_in_the_band():
 def test_find_line_ignores_specks():
     mask = np.zeros((240, 320), np.uint8)
     cv2.rectangle(mask, (100, 200), (103, 203), 255, -1)
-    assert lf.find_line(mask, 144, 240, 30) is None
+    assert behaviors.find_line(mask, 144, 240, 30) is None
 
 
 # ---- controller ----
@@ -182,34 +183,34 @@ def test_find_line_ignores_specks():
 def test_line_right_of_center_steers_right(node, params):
     params['angle_kp'] = 1.0
     feed(node, frame([(0.75, 40, BLUE, 0.6, 1.0)]))
-    assert node._found
-    assert node._error == pytest.approx(0.5, abs=0.05)  # student convention: + is right
-    assert node._steer_cmd == pytest.approx(0.5, abs=0.05)
+    assert node.follower.found
+    assert node.follower.error == pytest.approx(0.5, abs=0.05)  # student convention: + is right
+    assert node.follower.steer == pytest.approx(0.5, abs=0.05)
 
 
 def test_line_left_of_center_steers_left(node):
     feed(node, frame([(0.25, 40, BLUE, 0.6, 1.0)]))
-    assert node._error < -0.4
-    assert node._steer_cmd < 0
+    assert node.follower.error < -0.4
+    assert node.follower.steer < 0
 
 
 def test_stripe_above_the_band_is_not_the_line(node, params):
     params.update(crop_top=0.6, crop_bottom=1.0)
     feed(node, frame([(0.5, 40, BLUE, 0.0, 0.5)]))
-    assert not node._found
+    assert not node.follower.found
     params.update(crop_top=0.1, crop_bottom=0.5)
     feed(node, frame([(0.5, 40, BLUE, 0.0, 0.5)]))
-    assert node._found
+    assert node.follower.found
 
 
 def test_lost_line_holds_the_last_command(node, params):
     params['speed'] = 0.3
     feed(node, frame([(0.75, 40, BLUE, 0.6, 1.0)]))
-    steer, speed = node._steer_cmd, node._speed_cmd
+    steer, speed = node.follower.steer, node.follower.speed
     assert speed == 0.3
     feed(node, frame())
-    assert not node._found
-    assert (node._steer_cmd, node._speed_cmd) == (steer, speed)
+    assert not node.follower.found
+    assert (node.follower.steer, node.follower.speed) == (steer, speed)
     assert lf._state['lost_for'] is not None
 
 
@@ -217,28 +218,28 @@ def test_derivative_term_damps_a_jump(node, params):
     params.update(angle_kp=1.0, angle_kd=0.0)
     feed(node, frame([(0.5, 40, BLUE, 0.6, 1.0)]))
     feed(node, frame([(0.75, 40, BLUE, 0.6, 1.0)]))
-    p_only = node._steer_cmd
+    p_only = node.follower.steer
     params['angle_kd'] = 0.5
     feed(node, frame([(0.5, 40, BLUE, 0.6, 1.0)]))
     feed(node, frame([(0.75, 40, BLUE, 0.6, 1.0)]))
-    assert node._steer_cmd > p_only  # the jump adds to the P command
+    assert node.follower.steer > p_only  # the jump adds to the P command
 
 
 def test_speed_kp_slows_off_center(node, params):
     params.update(speed=1.0, speed_kp=0.0)
     feed(node, frame([(0.75, 40, BLUE, 0.6, 1.0)]))
-    assert node._speed_cmd == 1.0
+    assert node.follower.speed == 1.0
     params['speed_kp'] = 1.0
     feed(node, frame([(0.75, 40, BLUE, 0.6, 1.0)]))
-    assert node._speed_cmd == pytest.approx(0.5, abs=0.05)
+    assert node.follower.speed == pytest.approx(0.5, abs=0.05)
     feed(node, frame([(0.5, 40, BLUE, 0.6, 1.0)]))
-    assert node._speed_cmd == pytest.approx(1.0, abs=0.05)
+    assert node.follower.speed == pytest.approx(1.0, abs=0.05)
 
 
 def test_steer_is_clamped(node, params):
     params['angle_kp'] = 4.0
     feed(node, frame([(0.9, 40, BLUE, 0.6, 1.0)]))
-    assert node._steer_cmd == 1.0
+    assert node.follower.steer == 1.0
 
 
 def test_previews_and_state_are_produced(node):
@@ -263,8 +264,57 @@ def test_lost_rows_are_flagged(node):
 
 
 def test_actuate_negates_steering_and_caps_speed(node):
-    node._steer_cmd, node._speed_cmd = 0.4, 99.0
+    node._proc_stamps = [lf.time.monotonic()]
+    node.follower.steer, node.follower.speed = 0.4, 99.0
     node._actuate()
     msg = node._pub.msgs[-1]
     assert msg.drive.steering_angle == pytest.approx(-0.4)  # wire positive = left
     assert msg.drive.speed == lf.labkit.MAX_SPEED
+
+
+def test_state_tells_a_missing_camera_from_a_lost_line(node, monkeypatch):
+    node._actuate()
+    assert lf._state['camera'] is False
+    feed(node, frame())
+    node._actuate()
+    assert lf._state['camera'] is True
+    later = lf.time.monotonic() + behaviors.STALE_SEC + 0.1
+    monkeypatch.setattr(lf.time, 'monotonic', lambda: later)
+    node._actuate()
+    assert lf._state['camera'] is False
+
+
+def test_car_stops_without_a_camera_until_the_line_is_seen_again(node, params, monkeypatch):
+    params['speed'] = 0.2
+    clock = [1000.0]
+    monkeypatch.setattr(lf.time, 'monotonic', lambda: clock[0])
+    line = frame([(0.7, 60, BLUE, 0.0, 1.0)])
+
+    def sent():
+        node._actuate()
+        drive = node._pub.msgs[-1].drive
+        return drive.speed, drive.steering_angle
+
+    feed(node, line)
+    assert sent()[0] == pytest.approx(0.2)
+    clock[0] += behaviors.STALE_SEC
+    assert sent()[0] == pytest.approx(0.2)
+    clock[0] += 0.01
+    assert sent() == (0.0, 0.0)
+    assert (lf._state['speed_cmd'], lf._state['steer']) == (0.0, 0.0)
+    feed(node, frame())
+    assert sent()[0] == 0.0
+    feed(node, line)
+    assert sent()[0] == pytest.approx(0.2)
+
+
+def test_frames_that_cannot_be_read_do_not_keep_the_car_driving(node, params, monkeypatch):
+    params['speed'] = 0.2
+    clock = [1000.0]
+    monkeypatch.setattr(lf.time, 'monotonic', lambda: clock[0])
+    feed(node, frame([(0.5, 60, BLUE, 0.0, 1.0)]))
+    clock[0] += behaviors.STALE_SEC + 0.1
+    monkeypatch.setattr(lf.imaging, 'bgr', lambda msg: None)
+    feed(node, frame())
+    node._actuate()
+    assert node._pub.msgs[-1].drive.speed == 0.0

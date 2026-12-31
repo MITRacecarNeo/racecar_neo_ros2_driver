@@ -35,7 +35,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import features  # noqa: E402, I100  sibling script, after the path insert
-from racecar_neo_ros2_driver import drive_lease, units  # noqa: E402
+from racecar_neo_ros2_driver import drive_lease, simlink, units  # noqa: E402
 from racecar_neo_ros2_driver.geometry import yaw_of  # noqa: E402
 from racecar_neo_ros2_driver.term import paint, use_color  # noqa: E402, F401  used by health
 import sysinfo  # noqa: E402
@@ -113,8 +113,8 @@ SENSOR_TOPICS = [
     TopicSpec('/battery/current', 'Battery current', 200.0, PIT_FLOOR_FRAC),
     TopicSpec('/rc/channels', 'FlySky RC', 200.0, PIT_FLOOR_FRAC),
     # Capped by edgetpu_node's inference_rate_hz, not by the camera.
-    TopicSpec('/edgetpu/inference', 'Coral inference', 15.0),
-    TopicSpec('/joy', 'Gamepad', 16.0),
+    TopicSpec('/edgetpu/inference', 'Coral inference', 30.0),
+    TopicSpec('/joy', 'Controller', 16.0),
 ]
 
 # The six topics decoded from the shared Teensy telemetry frame.
@@ -493,14 +493,14 @@ def realsense_library_check(library: str, camera: str) -> Check:
 def gamepad_check(nodes: list[str]) -> Check:
     """Report the first joystick device and its name; any USB ID counts."""
     if not nodes:
-        return Check('devices', 'Gamepad', FAIL, 'no /dev/input/js* (plug in the receiver)')
+        return Check('devices', 'Controller', FAIL, 'no /dev/input/js* (plug in the receiver)')
     name = ''
     try:
         dev = Path(nodes[0]).name
         name = (Path('/sys/class/input') / dev / 'device' / 'name').read_text().strip()
     except OSError:
         pass
-    return Check('devices', 'Gamepad', OK, f'{nodes[0]} {name}'.strip())
+    return Check('devices', 'Controller', OK, f'{nodes[0]} {name}'.strip())
 
 
 def service_check(unit: str, state: dict[str, str] | None) -> Check:
@@ -643,7 +643,19 @@ def check_network() -> list[Check]:
     else:
         out.append(Check(g, 'desktop', OK, f'headless ({default_target})'))
 
+    out.append(sim_link_check())
     return out
+
+
+def sim_link_check() -> Check:
+    g, name = 'network', 'sim link'
+    if not simlink.link_on():
+        return Check(g, name, OK, 'off')
+    state = simlink.app_request()
+    if state is None or not state.get('on'):
+        return Check(g, name, WARN, f'port {simlink.BRIDGE_PORT} open, not by Sim Link')
+    count = state.get('clients')
+    return Check(g, name, OK, f'on, {count} simulator{"" if count == 1 else "s"} connected')
 
 
 # ---------------------------------------------------------------------------
@@ -1132,6 +1144,9 @@ FEATURE_ROWS = {
 }
 
 
+TURNED_OFF = 'turned off (Features on 8080)'
+
+
 def note_turned_off(checks: list[Check], running: dict[str, bool] | None = None) -> list[Check]:
     """Mark the rows of a subsystem teleop was started without as turned off, not failed."""
     running = features.running() if running is None else running
@@ -1141,10 +1156,7 @@ def note_turned_off(checks: list[Check], running: dict[str, bool] | None = None)
         if not running.get(feature, True)
         for name in names
     }
-    return [
-        Check(c.group, c.name, SKIP, 'turned off (Features on 8080)') if c.name in off else c
-        for c in checks
-    ]
+    return [Check(c.group, c.name, SKIP, TURNED_OFF) if c.name in off else c for c in checks]
 
 
 def note_mapping_pause(checks: list[Check], ros: RosResult) -> list[Check]:
@@ -1218,10 +1230,14 @@ MARK = {OK: '[ OK ]', WARN: '[WARN]', FAIL: '[FAIL]', SKIP: '[SKIP]'}
 
 
 def overall(checks: list[Check]) -> str:
-    """Summary verdict: FAIL on any failure, WARN on any warning or skip, else OK."""
+    """
+    Summary verdict: FAIL on any failure, WARN on any warning or skip, else OK.
+
+    A feature the user turned off does not count.
+    """
     if any(c.status == FAIL for c in checks):
         return FAIL
-    if any(c.status in (WARN, SKIP) for c in checks):
+    if any(c.status in (WARN, SKIP) and c.detail != TURNED_OFF for c in checks):
         return WARN
     return OK
 

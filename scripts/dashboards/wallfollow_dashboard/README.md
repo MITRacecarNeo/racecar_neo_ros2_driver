@@ -35,13 +35,13 @@ Saved tuning goes to `dashboards/wallfollow.yaml` in the car profile
 
 - Lidar view: scan points, the averaging windows or search arc in gray, and the measured rays in orange. Scroll or use + and - to zoom.
 - Error chart: the last 30 s of error against the setpoint (cm in static mode, -1 to 1 in dynamic), with dashed lines at parameter changes.
-- Tune panel: every setting is a slider that applies while dragging. Static mode shows look_angle; dynamic mode shows width and side_weight.
-- Save and Load write and read wallfollow.yaml on the car. Reset (top bar) re-reads it. Stop (top bar) sets speed to 0.
-- Save log snapshots the error chart to LogN.csv. Load log draws a saved one with the error and the measured speed.
+- Settings: Mode picks static or dynamic; the other settings are sliders that apply while dragging. Static mode shows look_angle; dynamic mode shows width and side_weight.
+- Save and Load write and read wallfollow.yaml on the car. Reset (top bar) puts back the default settings; the saved ones stay until Save. Stop (top bar) sets speed to 0.
+- Details shows the Logs section. Save log snapshots the error chart to LogN.csv. Load log draws a saved one with the error and the measured speed.
 
 ## Modes
 
-`mode` in wallfollow.yaml selects the controller: 0 = static, 1 = dynamic. It is switched only by editing the file, then pressing Reset or Load. There is no UI toggle.
+Mode on the page selects the controller. In wallfollow.yaml it is `mode`: 0 = static, 1 = dynamic. Speed and the other shared settings stay as they are.
 
 - `static`: mirrored side windows at look_angle. Error = right minus left in meters, setpoint 0 keeps the car centered.
 - `dynamic`: steers toward the most open heading in a front arc, obstacles inflated by the car's half width. width opens and closes the arc, side_weight biases one side.
@@ -58,7 +58,7 @@ wallfollow.yaml. Save rewrites the numbers in place, so the comments in the file
 
 | Key | Notes |
 | --- | --- |
-| mode | 0 static, 1 dynamic. File edit only; there is no UI toggle, because the two controllers take different parameters and mean different things by `error` |
+| mode | 0 static, 1 dynamic. The two take different settings and mean different things by `error` |
 | speed | 0..1 of `max_mps`; ships at 0.0, so the car cannot drive until the slider is raised |
 | kp, kd | steering strength and its damper. Raise `kd` if the car wobbles |
 | speed_kp, speed_kd | slow down in proportion to \|error\|. 0 leaves speed constant |

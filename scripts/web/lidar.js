@@ -5,6 +5,7 @@
    const view = RcnLidar.view(canvas, rangeEl, {dots})
      view.draw(scan, overlay)  overlay(api) draws on top before the car;
                                api: {x, cx, cy, k, range, ray(deg, m, color, width)}
+     RcnLidar.wall(measured)   the overlay of what Wall Follow measures
      view.zoom(factor)         >1 shows more, <1 less; 1 to 12 m. The wheel zooms too. */
 (function () {
   'use strict';
@@ -48,5 +49,24 @@
     return { draw, zoom };
   }
 
-  window.RcnLidar = { view };
+  // Orange: the target heading, or the measured distances. Gray: the search arc or windows.
+  function wall(ov) {
+    return ({ range, ray }) => {
+      const reach = ov.la ? Math.min(ov.la, range) : range;
+      const gray = 'rgba(227, 227, 235, 0.45)', accent = RcnUi.token('--rcn-orange');
+      if (ov.mode === 'static') {
+        for (const s of [1, -1]) {
+          ray(s * ov.look_angle - ov.window / 2, reach, gray, 1);
+          ray(s * ov.look_angle + ov.window / 2, reach, gray, 1);
+          ray(s * ov.look_angle, Math.min(s > 0 ? ov.right : ov.left, range), accent, 3);
+        }
+      } else if (ov.mode === 'dynamic') {
+        ray(-ov.width, reach, gray, 1);
+        ray(ov.width, reach, gray, 1);
+        ray(ov.target_deg, reach, accent, 3);
+      }
+    };
+  }
+
+  window.RcnLidar = { view, wall };
 })();

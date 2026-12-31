@@ -21,14 +21,17 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from functools import cache
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 import logging
+import os
 from pathlib import Path
 import re
 import signal
 import socket
+import sys
 import threading
 import time
 from types import FrameType
@@ -43,7 +46,7 @@ PREFIX = '/ui/'
 CACHE_CONTROL = 'max-age=300'
 # Pages link the shared files as /ui/<file>?v={{asset}}; bump this when a file
 # in scripts/web/ changes, so browsers fetch the new copy at once.
-ASSET_VERSION = '46'
+ASSET_VERSION = '76'
 TYPES = {
     '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
@@ -61,6 +64,8 @@ PAGE_TAGS = (
 FILLED = ('.js',)
 # Larger request bodies are refused; no app takes more than a few KiB.
 MAX_BODY = 65536
+FILE_BLOCK = 256 * 1024
+BYTE_RANGE = re.compile(r'bytes=(\d*)-(\d*)')
 # A spin that returns this often lets a stop request end the loop.
 SPIN_TIMEOUT_SEC = 0.5
 SPIN_LOG_EVERY = 100
@@ -106,9 +111,20 @@ VALID_PREFIX = re.compile(r'/[a-z0-9-]+/')
 HEAD_TAG = re.compile(r'<head[^>]*>', re.I)
 
 
+def routes_version() -> str:
+    """
+    Return route.js's version: the asset version and a hash of the app addresses.
+
+    A browser keeps route.js as long as its version stands, so an app added to
+    config/apps.yaml must change it; otherwise the page cannot find the new app.
+    """
+    digest = hashlib.sha256(routes_json().encode()).hexdigest()[:8]
+    return f'{ASSET_VERSION}-{digest}'
+
+
 def base_tags(prefix: str) -> str:
     """Return the tags every page's head starts with: its base path and the app addresses."""
-    return f'<base href="{prefix}"><script src="ui/route.js?v={ASSET_VERSION}"></script>'
+    return f'<base href="{prefix}"><script src="ui/route.js?v={routes_version()}"></script>'
 
 
 def with_base(text: str, prefix: str) -> str:
@@ -221,6 +237,35 @@ def sibling_origin(origin: str | None, host: str | None, ports: Iterable[int]) -
     return None
 
 
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """
+    Return the (first, last) byte a Range header asks for, or None for the whole file.
+
+    One range is served; several, or a header that does not parse, read as no
+    range. Raises ValueError when the range starts at or past the end.
+    """
+    m = BYTE_RANGE.fullmatch((header or '').strip())
+    if m is None or not (m[1] or m[2]):
+        return None
+    if not m[1]:
+        length = min(int(m[2]), size)
+        if length == 0:
+            raise ValueError('empty range')
+        return size - length, size - 1
+    first = int(m[1])
+    last = min(int(m[2]), size - 1) if m[2] else size - 1
+    if m[2] and int(m[2]) < first:
+        return None
+    if first >= size:
+        raise ValueError('range past the end')
+    return first, last
+
+
+def file_sha256(path: Path) -> str:
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
 class AppHandler(BaseHTTPRequestHandler):
     """
     Request handler base for the car's apps.
@@ -236,6 +281,8 @@ class AppHandler(BaseHTTPRequestHandler):
     # Cache-Control for send() when the call gives none; None sends none.
     cache: str | None = None
     body: bytes = b''
+    # The largest request body this app takes; one that sends images raises it.
+    max_body: int = MAX_BODY
 
     def parse_request(self) -> bool:
         if not super().parse_request():
@@ -248,8 +295,8 @@ class AppHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length') or 0)
         except ValueError:
             length = -1
-        if length < 0 or length > MAX_BODY:
-            self.send_error(413 if length > MAX_BODY else 400)
+        if length < 0 or length > self.max_body:
+            self.send_error(413 if length > self.max_body else 400)
             self.close_connection = True
             return False
         self.body = self.rfile.read(length) if length else b''
@@ -273,6 +320,55 @@ class AppHandler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def send_file(
+        self, path: Path, kind: str, sha256: str = '', download: str | None = None
+    ) -> None:
+        """
+        Send a file in blocks, or the one byte range asked for; OSError when unreadable.
+
+        `sha256` is the whole file's hash, sent as X-Content-SHA256 and the ETag, so a
+        download resumed with If-Range starts over when the file changed.
+        """
+        with open(path, 'rb') as f:
+            size = os.fstat(f.fileno()).st_size
+            headers = {'Accept-Ranges': 'bytes'}
+            if sha256:
+                headers.update({'X-Content-SHA256': sha256, 'ETag': f'"{sha256}"'})
+            if download:
+                headers['Content-Disposition'] = f'attachment; filename="{download}"'
+            asked = self.headers.get('Range')
+            if self.headers.get('If-Range') not in (None, headers.get('ETag')):
+                asked = None
+            try:
+                part = byte_range(asked, size)
+            except ValueError:
+                self.send(416, b'', kind, headers={**headers, 'Content-Range': f'bytes */{size}'})
+                return
+            first, last = part or (0, size - 1)
+            self.send_response(200 if part is None else 206)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(last - first + 1))
+            if part is not None:
+                self.send_header('Content-Range', f'bytes {first}-{last}/{size}')
+            if self.cache:
+                self.send_header('Cache-Control', self.cache)
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.end_headers()
+            f.seek(first)
+            left = last - first + 1
+            try:
+                while left > 0:
+                    block = f.read(min(FILE_BLOCK, left))
+                    if not block:
+                        break
+                    self.wfile.write(block)
+                    left -= len(block)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            if left > 0:  # the client left, or the file shrank
+                self.close_connection = True
 
     def send_json(self, data: Any, code: int = 200, headers: dict[str, str] | None = None) -> None:
         self.send(code, json.dumps(data).encode(), 'application/json', headers=headers)
@@ -433,6 +529,16 @@ def ros_shutdown() -> None:
     rclpy.try_shutdown()
 
 
+class Server(ThreadingHTTPServer):
+    """A server that logs no traceback when a browser closes its connection."""
+
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def serve(
     port: int,
     handler: type[BaseHTTPRequestHandler],
@@ -451,8 +557,7 @@ def serve(
     runs after the server closes (ros_shutdown for a ROS app), then the spin
     thread is joined. ready gets the bound server, for tests and banners.
     """
-    server = ThreadingHTTPServer((bind, port), handler)
-    server.daemon_threads = True
+    server = Server((bind, port), handler)
     spinner = threading.Thread(target=spin, daemon=True) if spin else None
     if spinner is not None:
         spinner.start()

@@ -34,6 +34,7 @@ from battery_alert import Announcer, final_message  # noqa: E402, I100  sibling 
 import car_setup  # noqa: E402
 import features  # noqa: E402
 import netconfig  # noqa: E402
+import racecar_log  # noqa: E402
 from safe_shutdown import shutdown_sequence  # noqa: E402
 from sysinfo import (  # noqa: E402
     classify_ext5v,
@@ -66,7 +67,7 @@ PORT = apps.home_port()
 
 # Home page apps, from config/apps.yaml (racecar_neo_ros2_driver/apps.py). Core
 # apps start at boot, except Terminal, which starts when opened. Utilities
-# start when opened and stop with Clear apps. Starting and stopping needs
+# start when opened and stop with Clear Apps. Starting and stopping needs
 # scripts/polkit/49-racecar-dashboards.rules. `exclusive` utilities publish
 # /drive, so one runs at a time.
 APPS: list[dict[str, Any]] = apps.all_apps()
@@ -129,7 +130,7 @@ MONITORED = {
     'pit': {'topic': '/imu/lsm9ds1', 'label': 'PIT board', 'supervised': True},
     'throttle': {'topic': '/motor', 'label': 'Throttle', 'supervised': True},
     'mux': {'topic': '/mux_out', 'label': 'Mux', 'supervised': True},
-    'gamepad': {'topic': '/gamepad_drive', 'label': 'Gamepad', 'supervised': True},
+    'gamepad': {'topic': '/gamepad_drive', 'label': 'Controller', 'supervised': True},
     'imu_fusion': {'topic': '/imu/fused', 'label': 'IMU fusion', 'supervised': True},
     'lidar': {'topic': '/scan', 'label': 'RPLIDAR', 'supervised': True},
     'realsense': {'topic': '/camera/color', 'label': 'RealSense D435i', 'supervised': True},
@@ -988,6 +989,30 @@ def stall_view(report: dict[str, Any] | None, age: float | None) -> dict[str, An
     return {'label': label, 'status': status, 'detail': report.get('message', '')}
 
 
+def recording_banner(now: float | None = None) -> dict[str, Any] | None:
+    """
+    Return the recording banner state for every page, or None while nothing records.
+
+    A `racecar log` recording (CLI, Data Capture, Planner) has its elapsed time;
+    a calibration run holds only the record lease, so its time is None.
+    """
+    state = racecar_log.active_state()
+    now = time.time() if now is None else now
+    if state is not None:
+        kind = state.get('owner', 'cli')
+        return {
+            'owner': kind,
+            'owner_name': racecar_log.owner_name(kind),
+            'name': state.get('name', ''),
+            'elapsed_sec': max(0.0, now - float(state.get('started', now))),
+        }
+    held = racecar_log.lease_holder()
+    if held is None:
+        return None
+    kind, _, name = held.owner.partition(':')
+    return {'owner': kind, 'owner_name': held.name, 'name': name, 'elapsed_sec': None}
+
+
 def stall_banner(report: dict[str, Any] | None, age: float | None) -> dict[str, Any]:
     """
     Return the stall banner state for every page: tripped, cooldown, lockout or none.
@@ -1126,7 +1151,11 @@ def unit_states(units: list[str], run: Callable[..., Any] = subprocess.run) -> d
 
 def app_list(states: dict[str, str]) -> list[dict[str, Any]]:
     return [
-        {**app, 'state': states.get(app['unit'], 'unknown') if app['unit'] else 'unavailable'}
+        {
+            **app,
+            'state': states.get(app['unit'], 'unknown') if app['unit'] else 'unavailable',
+            'clearable': clearable(app),
+        }
         for app in APPS
     ]
 
@@ -1145,9 +1174,11 @@ def setup_view() -> dict[str, Any]:
 
 
 def driver_view() -> dict[str, Any] | None:
-    """Return who holds the drive lease (name, share), or None."""
-    found = drive_lease.holder()
-    return None if found is None else {'name': found.name, 'share': found.share}
+    """Return who holds the drive lease and who moves the car under it ('': nobody), or None."""
+    found, mover = drive_lease.holder(), drive_lease.mover()
+    if found is None:
+        return None
+    return {'name': found.name, 'share': found.share, 'moves': mover.name if mover else ''}
 
 
 def program_driving() -> str:
@@ -1199,13 +1230,30 @@ def open_app(target: str, run: Callable[..., Any] = subprocess.run) -> tuple[boo
     return True, f'{app["name"]} started.'
 
 
-# Units started at boot (racecar_neo_ros2_driver/units.py); Clear apps leaves them running.
+# Units started at boot (racecar_neo_ros2_driver/units.py); Clear Apps leaves them running.
 CORE_UNITS = frozenset(units.CORE)
+
+
+def clearable(app: dict[str, Any]) -> bool:
+    """Return whether the page may stop an app: it has a unit that boot does not start."""
+    return bool(app['unit']) and app['unit'] not in CORE_UNITS
+
+
+def clear_app(target: str, run: Callable[..., Any] = subprocess.run) -> tuple[bool, str]:
+    """Stop one app that boot does not start; a stopped one stays stopped."""
+    app = next((a for a in APPS if a['id'] == target and clearable(a)), None)
+    if app is None:
+        return False, RELOAD
+    error = _systemctl('stop', app['unit'], run)
+    if error:
+        log.warning('Stopping %s: %s', app['unit'], error)
+        return False, f'Could not stop {app["name"]}.'
+    return True, ''
 
 
 def clear_apps(run: Callable[..., Any] = subprocess.run) -> tuple[bool, str]:
     """Stop every running app not started at boot to free CPU; the boot apps keep running."""
-    units = [a['unit'] for a in APPS if a['unit'] and a['unit'] not in CORE_UNITS]
+    units = [a['unit'] for a in APPS if clearable(a)]
     states = unit_states(units, run)
     failed = False
     for unit in units:
@@ -1635,6 +1683,9 @@ class DashboardHandler(webui.AppHandler):
                     'setup': setup_view(),
                 },
             )
+        elif url.path == '/api/features':
+            # For Car Follow's Detections button; does not start the monitor.
+            self.send_json(features_view())
         elif url.path == '/api/battery':
             origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
             cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}
@@ -1643,6 +1694,10 @@ class DashboardHandler(webui.AppHandler):
             origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
             cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}
             self.send_json({'driver': driver_view()}, 200, cors)
+        elif url.path == '/api/recording':
+            origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
+            cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}
+            self.send_json({'recording': recording_banner()}, 200, cors)
         elif url.path == '/api/stall':
             origin = lab_origin(self.headers.get('Origin'), self.headers.get('Host'))
             cors = {'Access-Control-Allow-Origin': origin, 'Vary': 'Origin'} if origin else {}
@@ -1725,7 +1780,7 @@ class DashboardHandler(webui.AppHandler):
                 return
             self.send_json(netconfig.ping_test(), 200)
             return
-        if self.path not in ('/api/open', '/api/override', '/api/feature'):
+        if self.path not in ('/api/open', '/api/override', '/api/feature', '/api/clear-app'):
             self.send_error(404)
             return
         try:
@@ -1743,9 +1798,10 @@ class DashboardHandler(webui.AppHandler):
         if self.path == '/api/override':
             self._override(action)
             return
-        ok, message = open_app(target)
+        clear = self.path == '/api/clear-app'
+        ok, message = clear_app(target) if clear else open_app(target)
         _refresh_apps()
-        log.info('open %s: %s', target, message)
+        log.info('%s %s: %s', 'clear' if clear else 'open', target, message)
         self.send_json({'ok': ok, 'message': message}, 200 if ok else 400)
 
     def _camera(self, name: str, panel: bool = False) -> None:

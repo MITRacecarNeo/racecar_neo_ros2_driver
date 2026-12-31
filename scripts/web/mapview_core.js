@@ -9,8 +9,9 @@
      mv.fit(grid)       center and zoom so the grid fills the canvas
      mv.frame(fn)       clear, apply the rotation, run fn(ctx), restore, then the scale bar
      mv.drawGrid, drawCar, drawOrigin, drawLine, drawDots: the layers a page picks from
-     mv.tool = { start(w), move(w), end(start, end) } turns one-finger drags into a tool
-       (the page clears it; end gets null when the drag was too short)
+     mv.tool = { start(w), move(w), end(start, end), cancel(w) } turns one-finger drags into a
+       tool (the page clears it; end gets null when the drag was too short; cancel instead of
+       end when a second finger comes down)
      mv.pick(w)         when set and no tool is on: a press at w may return a tool for
                         that one drag (a marker to tap or move), or null to pan
      mv.bindButtons({ zin, zout, center, rotl, rotr, carup }, () => [x, y] | null)
@@ -143,11 +144,14 @@
       const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50];
       const m = steps.find((s) => s * view.scale >= 60) || 50;
       const len = m * view.scale * d, x = (mv.scaleLeft() + 14) * d, y = canvas.height - 16 * d;
-      ctx.strokeStyle = css('--rcn-paper'); ctx.fillStyle = css('--rcn-paper'); ctx.lineWidth = 2 * d;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.moveTo(x, y - 5 * d); ctx.lineTo(x, y);
-      ctx.moveTo(x + len, y - 5 * d); ctx.lineTo(x + len, y); ctx.stroke();
-      ctx.font = `600 ${12 * d}px Barlow, Arial, sans-serif`;
-      ctx.fillText(m >= 1 ? `${m} m` : `${m * 100} cm`, x, y - 8 * d);
+      const text = m >= 1 ? `${m} m` : `${m * 100} cm`;
+      ctx.font = `600 ${12 * d}px Barlow, Arial, sans-serif`; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(x, y - 5 * d); ctx.lineTo(x, y); ctx.lineTo(x + len, y); ctx.lineTo(x + len, y - 5 * d);
+      // A dark edge keeps it readable on white walls.
+      ctx.strokeStyle = css('--map-unknown'); ctx.lineWidth = 6 * d; ctx.stroke();
+      ctx.lineWidth = 4 * d; ctx.strokeText(text, x, y - 8 * d);
+      ctx.strokeStyle = ctx.fillStyle = css('--rcn-paper'); ctx.lineWidth = 2 * d; ctx.stroke();
+      ctx.fillText(text, x, y - 8 * d);
     }
     // Clear, rotate about the center, draw the page's layers, then the scale bar on top.
     mv.frame = (layers) => {
@@ -172,6 +176,7 @@
     canvas.addEventListener('pointerdown', (e) => {
       canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.offsetX, e.offsetY]);
+      if (pointers.size > 1) dropDrag();  // two fingers move the map
       if (!mv.tool && mv.pick && pointers.size === 1) {
         const once = mv.pick(mv.toWorld(e.offsetX, e.offsetY));
         if (once) { once.once = true; mv.tool = once; }
@@ -210,8 +215,18 @@
       }
       mv.redraw();
     });
+    function dropDrag() {
+      if (!drag) return;
+      const { start } = drag, tool = mv.tool;
+      drag = null;
+      if (!tool) return;
+      if (tool.once) mv.tool = null;
+      if (tool.cancel) tool.cancel(start);
+      mv.redraw();
+    }
     function pointerEnd(e) {
       pointers.delete(e.pointerId);
+      if (e.type === 'pointercancel') dropDrag();
       if (pointers.size < 2) pinch = null;
       if (mv.tool && drag && pointers.size === 0) {
         const done = drag, tool = mv.tool;

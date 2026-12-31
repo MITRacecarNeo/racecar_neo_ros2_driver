@@ -5,7 +5,7 @@ Student library and labs on the car, behind `racecar library install` and `statu
 The library is cloned as root at the tag in config/student_library.yaml into
 /opt/racecar-neo/library-<tag>/, so students cannot edit it, and its library/
 folder is linked at ~/jupyter_ws/racecar-neo/library. Older tags stay beside
-it. The labs repo's labs/ folder, at the tip of its branch, is unpacked into
+it. The labs repo's labs/ folder, at its pinned tag, is unpacked into
 ~/jupyter_ws/racecar-neo/labs from a bare clone kept in
 ~/.cache/racecar-neo/labs.git. A labs folder already there, or a library that
 is a real folder rather than the link, is moved to
@@ -50,7 +50,7 @@ def load_pin(path: Path | None = None) -> dict[str, Any]:
         'library_repo': data['library']['repo'],
         'tag': data['library']['tag'],
         'labs_repo': data['labs']['repo'],
-        'branch': data['labs']['branch'],
+        'labs_tag': data['labs']['tag'],
     }
 
 
@@ -165,7 +165,7 @@ def install_labs(
     cache: Path,
 ) -> None:
     """
-    Put the repo's labs/ folder at jws/labs from the branch tip, one level deep.
+    Put the repo's labs/ folder at jws/labs at the pinned tag, one level deep.
 
     The repo is kept as a bare clone in `cache` (fetched on later installs);
     only its labs/ folder is unpacked, stamped with the version. An existing
@@ -177,30 +177,29 @@ def install_labs(
     if tmp.exists():
         raise RuntimeError(f'{tmp} is left from an earlier run; move it away and retry')
     git = ['git', '--git-dir', str(cache)]
-    branch = pin['branch']
+    tag = pin['labs_tag']
     if (cache / 'HEAD').is_file():
         _git(run, [*git, 'fetch', '--quiet', '--tags', 'origin', '+refs/heads/*:refs/heads/*'])
     else:
         cache.parent.mkdir(parents=True, exist_ok=True)
         _git(run, ['git', 'clone', '--quiet', '--bare', pin['labs_repo'], str(cache)])
-    version = _git(run, [*git, 'describe', '--tags', '--always', branch])
-    commit = _git(run, [*git, 'rev-parse', branch])
+    commit = _git(run, [*git, 'rev-parse', f'{tag}^{{commit}}'])
     tmp.mkdir()
     archive = jws / '.labs.tar'
-    _git(run, [*git, 'archive', '--format=tar', '-o', str(archive), branch, 'labs'])
+    _git(run, [*git, 'archive', '--format=tar', '-o', str(archive), tag, 'labs'])
     try:
         _git(run, ['tar', '-xf', str(archive), '-C', str(tmp)])
     finally:
         archive.unlink(missing_ok=True)
     if not (tmp / 'labs').is_dir():
-        raise RuntimeError(f'no labs/ folder in {pin["labs_repo"]} at {branch}')
-    (tmp / 'labs' / VERSION_FILE).write_text(f'{version}\n{commit}\n{pin["labs_repo"]} {branch}\n')
+        raise RuntimeError(f'no labs/ folder in {pin["labs_repo"]} at {tag}')
+    (tmp / 'labs' / VERSION_FILE).write_text(f'{tag}\n{commit}\n{pin["labs_repo"]}\n')
     if labs.exists() or labs.is_symlink():
         moved = move_to_backups(labs, 'labs', backups, now, run)
         say(f'moved the old labs folder to {moved}')
     os.rename(tmp / 'labs', labs)
     tmp.rmdir()
-    say(f'labs {version} installed in {labs}')
+    say(f'labs {tag} installed in {labs}')
 
 
 def select_if_unset(lib_link: Path, pth: Path, say: Callable[[str], None]) -> None:
@@ -221,7 +220,7 @@ def cmd_install(args: argparse.Namespace, run: Run = subprocess.run) -> int:
     now = time.time()
     labs_wanted = not args.no_labs and not (args.labs_if_missing and (jws / 'labs').exists())
     if not reachable(pin['library_repo'], pin['tag'], run) or (
-        labs_wanted and not reachable(pin['labs_repo'], pin['branch'], run)
+        labs_wanted and not reachable(pin['labs_repo'], pin['labs_tag'], run)
     ):
         print(
             'Cannot reach GitHub for the student library and labs. Connect the car to the '
@@ -253,7 +252,7 @@ def status_lines(
     linked = os.readlink(link) if link.is_symlink() else ('folder' if link.exists() else 'none')
     labs = jws / 'labs'
     return [
-        f'pinned    library {pin["tag"]}, labs {pin["branch"]}',
+        f'pinned    library {pin["tag"]}, labs {pin["labs_tag"]}',
         f'installed {", ".join(installed) or "none"} (in {root})',
         f'library   {link} -> {linked}',
         f'labs      {describe(labs, run) if labs.exists() else "none"}',
@@ -269,7 +268,7 @@ def cmd_status(_args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='racecar library', description=__doc__.split('\n\n')[0])
     sub = parser.add_subparsers(dest='cmd', required=True)
-    inst = sub.add_parser('install', help='install the pinned library and the labs')
+    inst = sub.add_parser('install', help='install the pinned library and labs')
     inst.add_argument('--tag', help='library tag to install instead of the pinned one')
     inst.add_argument('--no-labs', action='store_true', help='leave the labs folder as is')
     inst.add_argument(

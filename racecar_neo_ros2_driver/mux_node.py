@@ -20,21 +20,30 @@ session number arrives. /mux/override_active (latched) reports the state.
 A student program's /drive commands are dropped while another source holds
 the drive lease (drive_lease.ProgramFilter), so a program started second does
 not drive against it.
+
+/mux/state (latched JSON) reports the source being forwarded, the bumpers and
+the speed caps in effect, on change and twice a second. It is a report only:
+nothing in the drive path reads it.
 """
 
 from collections.abc import Sequence
 from enum import auto, Enum
+import json
 import time
 from typing import Any
 
 from ackermann_msgs.msg import AckermannDriveStamped
+from diagnostic_msgs.msg import DiagnosticStatus
 from racecar_neo_ros2_driver.drive_lease import ProgramFilter
 from racecar_neo_ros2_driver.params import declare_params
 from racecar_neo_ros2_driver.qos import LATCHED, SENSOR_LATEST
+from racecar_neo_ros2_driver.simlink import speed_caps
 from racecar_neo_ros2_driver.spin import run_node
+from racecar_neo_ros2_driver.throttle_node import status_mode
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Bool, Float32MultiArray, UInt32
+from std_msgs.msg import Bool, Float32MultiArray, String, UInt32
+import yaml
 
 
 class SafetyOverride:
@@ -236,6 +245,41 @@ def select_command[T](
     return latest[0]
 
 
+STATE_PERIOD_SEC = 0.5
+
+
+def mux_state(
+    mode: MuxMode,
+    bumpers: tuple[bool, bool],
+    speed_cap: float | None,
+    mapping_cap: float | None,
+) -> dict[str, Any]:
+    """
+    Return the /mux/state report without its stamp.
+
+    bumpers: LB and RB as held on a live gamepad.
+    speed_cap, mapping_cap: fractions of full scale, None while off.
+    """
+    caps = [c for c in (speed_cap, mapping_cap) if c is not None]
+    lb, rb = bumpers
+    return {
+        'source': mode.name.lower(),
+        'twin': False,
+        'sim_publishers': 0,
+        'rb': rb,
+        'lb': lb,
+        'rb_wait_release': False,
+        'guard': {'active': False, 'range_m': None},
+        'cap': {
+            'sim': None,
+            'speed': speed_cap,
+            'mapping': mapping_cap,
+            'applied': min(caps) if caps and mode != MuxMode.IDLE else None,
+        },
+        'rc': None,
+    }
+
+
 # Parameters and their defaults; values come from the launch YAML.
 DEFAULTS: dict[str, Any] = {
     'gamepad_enable_button': 4,
@@ -327,6 +371,17 @@ class MuxNode(Node):
                 self._rc_channels_cb,
                 qos,
             )
+
+        self._state_pub = self.create_publisher(String, '/mux/state', LATCHED)
+        self._state: dict[str, Any] = {}
+        self._state_at = 0.0
+        self._mapping = False
+        try:
+            self._speed_cap, self._mapping_cap = speed_caps()
+        except (OSError, yaml.YAMLError, AttributeError) as exc:
+            self._speed_cap = self._mapping_cap = None
+            self.get_logger().warn(f'Speed caps unknown; /mux/state reports none: {exc}')
+        self.create_subscription(DiagnosticStatus, '/autonomy/status', self._status_cb, LATCHED)
 
         self.create_timer(1.0 / publish_rate, self._publish)
 
@@ -444,6 +499,30 @@ class MuxNode(Node):
             return MuxMode.GAMEPAD
         return MuxMode.AUTONOMY
 
+    def _status_cb(self, msg: DiagnosticStatus) -> None:
+        self._mapping = status_mode(msg) == 'mapping'
+
+    def _bumpers(self, now: float) -> tuple[bool, bool]:
+        joy = self._latest_joy
+        if joy is None or (now - self._joy_stamp) > self._joy_timeout:
+            return False, False
+        held = [i < len(joy.buttons) and bool(joy.buttons[i])
+                for i in (self._gamepad_btn, self._auto_btn)]  # fmt: skip
+        return held[0], held[1]
+
+    def _report(self, mode: MuxMode, now: float) -> None:
+        """Publish /mux/state when it changed or STATE_PERIOD_SEC has passed."""
+        state = mux_state(
+            mode,
+            self._bumpers(now),
+            self._speed_cap,
+            self._mapping_cap if self._mapping else None,
+        )
+        if state == self._state and now - self._state_at < STATE_PERIOD_SEC:
+            return
+        self._state, self._state_at = state, now
+        self._state_pub.publish(String(data=json.dumps({**state, 'stamp': time.time()})))
+
     def _publish(self) -> None:
         now = time.monotonic()
         out = AckermannDriveStamped()
@@ -460,6 +539,7 @@ class MuxNode(Node):
             if joy_mode is None:
                 self._pub.publish(out)
                 self._last_mode = MuxMode.IDLE
+                self._report(MuxMode.IDLE, now)
                 return
             mode = joy_mode
 
@@ -478,6 +558,7 @@ class MuxNode(Node):
             self._last_mode = mode
 
         self._pub.publish(out)
+        self._report(mode, now)
 
 
 def main(args: list[str] | None = None) -> None:

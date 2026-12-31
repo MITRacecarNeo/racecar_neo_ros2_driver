@@ -3,9 +3,9 @@
 Guided first setup of a car, behind `racecar setup car`.
 
 After `setup_all.sh` and its reboot, this walks a new car through every step
-that needs a person, in order: identity and hostname, hardware, the NVMe
-drive, the access point, a reboot, firmware, the ESC, software extras,
-measurements, calibration, health, and the car record. Each step has a check
+that needs a person, in order: hardware, the NVMe drive, identity and
+hostname, the access point, a reboot, firmware, software extras, the ESC,
+measurements, the car record, calibration, health, and a backup. Each step has a check
 that reads the car's state, so the checklist shows what is already done and
 the tool can stop and start again at any point. A step is done when its check
 passes or the operator marks it done (`racecar setup car done STEP`).
@@ -34,6 +34,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -47,9 +48,11 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from racecar_neo_ros2_driver import car_profile, fileio  # noqa: E402, I100
+from racecar_neo_ros2_driver import car_profile, data_root, fileio  # noqa: E402, I100
+from racecar_neo_ros2_driver.check_words import STEP_NAMES  # noqa: E402
 from racecar_neo_ros2_driver.paths import config_dir, student_library  # noqa: E402
 from racecar_neo_ros2_driver.term import paint, use_color  # noqa: E402
+import car_model  # noqa: E402, I100
 import sysinfo  # noqa: E402
 
 HOSTNAME_BASE = 'racecar-neo'
@@ -95,9 +98,9 @@ MEASURED_FRAMES: tuple[tuple[str, str], ...] = (
     ('laser_x_mm', 'Lidar center ahead of the rear axle (mm)'),
     ('laser_z_mm', 'Lidar scan plane above the floor (mm)'),
     ('camera_front_x_mm', 'Camera front face ahead of the rear axle (mm)'),
-    ('imu_x_mm', 'IMU board center ahead of the rear axle (mm)'),
-    ('imu_y_mm', 'IMU board center left of the car center (mm)'),
-    ('imu_z_mm', 'IMU board above the floor (mm)'),
+    ('imu_x_mm', 'LSM9DS1 IMU center ahead of the rear axle (mm)'),
+    ('imu_y_mm', 'LSM9DS1 IMU center left of the car center (mm)'),
+    ('imu_z_mm', 'LSM9DS1 IMU above the floor (mm)'),
 )
 
 
@@ -158,7 +161,31 @@ class Car:
         return self._once('about', lambda: fetch_json(f'http://127.0.0.1:{HOME_PORT}/api/about'))
 
     def data_root(self) -> str:
-        return self._once('root', lambda: read_text(Path('/run/racecar/data_root')).strip())
+        return self._once('root', lambda: read_text(data_root.RUN_FILE).strip())
+
+    def drive(self) -> Any:
+        import racecar_disk
+
+        return self._once('drive', racecar_disk.read_drive)
+
+    def drive_state(self) -> str:
+        import racecar_disk
+
+        return racecar_disk.situation(self.drive())
+
+    def calibrations(self) -> dict[str, str]:
+        """Return each calibration's state: calibrated, stock or default."""
+        rows = self._once('cal', lambda: load_calibrate().status_rows(config_dir()))
+        return {key: state for key, state, _ in rows}
+
+
+def load_calibrate() -> Any:
+    folder = str(HERE / 'calibration')
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import calibrate
+
+    return calibrate
 
 
 def car_yaml() -> Path:
@@ -232,7 +259,7 @@ def check_identity(car: Car) -> Result:
         return Result(False, 'not set')
     want = f'{HOSTNAME_BASE}-{car_id}'
     if car.static_hostname() != want:
-        return Result(False, f'hostname {car.static_hostname() or "?"}, needs {want}')
+        return Result(False, f'hostname not set to {want}')
     nickname = f' ({info["nickname"]})' if info.get('nickname') else ''
     return Result(True, f'{info["name"]}{nickname}, number {car_id}, {want}')
 
@@ -246,13 +273,20 @@ def check_hardware(car: Car) -> Result:
     return Result(True, '')
 
 
+DRIVE_STATES = {
+    'none': 'no drive found',
+    'ready': 'not in use',
+    'ours': 'not mounted',
+    'blank': 'blank drive',
+    'other': 'holds other data',
+}
+
+
 def check_nvme(car: Car) -> Result:
-    if not Path('/dev/nvme0n1').exists():
-        return Result(False, 'no drive found')
-    root = car.data_root()
-    if root.startswith('/mnt/nvme'):
+    state, root = car.drive_state(), car.data_root()
+    if state == 'ready' and root.startswith('/mnt/nvme'):
         return Result(True, root)
-    return Result(False, 'not set up')
+    return Result(False, DRIVE_STATES[state])
 
 
 def check_access_point(car: Car) -> Result:
@@ -260,7 +294,8 @@ def check_access_point(car: Car) -> Result:
     if car_id is None:
         return Result(False, 'needs the car number')
     if net.get('RACECAR_AP_ID') != str(car_id):
-        return Result(False, f'set for car {net.get("RACECAR_AP_ID") or "none"}')
+        other = net.get('RACECAR_AP_ID')
+        return Result(False, f'set for car {other}' if other else 'not set up')
     if 'racecar-neo-ap' not in car.active_connections():
         return Result(False, 'not running')
     return Result(True, f'racecar-neo-{car_id}')
@@ -269,27 +304,28 @@ def check_access_point(car: Car) -> Result:
 def reboot_reasons(car: Car) -> list[str]:
     reasons = []
     if car.static_hostname() and car.static_hostname() != car.hostname():
-        reasons.append(f'hostname {car.static_hostname()}')
+        reasons.append('the new hostname')
     fstab = read_text(Path('/etc/fstab'))
-    if '/mnt/nvme' in fstab and not car.data_root().startswith('/mnt/nvme'):
-        reasons.append('NVMe mount')
+    waiting = '/mnt/nvme' in fstab and not car.data_root().startswith('/mnt/nvme')
+    if waiting or data_root.REBOOT_FILE.exists():
+        reasons.append('the NVMe drive')
     return reasons
 
 
 def check_reboot(car: Car) -> Result:
     reasons = reboot_reasons(car)
     if reasons:
-        return Result(False, 'needed for ' + ', '.join(reasons))
+        return Result(False, 'needed for ' + ' and '.join(reasons))
     return Result(True, '')
 
 
 def check_firmware(car: Car) -> Result:
     want = str(pinned().get('teensy', {}).get('version', ''))
     if not want:
-        return Result(False, 'no version pin. Run: racecar build')
+        return Result(False, 'required version unknown. Run racecar build in a terminal')
     have = car.about().get('firmware')
     if not have:
-        return Result(False, 'no version read. Is teleop running?', unknown=True)
+        return Result(False, 'no version read. Restart teleop', unknown=True)
     if have != want:
         return Result(False, f'{have} installed, {want} needed')
     return Result(True, have)
@@ -300,9 +336,7 @@ def check_esc(car: Car) -> Result:
     missing = [f for f in ESC_FIELDS if not record.get(f)]
     if missing:
         return Result(False, 'not recorded')
-    return Result(
-        True, f'program {record["esc_program"]}, calibrated {record["esc_calibration_date"]}'
-    )
+    return Result(True, f'recorded, throttle calibration {record["esc_calibration_date"]}')
 
 
 def realsense_firmware() -> str:
@@ -312,13 +346,20 @@ def realsense_firmware() -> str:
     return found[-1] if found else ''
 
 
+def older(have: str, want: str) -> bool:
+    """Return whether version `have` is older than `want`; False when either is unknown."""
+    if not have or not want:
+        return False
+    return [int(n) for n in have.split('.')] < [int(n) for n in want.split('.')]
+
+
 def check_extras(car: Car) -> Result:
     problems = []
     if student_library() is None:
-        problems.append('library not installed')
+        problems.append('student library not installed')
     want = str(pinned().get('realsense', {}).get('version', ''))
     have = realsense_firmware()
-    if have and have != want:
+    if older(have, want):
         problems.append(f'camera firmware {have} installed, {want} needed')
     if problems:
         return Result(False, ', '.join(problems))
@@ -329,45 +370,61 @@ def check_measurements(car: Car) -> Result:
     return Result(False, 'not confirmed')
 
 
+def open_calibrations(car: Car) -> list[str]:
+    """Return the required calibrations with no values, stock or measured."""
+    optional = {s.key for s in load_calibrate().STEPS if s.optional}
+    return [k for k, s in car.calibrations().items() if s == 'default' and k not in optional]
+
+
+def stock_choices(car: Car) -> list[str]:
+    """Return the calibrations without values that have stock ones."""
+    stock = load_calibrate().stock
+    return [k for k, s in car.calibrations().items() if s == 'default' and stock.values(k)]
+
+
 def check_calibration(car: Car) -> Result:
-    sys.path.insert(0, str(HERE / 'calibration'))
-    import calibrate
-
-    open_steps = [
-        key
-        for step, (key, state, _) in zip(
-            calibrate.STEPS, calibrate.status_rows(config_dir()), strict=True
-        )
-        if not step.optional and state != 'calibrated'
-    ]
-    if open_steps:
-        return Result(False, 'not calibrated: ' + ', '.join(open_steps))
-    return Result(True, '')
+    left = open_calibrations(car)
+    if left:
+        return Result(False, 'not calibrated: ' + ', '.join(STEP_NAMES[k] for k in left))
+    on_stock = [STEP_NAMES[k] for k, state in car.calibrations().items() if state == 'stock']
+    return Result(True, f'stock values: {", ".join(on_stock)}' if on_stock else '')
 
 
-def newest_health(root: Path) -> dict[str, Any] | None:
+HEALTH_NEEDED = ('power', 'link')
+HEALTH_GROUPS = (*HEALTH_NEEDED, 'nvme')
+
+
+def newest_health(root: Path) -> dict[str, tuple[str, bool]]:
+    """Return (time, failed) of each health check from this car's newest report that holds it."""
+    found: dict[str, tuple[str, bool]] = {}
     for path in sorted(root.glob('*/report.json'), reverse=True):
         try:
-            return dict(json.loads(path.read_text()))
+            report = dict(json.loads(path.read_text()))
         except (OSError, ValueError):
             continue
-    return None
+        if not sysinfo.own_report(report):
+            continue
+        for group in HEALTH_GROUPS:
+            mine = [c for c in report.get('checks', []) if c.get('group') == group]
+            if mine and group not in found:
+                failed = any(c.get('status') == 'FAIL' for c in mine)
+                found[group] = (str(report.get('time', '')), failed)
+        if len(found) == len(HEALTH_GROUPS):
+            break
+    return found
 
 
 def check_health(car: Car) -> Result:
     from racecar_neo_ros2_driver.data_root import data_dir
 
-    report = newest_health(data_dir('health'))
-    if report is None:
-        return Result(False, 'no report')
-    groups = {c.get('group') for c in report.get('checks', [])}
-    stamp = f'last report ({report.get("time", "")})'
-    if report.get('result') == 'FAIL':
-        return Result(False, f'{stamp} failed')
-    missing = sorted({'power', 'link'} - groups)
+    found = newest_health(data_dir('health'))
+    failed = [f'{group} failed ({when})' for group, (when, bad) in found.items() if bad]
+    if failed:
+        return Result(False, ', '.join(failed))
+    missing = [group for group in HEALTH_NEEDED if group not in found]
     if missing:
-        return Result(False, f'no {" or ".join(missing)} check in the {stamp}')
-    return Result(True, str(report.get('time', '')))
+        return Result(False, f'{" and ".join(missing)} not run')
+    return Result(True, f'passed {min(when for when, _ in found.values())}')
 
 
 def check_record(car: Car) -> Result:
@@ -422,12 +479,19 @@ def run_identity(car: Car) -> int:
 
 def run_hardware(car: Car) -> int:
     print('Turn the car off before you fit a part.')
-    print('If the gamepad fails, unplug its receiver and plug it back in.')
+    print('If the controller is missing, unplug its receiver and plug it back in.')
     return shell('status', '--quick', '--section', 'devices')
 
 
 def run_nvme(car: Car) -> int:
-    return shell('disk', 'setup')
+    if 'serial' not in ANSWERS:
+        return shell('disk', 'setup')
+    argv = ['--yes']
+    if ANSWERS.get('erase') == 'y':
+        argv.append(f'--erase={shlex.quote(ANSWERS["serial"])}')
+    if ANSWERS.get('copy') == 'y':
+        argv.append('--copy')
+    return shell('disk', 'setup', *argv)
 
 
 def run_access_point(car: Car) -> int:
@@ -514,7 +578,7 @@ def run_firmware(car: Car) -> int:
             print(f'Firmware {version} is running.')
             return 0
         time.sleep(1.0)
-    print('The board did not report the new version. Is teleop running?')
+    print('The board did not report the new version. Restart teleop.')
     return 1
 
 
@@ -537,10 +601,12 @@ def run_extras(car: Car) -> int:
     code = 0
     if student_library() is None:
         code |= shell('library', 'install')
-    want = pinned().get('realsense', {})
-    have = realsense_firmware()
-    if have and have != str(want.get('version')):
+    want = str(pinned().get('realsense', {}).get('version', ''))
+    if older(realsense_firmware(), want):
         code |= shell('setup', 'realsense')
+    if car_model.model_path() is None:
+        # The page works without the model, so the step is done without it too.
+        shell('setup', 'model')
     return code
 
 
@@ -567,13 +633,24 @@ def run_measurements(car: Car) -> int:
             car_profile.write_values(
                 'frames', changed, '# Per-car values; written by racecar setup car.\n'
             )
-            print('Apply it: racecar service restart teleop')
+            print('To apply it, run: racecar service restart teleop')
     mark(car, 'measurements', 'user', note='stock' if keep else 'measured')
     return 0
 
 
 def run_calibration(car: Car) -> int:
-    code = shell('calibrate')
+    choices = stock_choices(car)
+    if choices:
+        names = ', '.join(STEP_NAMES[k] for k in choices)
+        print('Calibrating every step by hand takes up to 30 minutes.')
+        answer = ask(f'Use the stock values for {names}? [Y/n]', '', 'stock').lower()
+        if not answer.startswith('n'):
+            code = shell('calibrate', 'stock', *choices, '--yes')
+            if code or 'stock' in ANSWERS:
+                return code
+            car = Car(car.run)
+    left = open_calibrations(car)
+    code = shell('calibrate', *left) if left else 0
     return code or shell('calibrate', 'check')
 
 
@@ -604,32 +681,37 @@ def run_finish(car: Car) -> int:
     return shell('status', '--quick')
 
 
+# In order: groups on the page follow one another in the same sequence.
 STEPS: tuple[Step, ...] = (
-    Step('identity', 'Car identity', check_identity, run_identity),
     Step('hardware', 'Hardware connection check', check_hardware, run_hardware),
     Step('nvme', 'NVMe data drive', check_nvme, run_nvme),
+    Step('identity', 'Car identity', check_identity, run_identity),
     Step('access_point', 'Access point', check_access_point, run_access_point),
     Step('reboot', 'Reboot', check_reboot, run_reboot),
     Step('firmware', 'Teensy firmware', check_firmware, run_firmware),
-    Step('esc', 'ESC setup', check_esc, run_esc),
     Step('extras', 'Student library and camera firmware', check_extras, run_extras),
+    Step('esc', 'ESC setup', check_esc, run_esc),
     Step('measurements', 'Car geometry', check_measurements, run_measurements),
-    Step('calibration', 'Sensor calibration', check_calibration, run_calibration),
-    Step('health', 'Hardware health check', check_health, run_health),
     Step('record', 'Car record', check_record, run_record),
+    Step('calibration', 'Car calibration', check_calibration, run_calibration),
+    Step('health', 'Hardware health check', check_health, run_health),
     Step('finish', 'Profile backup', check_finish, run_finish),
 )
 STEP_KEYS = [s.key for s in STEPS]
-# The Car Profile Setup page: tiles in these groups. Sensor calibration has
-# its own page.
-STEP_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ('Identity and network', ('identity', 'access_point', 'reboot')),
-    ('Hardware and storage', ('hardware', 'nvme')),
-    ('Firmware and software', ('firmware', 'extras')),
-    ('Drive train', ('esc',)),
-    ('Car details', ('measurements', 'record')),
-    ('Health and finish', ('health', 'finish')),
+# The Car Profile Setup page: one column per group, (title, icon, steps).
+STEP_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ('Hardware', 'board', ('hardware', 'nvme')),
+    ('Identity and Network', 'wifi', ('identity', 'access_point', 'reboot')),
+    ('Software', 'code', ('firmware', 'extras')),
+    ('Car Details', 'car', ('esc', 'measurements', 'record')),
+    ('Calibration', 'target', ('calibration',)),
+    ('Finish', 'check', ('health', 'finish')),
 )
+# Steps that wait for others.
+NEEDS = {
+    'access_point': ('identity',),
+    'finish': tuple(k for k in STEP_KEYS if k != 'finish'),
+}
 # About how long each step takes, shown before it runs.
 STEP_TIME = {
     'identity': 'about 5 seconds',
@@ -642,9 +724,36 @@ STEP_TIME = {
     'esc': 'about 15 minutes at the car',
     'measurements': 'about 10 minutes with a tape measure',
     'record': 'about 5 minutes',
+    'calibration': 'up to 30 minutes to calibrate by hand',
     'health': 'about 2 minutes',
     'finish': 'about 10 seconds',
 }
+
+
+def step_note(car: Car, key: str) -> str:
+    """Return what a step found on this car, shown before it runs."""
+    if key != 'nvme' or car.drive() is None:
+        return ''
+    import racecar_disk
+
+    drive = car.drive()
+    text = f'{drive.model}, {racecar_disk.human(drive.size)}'
+    if car.drive_state() == 'other':
+        text += f'. Contents: {racecar_disk.contents(drive) or "unknown"}'
+    return text
+
+
+def drive_fields(car: Car) -> list[dict[str, str]]:
+    drive, state = car.drive(), car.drive_state()
+    if drive is None:
+        return []
+    fields = [field('serial', 'Serial', drive.serial, 'hidden')]
+    if state == 'other':
+        fields.append(field('erase', 'Erase everything on this drive', 'n', 'must'))
+    home = data_root.fallback()
+    if state != 'ready' and home.is_dir() and any(home.iterdir()):
+        fields.append(field('copy', 'Copy the car data from the SD card', 'y', 'yes-no'))
+    return fields
 
 
 def field(key: str, label: str, value: Any, kind: str = 'text') -> dict[str, str]:
@@ -652,7 +761,11 @@ def field(key: str, label: str, value: Any, kind: str = 'text') -> dict[str, str
 
 
 def step_fields(car: Car, key: str) -> list[dict[str, str]]:
-    """Return the questions a step asks, with current values; kind: text, number, yes-no."""
+    """
+    Return the questions a step asks, with current values.
+
+    kind: text, number, yes-no, must (a yes the step cannot run without), hidden.
+    """
     info = car.info()
     record = info.get('record') or {}
     if key == 'identity':
@@ -673,6 +786,12 @@ def step_fields(car: Car, key: str) -> list[dict[str, str]]:
         stock = load_frames(config_dir())
         keep = field('stock', 'Keep the stock geometry', 'y', 'yes-no')
         return [keep] + [field(k, label, stock.get(k), 'number') for k, label in MEASURED_FRAMES]
+    if key == 'nvme':
+        return drive_fields(car)
+    if key == 'calibration':
+        return (
+            [field('stock', 'Use the stock values', 'y', 'hidden')] if stock_choices(car) else []
+        )
     if key == 'reboot':
         return [field('reboot', 'Reboot the car now', 'yes', 'hidden')]
     return []

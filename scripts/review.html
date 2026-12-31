@@ -1,0 +1,1254 @@
+<!doctype html>
+<html lang="en" data-app="Data Review" data-keep>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RACECAR Neo Data Review</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
+<script type="importmap">
+{ "imports": {
+  "three": "./ui/vendor/three/three.module.min.js?v={{asset}}",
+  "three/addons/": "./ui/vendor/three/"
+} }
+</script>
+<style>
+main { max-width: 1200px; margin: 0 auto; padding: var(--rcn-space-4); }
+main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
+[hidden] { display: none !important; }
+.rcn-section > :first-child { margin-top: 0; }
+.rcn-section > :last-child { margin-bottom: 0; }
+.fl { display: block; margin: 0 0 var(--rcn-space-1); font-weight: 600; }
+.rcn-input { width: 100%; box-sizing: border-box; }
+select.rcn-input { padding: 4px 8px; }
+textarea.rcn-input { resize: vertical; min-height: 60px; margin-top: var(--rcn-space-3); }
+.unit { position: relative; }
+.unit .rcn-input { padding-right: 32px; }
+.unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--rcn-text-muted); pointer-events: none; }
+.err { color: var(--rcn-error); margin-top: var(--rcn-space-2); }
+.err:empty { display: none; }
+.busy { opacity: 0.5; pointer-events: none; }
+.line { display: flex; align-items: center; gap: var(--rcn-space-2); flex-wrap: wrap; }
+.line b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line .grow { flex: 1; min-width: 0; }
+#back .rcn-icon { transform: rotate(90deg); }
+#details { position: relative; }
+/* Over the gap above the tabs, so nothing moves when it goes. */
+#loading { position: absolute; left: var(--rcn-space-4); right: var(--rcn-space-4); height: 6px; margin-top: 3px; }
+#dmeta { min-height: 24px; margin-top: var(--rcn-space-1); }
+/* Tabs, then the topics and displays lists on the same line. */
+.tabline { position: relative; margin: var(--rcn-space-3) 0; }
+.tabline .rcn-btn .rcn-icon { transition: transform 0.15s; }
+.tabline .rcn-btn[aria-expanded="true"] .rcn-icon { transform: rotate(180deg); }
+.drop { position: absolute; right: 0; top: 100%; z-index: 20; width: min(640px, 100%); box-sizing: border-box; margin-top: var(--rcn-space-1); padding: var(--rcn-space-3); background: var(--rcn-bg); border: 1px solid var(--rcn-border); border-radius: var(--rcn-radius-md); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px var(--rcn-space-3); align-items: start; }
+.dgrid h4 { grid-column: 1 / -1; margin: var(--rcn-space-2) 0 0; color: var(--rcn-text-muted); font-size: 13px; }
+.dgrid h4:first-child { margin-top: 0; }
+.dgrid button { border: 0; background: none; color: inherit; font: 600 15px/20px var(--rcn-font-sans); text-align: left; padding: 6px; border-radius: var(--rcn-radius-sm); cursor: pointer; }
+.dgrid button:disabled { cursor: default; color: var(--rcn-text-muted); opacity: 0.6; }
+.dgrid button small { display: block; font-weight: 400; overflow-wrap: anywhere; }
+@media (hover: hover) { .dgrid button:hover:not(:disabled) { background: var(--rcn-surface); } }
+table.counts { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.counts th { text-align: left; color: var(--rcn-text-muted); font-weight: 600; }
+table.counts td, table.counts th { padding: 4px 6px; border-bottom: 1px solid var(--rcn-border); overflow-wrap: anywhere; }
+table.counts .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The open tab with its controls and playback; .full fills the window with it. */
+#stage { display: flex; flex-direction: column; gap: var(--rcn-space-2); }
+.tools { display: flex; align-items: center; gap: var(--rcn-space-2); min-height: 36px; flex-wrap: wrap; }
+.tools .fill { flex: 1; min-width: 60px; }
+.tools select { width: auto; max-width: 260px; }
+.pane { min-width: 0; }
+.view { position: relative; height: 380px; background: var(--rcn-bg); border-radius: var(--rcn-radius-md); overflow: hidden; }
+.view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#tlview { height: auto; touch-action: pan-y; cursor: pointer; }
+#tlview canvas { position: static; height: auto; }
+.cursor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--rcn-paper); opacity: 0.8; pointer-events: none; }
+.shade { position: absolute; top: 0; bottom: 0; background: var(--rcn-gold); opacity: 0.14; pointer-events: none; }
+.playbar { display: flex; align-items: center; gap: var(--rcn-space-2); position: sticky; bottom: 0; z-index: 6; padding: var(--rcn-space-1) 0; background: var(--rcn-surface); }
+.playbar input[type="range"], .tools input[type="range"] { flex: 1; min-width: 60px; }
+.playbar select { width: auto; }
+#ptime { white-space: nowrap; color: var(--rcn-text-muted); font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: var(--rcn-space-3); }
+.tile { background: var(--rcn-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); display: flex; flex-direction: column; gap: var(--rcn-space-2); min-width: 0; box-sizing: border-box; }
+.thead { display: flex; gap: var(--rcn-space-1); align-items: center; }
+.thead .pick { flex: 1; min-width: 0; }
+.thead .rcn-btn { padding: 6px 8px; }
+.tile .rcn-legend { height: 18px; flex: none; }
+.tile .rcn-chart { height: 200px; cursor: zoom-in; }
+.tile .view { height: 240px; background: var(--rcn-ink); }
+.tile .view[data-solo] { cursor: zoom-in; }
+.view.turn { cursor: grab; touch-action: none; }
+.tile .view.turn { background: #3a3744; }
+#sview.turn { background: #3a3744; }
+.add { border: 1px dashed var(--rcn-border); color: var(--rcn-text-muted); cursor: pointer; align-items: center; justify-content: center; min-height: 200px; font: 600 15px var(--rcn-font-sans); }
+.add:hover { color: var(--rcn-text); border-color: var(--rcn-accent); }
+.read { position: absolute; left: 8px; bottom: 6px; display: flex; gap: var(--rcn-space-3); font: 600 13px/18px var(--rcn-font-sans); font-variant-numeric: tabular-nums; pointer-events: none; }
+.read small { color: var(--rcn-text-muted); font-weight: 500; }
+#schart { height: 380px; touch-action: pan-y; }
+.cutbar { display: flex; gap: var(--rcn-space-2); align-items: end; flex-wrap: wrap; margin-top: var(--rcn-space-2); }
+.cutbar .unit { width: 130px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--rcn-bg); border-radius: var(--rcn-radius-pill); padding: 2px 4px 2px 10px; font-variant-numeric: tabular-nums; }
+.chip button { border: 0; background: none; color: var(--rcn-text-muted); cursor: pointer; display: inline-flex; }
+.chip .rcn-icon { width: 14px; height: 14px; }
+/* Range to save: two handles over the time in view. */
+.range { display: flex; align-items: center; gap: var(--rcn-space-3); flex-wrap: wrap; }
+.track { position: relative; flex: 1; min-width: 160px; height: 32px; margin: 0 10px; touch-action: none; }
+.track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 6px; border-radius: 3px; background: var(--rcn-steel); }
+.track .sel { position: absolute; top: 13px; height: 6px; background: var(--rcn-gold); }
+.track .knob { position: absolute; top: 2px; width: 14px; height: 28px; margin-left: -7px; padding: 0; border: 0; border-radius: 4px; background: var(--rcn-gold); cursor: ew-resize; touch-action: none; }
+#rtext { min-width: 116px; text-align: center; font-variant-numeric: tabular-nums; color: var(--rcn-text-muted); white-space: nowrap; }
+@media (max-width: 700px) {
+  .head b { flex-basis: calc(100% - 64px); }
+  #tabs { flex-basis: 100%; }
+}
+body.locked { overflow: hidden; }
+#stage.full { position: fixed; inset: 0; z-index: 30; background: var(--rcn-surface); padding: var(--rcn-space-3); }
+#stage.full .pane { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+#stage.full .pane > .view, #stage.full #schart { flex: 1; height: auto; min-height: 160px; }
+#stage.full #tlview { flex: none; }
+#stage.full .tiles { flex: 1; grid-auto-rows: minmax(240px, 1fr); }
+#stage.full #stiles { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+#stage.full .tile .rcn-chart, #stage.full .tile .view { flex: 1; height: auto; min-height: 140px; }
+.sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; z-index: 40; padding: var(--rcn-space-3); }
+.sheet > div, .sheet > form { width: 100%; max-width: 440px; box-sizing: border-box; background: var(--rcn-bg); border: 1px solid var(--rcn-border); border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-4); }
+.sheet h2 { font-size: 20px; line-height: 28px; margin: 0; overflow-wrap: anywhere; }
+.sheet .acts { display: flex; justify-content: flex-end; gap: var(--rcn-space-2); margin-top: var(--rcn-space-4); flex-wrap: wrap; }
+.kinds { display: grid; gap: var(--rcn-space-2); margin: var(--rcn-space-3) 0; }
+.kinds label { display: flex; gap: var(--rcn-space-2); align-items: center; cursor: pointer; }
+</style>
+<script src="ui/charts.js?v={{asset}}"></script>
+<script src="ui/body3d.js?v={{asset}}"></script>
+<script src="ui/bags.js?v={{asset}}"></script>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <h1 class="rcn-title">Data Review</h1>
+  <span class="rcn-spacer"></span>
+</header>
+<main>
+  <section class="rcn-section" id="bags"></section>
+  <section class="rcn-section" id="details" hidden>
+    <div class="line head">
+      <button class="rcn-btn quiet small" id="back" aria-label="Back" data-tip="Back"></button>
+      <b id="dname"></b>
+      <button class="rcn-btn quiet small" id="trim" aria-pressed="false">Trim</button>
+      <button class="rcn-btn quiet small" id="split" aria-pressed="false">Split</button>
+      <a class="rcn-btn quiet small" id="download" aria-label="Download"></a>
+      <button class="rcn-btn quiet small" id="delete" data-tip="Delete" aria-label="Delete"></button>
+    </div>
+    <div class="rcn-muted" id="dmeta"></div>
+    <textarea class="rcn-input" id="dnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
+    <div class="err" id="derror" role="alert"></div>
+    <div id="loading" role="progressbar" aria-label="Loading recording"></div>
+    <div id="work">
+      <div class="tabline">
+        <div class="line">
+          <div class="line grow" id="tabs"></div>
+          <button class="rcn-btn quiet small" id="btopics" aria-expanded="false" aria-controls="topics"></button>
+          <button class="rcn-btn quiet small" id="bdisplays" aria-expanded="false" aria-controls="displays"></button>
+        </div>
+        <div class="drop" id="topics" hidden>
+          <table class="counts"><thead><tr><th>Topic</th><th>Type</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="dtopics"></tbody></table>
+          <div id="topager"></div>
+        </div>
+        <div class="drop" id="displays" hidden><div class="dgrid" id="dlist"></div></div>
+      </div>
+      <div id="stage">
+        <div class="tools">
+          <select class="rcn-input" id="mappick" aria-label="Map" data-for="map"></select>
+          <select class="rcn-input" id="solopick" aria-label="Display" data-for="solo"></select>
+          <span class="line" data-for="timeline plots soloplot">
+            <button class="rcn-btn quiet small" id="zin" aria-label="Zoom in" data-tip="Zoom in"></button>
+            <button class="rcn-btn quiet small" id="zout" aria-label="Zoom out" data-tip="Zoom out"></button>
+            <button class="rcn-btn quiet small" id="zall">All</button>
+          </span>
+          <input type="range" id="scroll" min="0" max="0" step="0.01" value="0" aria-label="Scroll" data-for="timeline plots soloplot">
+          <span class="fill" data-for="map sensors mission solosensor"></span>
+          <button class="rcn-btn quiet small" id="png" data-for="plots soloplot"></button>
+          <button class="rcn-btn quiet small" id="expand"></button>
+        </div>
+        <div class="pane" id="p-map"><div class="view"><canvas id="mapcanvas"></canvas></div></div>
+        <div class="pane" id="p-timeline" hidden>
+          <div class="view" id="tlview"><canvas id="tlcanvas"></canvas><div class="shade" hidden></div><div class="cursor" hidden></div></div>
+          <div id="tlpager"></div>
+          <div class="cutbar" id="trimbar" hidden>
+            <div><label class="fl" for="tfrom">From</label><div class="unit"><input class="rcn-input" id="tfrom" type="number" min="0" step="0.1"><span>s</span></div></div>
+            <div><label class="fl" for="tto">To</label><div class="unit"><input class="rcn-input" id="tto" type="number" min="0" step="0.1"><span>s</span></div></div>
+            <button class="rcn-btn primary" id="tsave">Save</button>
+          </div>
+          <div class="cutbar" id="splitbar" hidden>
+            <div id="cuts" class="line"></div>
+            <button class="rcn-btn primary" id="ssave">Save</button>
+          </div>
+        </div>
+        <div class="pane" id="p-plots" hidden><div class="tiles" id="ptiles"></div></div>
+        <div class="pane" id="p-sensors" hidden><div class="tiles" id="stiles"></div></div>
+        <div class="pane" id="p-mission" hidden>
+          <div id="msummary"></div>
+          <table class="counts"><thead><tr><th class="n">Loop</th><th class="n">Waypoint</th><th class="n">s</th><th class="n">m</th><th class="n">Retries</th><th>Result</th></tr></thead><tbody id="mlegs"></tbody></table>
+          <div id="mipager"></div>
+          <div id="mrest"></div>
+        </div>
+        <div class="pane" id="p-solo" hidden>
+          <div class="rcn-legend" id="sleg"></div>
+          <div class="rcn-chart" id="schart"></div>
+          <div class="view" id="sview"></div>
+        </div>
+        <div class="playbar" id="playbar">
+          <button class="rcn-btn quiet small" id="pplay" aria-label="Play"></button>
+          <input type="range" id="pscrub" min="0" max="0" step="0.02" value="0" aria-label="Time">
+          <span id="ptime"></span>
+          <select class="rcn-input" id="pspeed" aria-label="Speed"><option value="1">1x</option><option value="2">2x</option><option value="4">4x</option><option value="8">8x</option></select>
+        </div>
+        <div class="range" id="range" hidden>
+          <div class="track" id="track"><div class="sel"></div>
+            <button class="knob" data-k="0" role="slider" aria-label="Range start"></button>
+            <button class="knob" data-k="1" role="slider" aria-label="Range end"></button></div>
+          <span id="rtext"></span>
+          <button class="rcn-btn primary small" id="rsave">Save range</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="sheet" id="pngsheet" role="dialog" aria-label="Save plots" hidden>
+  <div>
+    <h2 id="pngtitle"></h2>
+    <div class="acts">
+      <button class="rcn-btn quiet" data-close>Cancel</button>
+      <button class="rcn-btn quiet" id="pngcar">Save on the car</button>
+      <button class="rcn-btn primary" id="pngdown">Download</button>
+    </div>
+  </div>
+</div>
+<div class="sheet" id="rangesheet" role="dialog" aria-label="Save range" hidden>
+  <form>
+    <h2 id="rtitle"></h2>
+    <div class="kinds" id="kinds"></div>
+    <div id="rnamebox"><label class="fl" for="rname">Name</label>
+      <input class="rcn-input" id="rname" maxlength="64" autocomplete="off" spellcheck="false" placeholder="trim"></div>
+    <div class="err" id="rerror" role="alert"></div>
+    <div class="acts">
+      <button type="button" class="rcn-btn quiet" data-close>Cancel</button>
+      <button class="rcn-btn primary" id="rgo">Save</button>
+    </div>
+  </form>
+</div>
+<script>
+'use strict';
+(function () {
+  const { $, esc, icon, setHtml, store, token } = RcnUi;
+  const { timeChart, legendHtml, elapsedTicks, niceTicks } = RcnCharts;
+  const { clock, sizeOf, post, pager, progressBar } = RcnBags;
+  const TABS = [['map', 'Map'], ['timeline', 'Timeline'], ['plots', 'Plots'], ['sensors', 'Sensors'], ['mission', 'Mission']];
+  const q = encodeURIComponent;
+  let open = null, sum = null, tab = 'map', solo = null, full = false, mode = '', cuts = [], maps = [], mapImg = null;
+  const loading = progressBar($('loading'));
+  const duration = () => (sum ? sum.duration_sec : 0);
+  const pausedSec = () => Math.round((sum.pauses || []).reduce((s, [a, b]) => s + b - a, 0));
+  const readyIn = (t) => (sum ? sum.displays.filter((d) => d.tab === t && d.ready) : []);
+  const readIds = (key, d) => { try { return JSON.parse(store.get(key, 'null')) || d; } catch (err) { return d; } };
+
+  // -- the recordings list --
+  const list = RcnBags.mount($('bags'), { open: openBag, remove });
+  async function remove(name) {
+    if (!confirm(`Delete ${name}?`)) return;
+    const res = await post('api/delete', { name }).catch(() => ({ ok: false, message: 'Could not delete' }));
+    if (!res.ok) { RcnUi.toast(res.message); return; }
+    if (open === name) closeBag();
+    list.load();
+  }
+  // The address names the open recording, so a reload keeps it.
+  const setAddress = (name) => history.replaceState(null, '', location.pathname + (name ? `?bag=${q(name)}` : ''));
+
+  function closeBag() {
+    loading(false);
+    setPlaying(false);
+    leaveFull();
+    closeSheets();
+    closeDrops();
+    setMode('');
+    open = null; sum = null;
+    setAddress('');
+    $('details').hidden = true;
+    $('bags').hidden = false;
+    list.load();
+  }
+  $('back').innerHTML = icon('chevron-down');
+  $('back').onclick = closeBag;
+
+  function setBusy(on) {
+    $('work').classList.toggle('busy', on);
+    for (const id of ['trim', 'split', 'delete']) $(id).disabled = on;
+    $('download').classList.toggle('busy', on);
+  }
+
+  async function openBag(name) {
+    const row = list.row(name);
+    if (row && row.recording) return;
+    open = name; sum = null; mapImg = null; path = null;
+    setMode('');
+    setAddress(name);
+    $('bags').hidden = true;
+    $('details').hidden = false;
+    $('work').hidden = true;
+    $('derror').textContent = '';
+    $('dname').textContent = name;
+    $('dmeta').textContent = '';
+    $('dnotes').value = row ? row.notes : '';
+    $('download').href = `api/download?name=${q(name)}`;
+    $('download').setAttribute('download', `${name}.zip`);
+    setBusy(true);
+    loading(true);
+    fetch('api/maps').then((r) => r.json()).then((r) => { maps = r.maps || []; if (sum) fillMaps(); }).catch(() => {});
+    let got = null;
+    for (;;) {
+      let r = null;
+      try {
+        const res = await fetch(`api/bag?name=${q(name)}`);
+        r = res.status === 404 ? { failed: true } : await res.json();
+      } catch (err) { r = null; }
+      if (open !== name) return;
+      if (r && r.ready) { got = r.summary; break; }
+      if (r && r.failed) {
+        loading(false);
+        $('delete').disabled = false;
+        $('derror').textContent = 'Could not read this recording';
+        return;
+      }
+      await new Promise((res) => setTimeout(res, 500));
+      if (open !== name) return;
+    }
+    sum = got;
+    await loadMap(sum.map);
+    if (open !== name) return;
+    setBusy(false);
+    loading(false);
+    $('work').hidden = false;
+    const zstd = ['zstd', 'mixed'].includes(sum.chunk_compression);
+    $('download').classList.toggle('busy', zstd);
+    $('download').dataset.tip = zstd ? 'zstd recordings cannot be downloaded' : 'Download';
+    $('dmeta').textContent = `${clock(sum.duration_sec)}${pausedSec() ? ` (${clock(pausedSec())} paused)` : ''} \u00b7 ${sizeOf(sum.size_bytes)} \u00b7 ${sum.messages} messages \u00b7 ${sum.files} file${sum.files === 1 ? '' : 's'}`;
+    if (document.activeElement !== $('dnotes')) $('dnotes').value = sum.notes || '';
+    fillMaps();
+    for (const p of [tlPager, topicPager, legPager]) p.page = 0;
+    drawTopics();
+    drawDisplays();
+    sensorReset();
+    win = [0, duration()]; sel = null; detail = {};
+    tl = coarse();
+    $('pscrub').max = String(duration());
+    playT = 0;
+    if (tab === 'mission' && !sum.mission) tab = 'map';
+    showTab(tab);
+  }
+  $('dnotes').addEventListener('change', () => {
+    if (open) post('api/bagnote', { name: open, notes: $('dnotes').value }).catch(() => {});
+  });
+  $('download').innerHTML = icon('save');
+  $('delete').innerHTML = icon('trash');
+  $('delete').onclick = () => { if (open) remove(open); };
+
+  // -- tabs, the topics and displays lists --
+  setHtml('tabs', TABS.map(([id, label]) => `<button class="rcn-btn quiet small" data-tab="${id}">${label}</button>`).join(''));
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tab]');
+    if (b) showTab(b.dataset.tab);
+  });
+  // The pane on show: a tab, or one plot or sensor filling the window.
+  const shown = () => (solo ? 'solo' : tab);
+  const soloIs = (kind) => solo && solo.kind === kind;
+  function showTab(id) {
+    tab = id;
+    if (mode && id !== 'timeline') setMode('');
+    for (const b of $('tabs').children) {
+      b.setAttribute('aria-pressed', String(b.dataset.tab === id));
+      b.hidden = b.dataset.tab === 'mission' && !(sum && sum.mission);
+    }
+    layout();
+  }
+  function layout() {
+    const now = shown();
+    for (const p of document.querySelectorAll('.pane')) p.hidden = p.id !== `p-${now}`;
+    const names = solo ? ['solo', `solo${solo.kind}`] : [tab];
+    for (const el of document.querySelectorAll('[data-for]')) el.hidden = !el.dataset.for.split(' ').some((n) => names.includes(n));
+    $('stage').classList.toggle('full', full);
+    document.body.classList.toggle('locked', full);
+    $('expand').innerHTML = icon(full ? 'cross' : 'expand');
+    $('expand').dataset.tip = full ? 'Close' : 'Expand';
+    $('expand').setAttribute('aria-label', full ? 'Close' : 'Expand');
+    $('png').innerHTML = `${icon('save')}${solo ? 'Save' : 'Save all'}`;
+    $('playbar').hidden = now === 'mission';
+    $('range').hidden = !full || now === 'mission';
+    if (solo) {
+      $('sleg').hidden = $('schart').hidden = solo.kind !== 'plot';
+      $('sview').hidden = solo.kind !== 'sensor';
+      setHtml('solopick', readyIn(solo.kind === 'plot' ? 'plots' : 'sensors').map((d) =>
+        `<option value="${esc(d.id)}"${d.id === solo.id ? ' selected' : ''}>${esc(d.title)}</option>`).join(''));
+      $('solopick').value = solo.id;
+    }
+    drawPane();
+    setPlayT(playT);
+  }
+  function drawPane() {
+    if (!sum) return;
+    syncWindow();
+    const now = shown();
+    if (now === 'map') drawMap();
+    else if (now === 'timeline') drawTimeline();
+    else if (now === 'plots') drawPlots();
+    else if (now === 'sensors') buildSensors();
+    else if (now === 'mission') drawMission();
+    else if (soloIs('plot')) drawSolo();
+    else buildSensors();
+  }
+
+  const drops = [['btopics', 'topics', 'Topics'], ['bdisplays', 'displays', 'Displays']];
+  function closeDrops() {
+    for (const [b, d] of drops) { $(d).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
+  }
+  for (const [b, d, label] of drops) {
+    $(b).innerHTML = `${label}${icon('chevron-down')}`;
+    $(b).onclick = () => {
+      const show = $(d).hidden;
+      closeDrops();
+      $(d).hidden = !show;
+      $(b).setAttribute('aria-expanded', String(show));
+    };
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.drop, #btopics, #bdisplays')) closeDrops();
+  });
+  const topicPager = pager($('topager'), RcnBags.PAGE_SIZE, () => drawTopics());
+  function drawTopics() {
+    setHtml('dtopics', topicPager.slice(sum.topics).map((t) => `<tr><td>${esc(t.name)}</td><td>${esc(t.type)}</td><td class="n">${t.count}</td><td class="n">${t.mean_rate_hz.toFixed(1)}</td></tr>`).join(''));
+  }
+  // A display is grayed out with the topics it lacks, or with nothing when they held no values.
+  function drawDisplays() {
+    setHtml('dlist', TABS.map(([t, label]) => {
+      const rows = sum.displays.filter((d) => d.tab === t);
+      return rows.length ? `<h4>${rows.length > 1 ? label : ''}</h4>${rows.map((d) => `<button data-show="${esc(d.id)}" data-in="${t}"${d.ready ? '' : ' disabled'}>${esc(d.title)}${
+        d.ready ? '' : `<small>${d.needs.length ? `Needs ${esc(d.needs.join(', '))}` : 'No values'}</small>`}</button>`).join('')}` : '';
+    }).join(''));
+  }
+  $('dlist').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-show]');
+    if (!b) return;
+    const { show: id, in: where } = b.dataset;
+    if (where === 'plots' && !plotIds.includes(id)) { plotIds.push(id); store.set(PLOT_KEY, JSON.stringify(plotIds)); }
+    if (where === 'sensors' && !sensorIds().includes(id)) saveSensors([...sensorIds(), id]);
+    closeDrops();
+    showTab(where);
+    const tile = document.querySelector(`#p-${where} [data-id="${id}"]`);
+    if (tile) tile.scrollIntoView({ block: 'nearest' });
+  });
+
+  // -- the expanded view --
+  function enterFull(what) {
+    solo = what || null;
+    full = true;
+    sel = null;
+    layout();
+  }
+  function leaveFull() {
+    if (!full) return;
+    full = false; solo = null;
+    if (sum) layout(); else { $('stage').classList.remove('full'); document.body.classList.remove('locked'); }
+  }
+  $('expand').onclick = () => (full ? leaveFull() : enterFull());
+  $('solopick').addEventListener('change', () => { solo = { ...solo, id: $('solopick').value }; layout(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (document.querySelector('.sheet:not([hidden])')) closeSheets();
+    else if (drops.some(([, d]) => !$(d).hidden)) closeDrops();
+    else leaveFull();
+  });
+
+  // -- playback: one moment for every tab --
+  let playT = 0, playing = false, lastFrame = 0;
+  function setPlayT(t) {
+    if (!sum) return;
+    playT = Math.max(0, Math.min(duration(), t));
+    $('pscrub').value = String(playT);
+    $('ptime').textContent = `${clock(playT)} / ${clock(duration())}`;
+    // A zoomed view turns to the page that holds the moment.
+    if (playT < win[0] - 1e-6 || playT > win[1] + 1e-6) setWindow(playT, playT + win[1] - win[0]);
+    if (shown() === 'map') drawMap();
+    placeCursors();
+    pumpSensors();
+  }
+  function setPlaying(on) {
+    playing = on && !!sum;
+    $('pplay').innerHTML = icon(playing ? 'pause' : 'play');
+    $('pplay').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    if (playing) {
+      if (playT >= duration()) setPlayT(0);
+      lastFrame = performance.now();
+      requestAnimationFrame(step);
+    }
+  }
+  function step(now) {
+    if (!playing || !sum) return;
+    setPlayT(playT + (Math.max(0, now - lastFrame) / 1000) * (parseFloat($('pspeed').value) || 1));
+    lastFrame = now;
+    if (playT >= duration()) { setPlaying(false); return; }
+    requestAnimationFrame(step);
+  }
+  $('pplay').onclick = () => setPlaying(!playing);
+  $('pscrub').addEventListener('input', () => setPlayT(parseFloat($('pscrub').value) || 0));
+  setPlaying(false);
+
+  // The moment and the range to save, over every time axis on show.
+  function placeCursors() {
+    const range = full ? selection() : null;
+    for (const box of document.querySelectorAll('.pane:not([hidden]) .rcn-chart, .pane:not([hidden]) #tlview')) {
+      const at = box.timeX || (() => null);
+      let line = box.querySelector('.cursor'), shade = box.querySelector('.shade');
+      if (!line) {
+        shade = document.createElement('div'); shade.className = 'shade';
+        line = document.createElement('div'); line.className = 'cursor';
+        box.append(shade, line);
+      }
+      const x = at(playT);
+      line.hidden = x === null;
+      if (x !== null) line.style.left = `${x}px`;
+      const a = range && sel && at(Math.max(win[0], range[0])), b = range && sel && at(Math.min(win[1], range[1]));
+      shade.hidden = !(typeof a === 'number' && typeof b === 'number' && b > a);
+      if (!shade.hidden) { shade.style.left = `${a}px`; shade.style.width = `${b - a}px`; }
+    }
+  }
+
+  // -- the time in view, shared by the timeline, the plots and the range --
+  let win = [0, 0], winTimer = null, tl = null, tlReq = 0;
+  const span = () => win[1] - win[0];
+  const zoomed = () => span() < duration() - 1e-6;
+  const coarse = () => ({ ...sum.timeline, start: 0, end: duration() });
+  function setWindow(a, b) {
+    const D = duration(), len = Math.max(Math.min(b - a, D), Math.min(D, 0.5));
+    a = Math.max(0, Math.min(a, D - len));
+    win = [a, a + len];
+    detail = {};
+    drawPane();
+    placeCursors();
+    clearTimeout(winTimer);
+    winTimer = setTimeout(fetchWindow, 150);
+  }
+  function syncWindow() {
+    $('scroll').max = String(Math.max(0, duration() - span()));
+    $('scroll').value = String(win[0]);
+    $('scroll').disabled = $('zout').disabled = $('zall').disabled = !zoomed();
+    drawRange();
+  }
+  // Coarse data draws at once; full-rate data replaces it when the view settles.
+  async function fetchWindow() {
+    const id = ++tlReq, [a, b] = win, name = open, now = shown();
+    if (!sum) return;
+    if (!zoomed()) { tl = coarse(); if (now === 'timeline') drawTimeline(); return; }
+    try {
+      if (now === 'timeline') {
+        const r = await (await fetch(`api/timeline?name=${q(name)}&from=${a.toFixed(3)}&to=${b.toFixed(3)}`)).json();
+        if (id === tlReq && name === open && r.topics) { tl = r; drawTimeline(); placeCursors(); }
+      } else if (now === 'plots' || soloIs('plot')) {
+        for (const p of solo ? [solo.id] : [...new Set(plotIds.filter(plotOf))]) {
+          const lines = await fetchLines(p, [a, b]);
+          if (id !== tlReq || name !== open) return;
+          if (lines) detail[p] = lines;
+        }
+        drawPane(); placeCursors();
+      }
+    } catch (err) { /* keep the coarse view */ }
+  }
+  function zoom(f, at) {
+    // About the playback moment when it is in view, so the moment stays on the screen.
+    const c = at ?? playT, len = span() * f;
+    setWindow(c - (c - win[0]) * f, c - (c - win[0]) * f + len);
+  }
+  $('zin').innerHTML = icon('plus');
+  $('zout').innerHTML = icon('minus');
+  $('zin').onclick = () => zoom(0.5);
+  $('zout').onclick = () => zoom(2);
+  $('zall').onclick = () => setWindow(0, duration());
+  // Moving the view by hand takes the moment along, to the nearest edge in view.
+  function scrollTo(a) {
+    const len = span();
+    a = Math.max(0, Math.min(a, duration() - len));
+    playT = Math.max(a, Math.min(a + len, playT));
+    setWindow(a, a + len);
+    setPlayT(playT);
+  }
+  $('scroll').addEventListener('input', () => scrollTo(parseFloat($('scroll').value) || 0));
+
+  // Drag moves a zoomed view, ctrl and wheel zoom, a tap calls `tap` with its time.
+  function timeGestures(box, axis, tap) {
+    let drag = null;
+    const timeAt = (e) => {
+      const [x0, w] = axis(), x = e.clientX - box.getBoundingClientRect().left - x0;
+      return x < 0 || x > w ? null : win[0] + (x / (w || 1)) * span();
+    };
+    box.addEventListener('pointerdown', (e) => { if (sum && e.button === 0) drag = { x: e.clientX, a: win[0], moved: false }; });
+    box.addEventListener('pointermove', (e) => {
+      if (!drag || !sum) return;
+      const dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 4) drag.moved = true;
+      if (drag.moved && zoomed()) { box.setPointerCapture(e.pointerId); scrollTo(drag.a - (dx / (axis()[1] || 1)) * span()); }
+    });
+    box.addEventListener('pointercancel', () => { drag = null; });
+    box.addEventListener('pointerup', (e) => {
+      const was = drag, t = timeAt(e);
+      drag = null;
+      if (was && !was.moved && t !== null) tap(t);
+    });
+    box.addEventListener('wheel', (e) => {
+      if (!sum || !e.ctrlKey) return;
+      e.preventDefault();
+      zoom(e.deltaY < 0 ? 0.8 : 1.25, timeAt(e) ?? undefined);
+    }, { passive: false });
+  }
+
+  function fit(canvas, w, h) {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+  const fitBox = (canvas) => { const { clientWidth: w, clientHeight: h } = canvas.parentElement; return [fit(canvas, w, h), w, h]; };
+
+  // -- map --
+  function fillMaps() {
+    setHtml('mappick', ['<option value="">No map</option>', ...maps.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`)].join(''));
+    $('mappick').value = maps.includes(sum.map) ? sum.map : '';
+  }
+  async function loadMap(name) {
+    mapImg = null;
+    if (!name) return;
+    try {
+      const res = await fetch(`api/map.png?name=${q(name)}`);
+      if (res.ok) mapImg = { info: JSON.parse(res.headers.get('X-Map-Info') || '{}'), bmp: await createImageBitmap(await res.blob()) };
+    } catch (err) { mapImg = null; }
+  }
+  $('mappick').addEventListener('change', async () => {
+    const name = $('mappick').value, bag = open;
+    sum.map = name || null;
+    loading(true);
+    await post('api/bagmap', { name: bag, map: name }).catch(() => {});
+    await loadMap(name);
+    loading(false);
+    if (sum && bag === open) drawPane();
+  });
+  function nearest(rows, t) {
+    if (!rows || !rows.length) return -1;
+    let lo = 0, hi = rows.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (rows[mid][0] < t) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  // The pose at time t, between the two track points around it.
+  function poseAt(pts, t) {
+    if (!pts.length) return null;
+    const i = nearest(pts, t);
+    if (i === 0 || pts[i][0] <= t) return pts[i];
+    const [a, b] = [pts[i - 1], pts[i]], f = (t - a[0]) / ((b[0] - a[0]) || 1);
+    return [t, a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2]), b[3]];
+  }
+  // Waypoints at time t from the event log: reached, skipped or being driven to; a new loop starts over.
+  function waypointStates(t) {
+    let state = {}, loop = null;
+    for (const ev of sum.events || []) {
+      if (ev.t > t || !ev.waypoint) continue;
+      if (ev.event === 'sent' && ev.loop !== loop) { if (loop !== null) state = {}; loop = ev.loop; }
+      if (ev.event === 'reached' || ev.event === 'skipped') state[ev.waypoint] = ev.event;
+      else if (ev.event === 'sent' && state[ev.waypoint] !== 'reached') state[ev.waypoint] = 'target';
+    }
+    return state;
+  }
+  // The path's points and speed colors, worked out once per recording.
+  let path = null;
+  function pathOf() {
+    if (path && path.of === sum) return path;
+    const pts = sum.track.points || [], speed = sum.series.speed || sum.series.speed_odom || [];
+    const top = speed.reduce((m, p) => Math.max(m, Math.abs(p[1])), 0.5);
+    const colors = pts.map((p) => {
+      const i = nearest(speed, p[0]), f = i < 0 ? 1 : Math.min(1, Math.abs(speed[i][1]) / top);
+      return `hsl(${28 - 18 * f}, ${40 + 55 * f}%, ${45 + 15 * f}%)`;
+    });
+    path = { of: sum, pts, colors };
+    return path;
+  }
+  function drawMap() {
+    const [ctx, w, h] = fitBox($('mapcanvas'));
+    const { pts, colors } = pathOf();
+    const wps = (sum.track.frame === 'map' && sum.waypoints) || [];
+    const onMap = mapImg && (sum.track.frame === 'map' || !pts.length);
+    const corners = pts.map((p) => [p[1], p[2]]).concat(wps);
+    if (onMap) {
+      const { resolution: r, origin: o, width: W, height: H } = mapImg.info;
+      corners.push([o[0], o[1]], [o[0] + W * r, o[1] + H * r]);
+    }
+    if (!corners.length) {
+      ctx.fillStyle = token('--rcn-text-muted'); ctx.font = RcnUi.font(14); ctx.textAlign = 'center';
+      ctx.fillText('No path', w / 2, h / 2);
+      return;
+    }
+    let [x0, y0] = corners[0], [x1, y1] = corners[0];
+    for (const [x, y] of corners) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const pad = 16, k = Math.min((w - 2 * pad) / Math.max(x1 - x0, 0.5), (h - 2 * pad) / Math.max(y1 - y0, 0.5));
+    const ox = (w - (x1 - x0) * k) / 2, oy = (h - (y1 - y0) * k) / 2;
+    const X = (x) => ox + (x - x0) * k, Y = (y) => h - oy - (y - y0) * k;
+    if (onMap) {
+      const { resolution: r, origin: o, width: W, height: H } = mapImg.info;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(mapImg.bmp, X(o[0]), Y(o[1] + H * r), W * r * k, H * r * k);
+    }
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      ctx.globalAlpha = pts[i][0] <= playT ? 1 : 0.25;
+      ctx.strokeStyle = colors[i];
+      ctx.beginPath(); ctx.moveTo(X(pts[i - 1][1]), Y(pts[i - 1][2])); ctx.lineTo(X(pts[i][1]), Y(pts[i][2])); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    const states = waypointStates(playT);
+    const fills = { reached: token('--rcn-success'), target: token('--rcn-orange'), skipped: token('--rcn-gold') };
+    ctx.font = RcnUi.font(11, 700); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    wps.forEach((p, i) => {
+      const st = states[i + 1];
+      ctx.fillStyle = fills[st] || token('--rcn-steel');
+      ctx.beginPath(); ctx.arc(X(p[0]), Y(p[1]), 9, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = st === 'target' || st === 'skipped' ? token('--rcn-ink') : token('--rcn-paper');
+      ctx.fillText(String(i + 1), X(p[0]), Y(p[1]) + 0.5);
+    });
+    const car = poseAt(pts, playT);
+    if (!car) return;
+    ctx.fillStyle = token('--rcn-success'); ctx.beginPath(); ctx.arc(X(pts[0][1]), Y(pts[0][2]), 5, 0, 2 * Math.PI); ctx.fill();
+    ctx.save(); ctx.translate(X(car[1]), Y(car[2])); ctx.rotate(-(car[3] || 0));
+    ctx.fillStyle = token('--rcn-paper'); ctx.strokeStyle = token('--rcn-ink'); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, 7); ctx.lineTo(-3, 0); ctx.lineTo(-7, -7); ctx.closePath();
+    ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+
+  // -- timeline, trim and split --
+  const ROW = 18, LABEL = 200;
+  const tlPager = pager($('tlpager'), RcnBags.PAGE_SIZE, () => { drawTimeline(); placeCursors(); });
+  let tlAxis = [0, 1];
+  function drawTimeline() {
+    if (!sum || !tl) return;
+    const box = $('tlview'), canvas = $('tlcanvas'), room = full ? $('p-timeline').clientHeight - 64 : 0;
+    tlPager.size = full ? Math.max(RcnBags.PAGE_SIZE, Math.floor((room - 24) / ROW)) : RcnBags.PAGE_SIZE;
+    const rows = tlPager.slice(Object.entries(tl.topics).sort((a, b) => a[0].localeCompare(b[0])));
+    const row = Math.max(ROW, Math.min(36, (room - 24) / (rows.length || 1)));
+    const w = box.clientWidth, h = Math.max(60, rows.length * row + 24), ctx = fit(canvas, w, h);
+    canvas.style.height = `${h}px`;
+    const lw = Math.min(LABEL, w * 0.4), plotW = Math.max(1, w - lw - 8), binW = (tl.end - tl.start) / tl.bins;
+    tlAxis = [lw, plotW];
+    const X = (t) => lw + ((t - win[0]) / (span() || 1)) * plotW;
+    box.timeX = (t) => (t < win[0] - 1e-6 || t > win[1] + 1e-6 ? null : X(t));
+    ctx.font = RcnUi.font(12, 500);
+    for (const [from, to] of sum.pauses || []) {
+      const a = Math.max(lw, X(from)), b = Math.min(lw + plotW, X(to));
+      if (b <= a) continue;
+      ctx.fillStyle = token('--rcn-steel');
+      ctx.fillRect(a, 0, b - a, h - 20);
+      ctx.fillStyle = token('--rcn-paper');
+      if (b - a > 50) ctx.fillText('Paused', a + 6, 14);
+    }
+    rows.forEach(([topic, counts], i) => {
+      const y = i * row, top = Math.max(1, ...counts);
+      let name = topic;
+      while (name.length > 4 && ctx.measureText(name).width > lw - 10) name = `${name.slice(0, -2)}\u2026`;
+      ctx.fillStyle = token('--rcn-text-muted');
+      ctx.fillText(name, 4, y + row / 2 + 4);
+      ctx.fillStyle = token('--rcn-orange');
+      counts.forEach((c, j) => {
+        const a = Math.max(lw, X(tl.start + j * binW)), b = Math.min(lw + plotW, X(tl.start + (j + 1) * binW));
+        if (!c || b <= a) return;
+        ctx.globalAlpha = 0.25 + 0.75 * (c / top);
+        ctx.fillRect(a, y + 3, Math.max(1, b - a), row - 6);
+      });
+      ctx.globalAlpha = 1;
+    });
+    ctx.fillStyle = token('--rcn-text-muted');
+    const every = niceTicks(0, span(), 5)[1] || span() || 1;
+    for (let s = Math.ceil(win[0] / every) * every; s <= win[1] + 1e-6; s += every) {
+      ctx.fillText(`${+s.toFixed(2)} s`, Math.min(X(s), w - 40), h - 6);
+    }
+    ctx.save(); ctx.beginPath(); ctx.rect(lw, 0, plotW, h); ctx.clip();
+    if (mode === 'trim') {
+      const [a, b] = trimRange();
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(lw, 0, X(a) - lw, h - 20); ctx.fillRect(X(b), 0, lw + plotW - X(b), h - 20);
+    }
+    ctx.strokeStyle = token('--rcn-gold'); ctx.lineWidth = 2;
+    for (const c of mode === 'split' ? cuts : []) { ctx.beginPath(); ctx.moveTo(X(c), 0); ctx.lineTo(X(c), h - 20); ctx.stroke(); }
+    ctx.restore();
+  }
+  // A tap sets the moment, or adds a cut in Split.
+  timeGestures($('tlview'), () => tlAxis, (t) => {
+    if (mode !== 'split') { setPlayT(t); return; }
+    const r = Math.round(t * 10) / 10;
+    if (r > 0 && r < duration() && !cuts.includes(r)) cuts = [...cuts, r].sort((a, b) => a - b);
+    renderCuts();
+  });
+  const trimRange = () => {
+    const a = parseFloat($('tfrom').value), b = parseFloat($('tto').value);
+    return [Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : duration()];
+  };
+  function renderCuts() {
+    setHtml('cuts', cuts.map((c, i) => `<span class="chip">${c.toFixed(1)} s<button data-cut="${i}" aria-label="Remove">${icon('cross')}</button></span>`).join(''));
+    $('ssave').disabled = !cuts.length;
+    if (shown() === 'timeline') drawTimeline();
+  }
+  $('cuts').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cut]');
+    if (b) { cuts.splice(+b.dataset.cut, 1); renderCuts(); }
+  });
+  function checkTrim() {
+    const [a, b] = trimRange();
+    $('tsave').disabled = !(a >= 0 && a < b);
+    if (shown() === 'timeline') drawTimeline();
+  }
+  function setMode(m) {
+    mode = mode === m ? '' : m;
+    cuts = [];
+    $('trim').setAttribute('aria-pressed', String(mode === 'trim'));
+    $('split').setAttribute('aria-pressed', String(mode === 'split'));
+    $('trimbar').hidden = mode !== 'trim';
+    $('splitbar').hidden = mode !== 'split';
+    if (!sum) return;
+    if (mode === 'trim') { $('tfrom').value = '0'; $('tto').value = duration().toFixed(1); }
+    if (mode && tab !== 'timeline') showTab('timeline');
+    checkTrim();
+    renderCuts();
+  }
+  $('trim').onclick = () => setMode('trim');
+  $('split').onclick = () => setMode('split');
+  for (const id of ['tfrom', 'tto']) $(id).addEventListener('input', checkTrim);
+  // Writes new recordings; returns the server's answer.
+  async function cut(where, body) {
+    setBusy(true);
+    loading(true);
+    const res = await post(where, { name: open, ...body }).catch(() => ({ ok: false, message: 'Could not save' }));
+    loading(false);
+    setBusy(false);
+    if (res.ok) {
+      RcnUi.toast(res.wrote && res.wrote.length === 1 ? `Saved ${res.wrote[0]}` : `Saved ${(res.wrote || []).length} recordings`);
+      list.load();
+    }
+    return res;
+  }
+  async function cutHere(where, body) {
+    $('derror').textContent = '';
+    const res = await cut(where, body);
+    if (!res.ok) $('derror').textContent = res.message; else if (mode) setMode(mode);
+  }
+  $('tsave').onclick = () => { const [from, to] = trimRange(); cutHere('api/trim', { from, to }); };
+  $('ssave').onclick = () => cutHere('api/split', { at: cuts });
+
+  // -- plots: tiles the user picks, one enlarged, PNG saving --
+  const PLOT_KEY = 'rcn-capture-plots';
+  let plotIds = readIds(PLOT_KEY, ['speed', 'battery', 'tilt', 'vibration']);
+  const savePlots = () => { store.set(PLOT_KEY, JSON.stringify(plotIds)); drawPlots(); placeCursors(); if (zoomed()) fetchWindow(); };
+  // The recording lists the charts its topics support; only those are offered.
+  const plotOf = (id) => ((sum && sum.plots) || []).find((p) => p.id === id);
+  let detail = {};
+  const linesOf = (id, data) => plotOf(id).lines.map((n) => ({ ...n, pts: (data || sum.series)[n.key] || [] }));
+  async function fetchLines(id, range) {
+    if (range[1] - range[0] >= duration() - 1e-6) return null;
+    try {
+      const r = await fetch(`api/series?name=${q(open)}&plot=${q(id)}&from=${range[0].toFixed(3)}&to=${range[1].toFixed(3)}`);
+      return r.ok ? (await r.json()).series : null;
+    } catch (err) { return null; }
+  }
+  const tileHead = (i, tip, options, extra) => `<div class="thead"><span class="pick"${tip ? ` data-tip="${esc(tip)}"` : ''}><select class="rcn-input" data-pick="${i}" aria-label="Display">${options}</select></span>${extra}
+    <button class="rcn-btn quiet small" data-solo="${i}" aria-label="Expand" data-tip="Expand">${icon('expand')}</button>
+    <button class="rcn-btn quiet small" data-rm="${i}" aria-label="Remove" data-tip="Remove">${icon('cross')}</button></div>`;
+  const option = (id, title, picked) => `<option value="${esc(id)}"${picked ? ' selected' : ''}>${esc(title)}</option>`;
+  function drawPlots() {
+    const rows = plotIds.map((id, i) => [id, i]).filter(([id]) => plotOf(id));
+    setHtml('ptiles', rows.map(([id, i]) => `<div class="tile" data-id="${esc(id)}">
+      ${tileHead(i, plotOf(id).topics.join(', '), sum.plots.map((p) => option(p.id, p.title, p.id === id)).join(''),
+        `<button class="rcn-btn quiet small" data-save="${i}" aria-label="Save" data-tip="Save">${icon('save')}</button>`)}
+      <div class="rcn-legend"></div><div class="rcn-chart" data-solo="${i}"></div></div>`).join('')
+      + (sum.plots.length ? `<button class="tile add" data-add>${icon('plus')}Add plot</button>` : '<p class="rcn-muted">No plots for these topics</p>'));
+    const tiles = $('ptiles').querySelectorAll('[data-id]');
+    rows.forEach(([id], n) => {
+      const series = linesOf(id, detail[id]);
+      tiles[n].querySelector('.rcn-legend').innerHTML = legendHtml(series);
+      timeChart(tiles[n].querySelector('.rcn-chart'), win[0], win[1], series, elapsedTicks(0), { gapSec: 2 });
+    });
+    $('png').disabled = !rows.length;
+  }
+  $('ptiles').addEventListener('change', (e) => {
+    if (e.target.dataset.pick) { plotIds[+e.target.dataset.pick] = e.target.value; savePlots(); }
+  });
+  $('ptiles').addEventListener('click', (e) => {
+    const at = (key) => { const b = e.target.closest(`[data-${key}]`); return b ? +b.dataset[key] : null; };
+    if (at('rm') !== null) { plotIds.splice(at('rm'), 1); savePlots(); }
+    else if (at('save') !== null) askPng([plotIds[at('save')]]);
+    else if (at('solo') !== null) { enterFull({ kind: 'plot', id: plotIds[at('solo')] }); fetchWindow(); }
+    else if (e.target.closest('[data-add]')) {
+      plotIds.push((sum.plots.find((p) => !plotIds.includes(p.id)) || sum.plots[0]).id);
+      savePlots();
+    }
+  });
+  $('png').onclick = () => askPng(solo ? [solo.id] : [...new Set(plotIds)]);
+  function drawSolo() {
+    const series = linesOf(solo.id, detail[solo.id]);
+    $('solopick').dataset.tip = plotOf(solo.id).topics.join(', ');
+    $('sleg').innerHTML = legendHtml(series);
+    $('png').disabled = false;
+    timeChart($('schart'), win[0], win[1], series, elapsedTicks(0), { gapSec: 2 });
+  }
+  $('solopick').addEventListener('change', () => { if (zoomed()) fetchWindow(); });
+  // The plot area inside the chart's margins, from its own time scale.
+  timeGestures($('schart'), () => {
+    const at = $('schart').timeX || (() => null), a = at(win[0]) ?? 0, b = at(win[1]) ?? $('schart').clientWidth;
+    return [a, b - a];
+  }, (t) => setPlayT(t));
+
+  // -- sensors: what each one saw at the moment --
+  const SENSOR_KEY = 'rcn-review-sensors';
+  const FRAME_MS = 100;  // at most ten frames a second per pane
+  const sensorOf = (id) => readyIn('sensors').find((d) => d.id === id);
+  let panes = [], bodyRows = null, reach = 3;
+  const redrawBody = () => { for (const p of panes) if (p.id === 'imu') drawSensor(p); };
+  const body3d = RcnBody.create('api/car.glb', redrawBody);
+  body3d.spin(document, '.view.turn');
+  // The user's own choice of panes, every one the recording supports until they make one.
+  const sensorIds = () => readIds(SENSOR_KEY, null) || readyIn('sensors').map((d) => d.id);
+  const saveSensors = (ids) => store.set(SENSOR_KEY, JSON.stringify(ids));
+  function sensorReset() { panes = []; bodyRows = null; reach = 3; $('stiles').innerHTML = ''; $('sview').innerHTML = ''; }
+  function buildSensors() {
+    const ids = solo ? [solo.id] : sensorIds().filter(sensorOf);
+    const at = solo ? $('sview') : $('stiles'), key = ids.join(' ');
+    // The same panes keep their frames through a resize or a time change.
+    if (at.dataset.key !== key || !at.firstElementChild || !panes.length || panes[0].host !== at) {
+      at.dataset.key = key;
+      if (solo) at.innerHTML = '<canvas></canvas><div class="read"></div>';
+      else {
+        const left = readyIn('sensors').filter((d) => !ids.includes(d.id));
+        at.innerHTML = ids.map((id, i) => `<div class="tile" data-id="${id}">
+          ${tileHead(i, sensorOf(id).topics.join(', '), [sensorOf(id), ...left].map((d) => option(d.id, d.title, d.id === id)).join(''), '')}
+          <div class="view"${id === 'imu' ? '' : ` data-solo="${i}"`}><canvas></canvas><div class="read"></div></div></div>`).join('')
+          + (left.length ? `<button class="tile add" data-add>${icon('plus')}Add sensor</button>` : '')
+          || '<p class="rcn-muted">No sensors in this recording</p>';
+      }
+      const boxes = solo ? [at] : [...at.querySelectorAll('.view')];
+      for (const b of boxes) b.classList.remove('turn');
+      panes = ids.map((id, i) => ({ id, host: at, box: boxes[i], canvas: boxes[i].querySelector('canvas'), read: boxes[i].querySelector('.read'), frame: null, busy: false, asked: 0 }));
+      for (const p of panes) if (p.id === 'imu') p.box.classList.add('turn');
+    }
+    if (solo) $('solopick').dataset.tip = sensorOf(solo.id).topics.join(', ');
+    for (const p of panes) drawSensor(p);
+    pumpSensors();
+  }
+  const sensorsShown = () => sum && (shown() === 'sensors' || soloIs('sensor'));
+  function pumpSensors() {
+    if (!sensorsShown()) return;
+    for (const p of panes) if (p.id === 'imu') pumpBody(p); else pumpFrame(p);
+  }
+  // One request at a time per pane; the next one asks for the moment it is by then.
+  async function pumpFrame(p) {
+    const f = p.frame;
+    if (p.busy || (f && playT >= f.t && (f.next === null || playT < f.next))) return;
+    const wait = p.asked + FRAME_MS - performance.now();
+    if (wait > 0) { if (!p.timer) p.timer = setTimeout(() => { p.timer = null; if (panes.includes(p)) pumpSensors(); }, wait); return; }
+    const t = playT, name = open;
+    p.busy = true; p.asked = performance.now();
+    let got = { t, next: t, data: null };  // asked again once the moment moves
+    try {
+      const res = await fetch(`api/frame?name=${q(name)}&sensor=${p.id}&t=${t.toFixed(4)}`);
+      if (res.status === 200) {
+        const next = res.headers.get('X-Next-Time');
+        got = { t: Math.min(t, +res.headers.get('X-Frame-Time')), next: next === null ? null : +next,
+          data: p.id === 'lidar' ? await res.json() : await createImageBitmap(await res.blob()) };
+      }
+    } catch (err) { /* the next moment asks again */ }
+    p.busy = false;
+    if (name !== open || !panes.includes(p)) return;
+    p.frame = got;
+    drawSensor(p);
+    if (playT !== t) pumpFrame(p);
+  }
+  async function pumpBody(p) {
+    if (bodyRows) { drawSensor(p); return; }
+    if (p.busy) return;
+    p.busy = true;
+    const name = open;
+    let rows = [];
+    try { rows = (await (await fetch(`api/body?name=${q(name)}`)).json()).body || []; } catch (err) { rows = []; }
+    p.busy = false;
+    if (name !== open) return;
+    bodyRows = rows;
+    if (panes.includes(p)) drawSensor(p);
+  }
+  function drawSensor(p) {
+    if (!p.box.clientWidth) return;
+    const [ctx, w, h] = fitBox(p.canvas);
+    if (p.id === 'imu') drawBody(ctx, w, h, p);
+    else if (!p.frame) return;
+    else if (!p.frame.data) {
+      ctx.fillStyle = token('--rcn-text-muted'); ctx.font = RcnUi.font(14); ctx.textAlign = 'center';
+      ctx.fillText('No reading', w / 2, h / 2);
+    } else if (p.id === 'lidar') drawLidar(ctx, w, h, p.frame.data);
+    else {
+      const b = p.frame.data, k = Math.min(w / b.width, h / b.height);
+      ctx.drawImage(b, (w - b.width * k) / 2, (h - b.height * k) / 2, b.width * k, b.height * k);
+    }
+  }
+  // From above with the car's front up. The scale only grows, so it holds still while playing.
+  function drawLidar(ctx, w, h, scan) {
+    for (const [x, y] of scan.points) reach = Math.max(reach, Math.min(12, Math.hypot(x, y)));
+    const k = (Math.min(w, h) / 2 - 8) / reach, cx = w / 2, cy = h / 2;
+    const every = niceTicks(0, reach, 5)[1] || 1;
+    ctx.strokeStyle = token('--rcn-steel'); ctx.lineWidth = 1;
+    ctx.fillStyle = token('--rcn-text-muted'); ctx.font = RcnUi.font(12, 500);
+    for (let r = every; r <= reach + 1e-6; r += every) {
+      ctx.beginPath(); ctx.arc(cx, cy, r * k, 0, 2 * Math.PI); ctx.stroke();
+      ctx.fillText(`${+r.toFixed(2)} m`, cx + 4, cy - r * k + 13);
+    }
+    ctx.fillStyle = token('--rcn-orange');
+    for (const [x, y] of scan.points) ctx.fillRect(cx - y * k - 1.25, cy - x * k - 1.25, 2.5, 2.5);
+    const [front, rear, left, right] = scan.body;
+    ctx.fillStyle = token('--rcn-paper');
+    ctx.beginPath();
+    ctx.moveTo(cx - ((left + right) / 2) * k, cy - front * k - 3);
+    ctx.lineTo(cx - left * k, cy - (front - 0.08) * k); ctx.lineTo(cx - left * k, cy - rear * k);
+    ctx.lineTo(cx - right * k, cy - rear * k); ctx.lineTo(cx - right * k, cy - (front - 0.08) * k);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function bodyAt(t) {
+    if (!bodyRows || !bodyRows.length || t < bodyRows[0][0] - 0.2) return null;
+    const i = nearest(bodyRows, t), b = bodyRows[i];
+    if (i === 0 || b[0] <= t) return b;
+    const a = bodyRows[i - 1], f = (t - a[0]) / ((b[0] - a[0]) || 1);
+    return a.map((v, n) => v + f * (b[n] - v));
+  }
+  function drawBody(ctx, w, h, p) {
+    const at = bodyRows ? bodyAt(playT) : null;
+    p.read.innerHTML = at ? body3d.readout(at) : '';
+    if (at) body3d.draw(ctx, w, h, at);
+    else if (bodyRows) {
+      ctx.fillStyle = token('--rcn-text-muted'); ctx.font = RcnUi.font(14); ctx.textAlign = 'center';
+      ctx.fillText('No reading', w / 2, h / 2);
+    }
+  }
+  $('stiles').addEventListener('change', (e) => {
+    const old = e.target.closest('[data-id]');
+    if (!old || !e.target.dataset.pick) return;
+    saveSensors(sensorIds().map((id) => (id === old.dataset.id ? e.target.value : id)));
+    buildSensors();
+  });
+  $('stiles').addEventListener('click', (e) => {
+    const tile = e.target.closest('[data-id]');
+    if (e.target.closest('[data-rm]')) { saveSensors(sensorIds().filter((id) => id !== tile.dataset.id)); buildSensors(); }
+    else if (e.target.closest('[data-solo]')) enterFull({ kind: 'sensor', id: tile.dataset.id });
+    else if (e.target.closest('[data-add]')) {
+      const next = readyIn('sensors').find((d) => !sensorIds().includes(d.id));
+      if (next) { saveSensors([...sensorIds(), next.id]); buildSensors(); }
+    }
+  });
+
+  // -- mission --
+  const legPager = pager($('mipager'), RcnBags.PAGE_SIZE, () => drawMission());
+  function drawMission() {
+    const m = sum.mission;
+    if (!m) return;
+    setHtml('msummary', `<p><b>${esc(m.result[0].toUpperCase() + m.result.slice(1))}</b> \u00b7 ${m.duration_sec.toFixed(1)} s \u00b7 ${m.distance_m.toFixed(2)} m</p>`);
+    setHtml('mlegs', legPager.slice(m.legs).map((g) => `<tr><td class="n">${g.loop ?? ''}</td><td class="n">${g.waypoint ?? ''}</td><td class="n">${g.sec.toFixed(1)}</td><td class="n">${g.dist_m.toFixed(2)}</td><td class="n">${g.resends}</td><td>${esc(g.result)}</td></tr>`).join(''));
+    const pauses = m.pauses.map((p) => `<li>Waypoint ${p.waypoint}: ${esc(p.cause)}, ${p.sec.toFixed(1)} s</li>`).join('');
+    setHtml('mrest', (pauses ? `<h3>Pauses</h3><ul>${pauses}</ul>` : '')
+      + (m.not_reached.length ? `<p>Not reached: ${m.not_reached.join(', ')}</p>` : ''));
+  }
+
+  // -- the range to save --
+  let sel = null;  // [from, to] once a handle moved; the time in view until then
+  const selection = () => sel || win;
+  const secs = (t) => `${t.toFixed(1)} s`;
+  function drawRange() {
+    if ($('range').hidden || !sum) return;
+    const [a, b] = selection(), f = (t) => Math.max(0, Math.min(1, (t - win[0]) / (span() || 1))) * 100;
+    const [bar, k0, k1] = $('track').children;
+    bar.style.left = `${f(a)}%`; bar.style.width = `${f(b) - f(a)}%`;
+    k0.style.left = `${f(a)}%`; k1.style.left = `${f(b)}%`;
+    [[k0, a], [k1, b]].forEach(([k, v]) => {
+      k.setAttribute('aria-valuemin', '0'); k.setAttribute('aria-valuemax', duration().toFixed(1));
+      k.setAttribute('aria-valuenow', v.toFixed(1)); k.setAttribute('aria-valuetext', secs(v));
+    });
+    $('rtext').textContent = `${secs(a)} \u2013 ${secs(b)}`;
+  }
+  function moveKnob(k, t) {
+    const [a, b] = selection(), least = Math.min(0.1, duration());
+    sel = k === 0 ? [Math.max(0, Math.min(t, b - least)), b] : [a, Math.min(duration(), Math.max(t, a + least))];
+    drawRange();
+    placeCursors();
+  }
+  let knob = null;
+  const trackTime = (e) => {
+    const r = $('track').getBoundingClientRect();
+    return win[0] + Math.max(0, Math.min(1, (e.clientX - r.left) / (r.width || 1))) * span();
+  };
+  $('track').addEventListener('pointerdown', (e) => {
+    const t = trackTime(e), [a, b] = selection(), k = e.target.closest('.knob');
+    e.preventDefault();  // no text selection from a quick second press
+    knob = k ? +k.dataset.k : (Math.abs(t - a) <= Math.abs(t - b) ? 0 : 1);
+    $('track').setPointerCapture(e.pointerId);
+    $('track').children[1 + knob].focus();
+    if (!k) moveKnob(knob, t);
+  });
+  $('track').addEventListener('pointermove', (e) => { if (knob !== null) moveKnob(knob, trackTime(e)); });
+  for (const ev of ['pointerup', 'pointercancel']) $('track').addEventListener(ev, () => { knob = null; });
+  $('track').addEventListener('keydown', (e) => {
+    const k = e.target.closest('.knob'), d = { ArrowLeft: -0.1, ArrowRight: 0.1 }[e.key];
+    if (k && d) { e.preventDefault(); moveKnob(+k.dataset.k, selection()[+k.dataset.k] + d); }
+  });
+
+  function closeSheets() { for (const s of document.querySelectorAll('.sheet')) s.hidden = true; }
+  for (const s of document.querySelectorAll('.sheet')) {
+    s.addEventListener('click', (e) => { if (e.target === s || e.target.closest('[data-close]')) closeSheets(); });
+  }
+  // The topics behind what is on show; none for the timeline, which shows them all.
+  function viewTopics() {
+    const ids = solo ? [solo.id] : { map: ['map'], plots: plotIds, sensors: sensorIds() }[tab] || [];
+    const where = solo ? (solo.kind === 'plot' ? 'plots' : 'sensors') : tab;
+    return [...new Set(readyIn(where).filter((d) => ids.includes(d.id)).flatMap((d) => d.topics))];
+  }
+  const pickedKind = () => { const r = document.querySelector('#kinds input:checked'); return r ? r.value : 'all'; };
+  let ask = null;
+  $('rsave').onclick = () => {
+    setPlaying(false);
+    const [from, to] = selection(), topics = viewTopics();
+    ask = { from, to, topics };
+    $('rtitle').textContent = `${secs(from)} \u2013 ${secs(to)}`;
+    const kinds = [['all', 'All topics']];
+    if (topics.length) kinds.push(['view', 'Only this view\'s topics']);
+    if (soloIs('plot')) kinds.push(['csv', 'CSV']);
+    setHtml('kinds', kinds.map(([v, label]) => `<label${v === 'view' ? ` data-tip="${esc(topics.join(', '))}"` : ''}><input type="radio" name="kind" value="${v}">${label}</label>`).join(''));
+    document.querySelector('#kinds input').checked = true;
+    $('kinds').hidden = kinds.length < 2;
+    $('rnamebox').hidden = false;
+    $('rname').value = '';
+    $('rerror').textContent = '';
+    $('rangesheet').hidden = false;
+    $('rname').focus();
+  };
+  $('kinds').addEventListener('change', () => { $('rnamebox').hidden = pickedKind() === 'csv'; });
+  $('rangesheet').querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const kind = pickedKind(), { from, to, topics } = ask;
+    if (kind === 'csv') {
+      const a = document.createElement('a');
+      a.href = `api/csv?name=${q(open)}&plot=${q(solo.id)}&from=${from.toFixed(3)}&to=${to.toFixed(3)}`;
+      a.download = ''; a.click();
+      closeSheets();
+      return;
+    }
+    $('rgo').disabled = true;
+    $('rerror').textContent = '';
+    const res = await cut('api/trim', { from, to, as: $('rname').value, topics: kind === 'view' ? topics : [] });
+    $('rgo').disabled = false;
+    if (res.ok) closeSheets(); else $('rerror').textContent = res.message;
+  });
+
+  // -- PNG: the chart's SVG with its styles written in, a title and legend above --
+  const STYLE_PROPS = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
+    'font-family', 'font-size', 'font-weight', 'opacity', 'visibility', 'text-anchor'];
+  async function plotPng(id, range) {
+    const W = 1200, H = 600, TOP = 76;
+    const host = document.createElement('div');
+    host.className = 'rcn-chart';
+    host.style.cssText = `position: fixed; left: -20000px; top: 0; width: ${W}px; height: ${H - TOP}px`;
+    document.body.append(host);
+    const series = linesOf(id, await fetchLines(id, range));
+    timeChart(host, range[0], range[1], series, elapsedTicks(0), { gapSec: 2 });
+    const svg = host.querySelector('svg');
+    let xml = '';
+    if (svg) {
+      for (const el of [svg, ...svg.querySelectorAll('*')]) {
+        const cs = getComputedStyle(el);
+        for (const p of STYLE_PROPS) el.setAttribute(p, cs.getPropertyValue(p));
+        el.removeAttribute('class');
+      }
+      svg.querySelectorAll('[visibility="hidden"]').forEach((el) => el.remove());
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      svg.setAttribute('width', String(W)); svg.setAttribute('height', String(H - TOP));
+      xml = new XMLSerializer().serializeToString(svg);
+    }
+    host.remove();
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = token('--rcn-surface'); ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = token('--rcn-text'); ctx.font = RcnUi.font(22, 700);
+    ctx.fillText(`${plotOf(id).title} \u00b7 ${open}`, 20, 34);
+    let x = 20;
+    ctx.font = RcnUi.font(15, 600);
+    for (const s of series) {
+      ctx.strokeStyle = token(RcnCharts.COLOR[s.style].slice(4, -1));
+      ctx.setLineDash((RcnCharts.DASH[s.style] || '').split(' ').filter(Boolean).map(Number));
+      ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, 58); ctx.lineTo(x + 26, 58); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = token('--rcn-text-muted');
+      const label = `${s.name}${s.unit ? ` (${s.unit})` : ''}`;
+      ctx.fillText(label, x + 32, 63);
+      x += 32 + ctx.measureText(label).width + 24;
+    }
+    if (xml) {
+      const img = new Image();
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+      await img.decode();
+      ctx.drawImage(img, 0, TOP);
+    }
+    return canvas.toDataURL('image/png');
+  }
+  let png = null;
+  function askPng(ids) {
+    png = { ids: ids.filter(plotOf), range: [...win] };
+    if (!png.ids.length) return;
+    $('pngtitle').textContent = png.ids.length > 1 ? `Save ${png.ids.length} plots?` : `Save ${plotOf(png.ids[0]).title}?`;
+    $('pngsheet').hidden = false;
+  }
+  function saveBlob(href, name) {
+    const a = document.createElement('a');
+    a.href = href; a.download = name; a.click();
+  }
+  async function doPng(keep) {
+    closeSheets();
+    const name = open, images = [];
+    for (const id of png.ids) images.push({ id, png: (await plotPng(id, png.range)).split(',')[1] });
+    if (!keep && images.length === 1) { saveBlob(`data:image/png;base64,${images[0].png}`, `${name}_${images[0].id}.png`); return; }
+    try {
+      const res = await fetch('api/plots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, keep, images }) });
+      if (!res.ok) throw new Error();
+      if (keep) {
+        if (!(await res.json()).ok) throw new Error();
+        RcnUi.toast(images.length > 1 ? `Saved ${images.length} plots on the car` : 'Saved on the car');
+        return;
+      }
+      const url = URL.createObjectURL(await res.blob());
+      saveBlob(url, `${name}_plots.zip`);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (err) { RcnUi.toast('Could not save'); }
+  }
+  $('pngdown').onclick = () => doPng(false);
+  $('pngcar').onclick = () => doPng(true);
+
+  let sized = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(sized);
+    sized = setTimeout(() => { if (sum) { drawPane(); placeCursors(); } }, 80);
+  });
+  document.fonts.ready.then(() => { if (sum) { drawPane(); placeCursors(); } });
+  setInterval(() => { if (!open) list.load(); }, 5000);
+  const asked = new URLSearchParams(location.search).get('bag');
+  list.load().then(() => { if (asked && !open) openBag(asked); });
+})();
+</script>
+</body>
+</html>

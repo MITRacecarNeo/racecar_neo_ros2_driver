@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en" data-app="Instructions">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instructions - RACECAR Neo</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/override.js?v={{asset}}" defer></script>
+<script src="ui/driving.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/api.js?v={{asset}}"></script>
+<script src="ui/charts.js?v={{asset}}"></script>
+<script src="ui/tune.js?v={{asset}}"></script>
+<script src="ui/logs.js?v={{asset}}"></script>
+<script src="ui/mapview_core.js?v={{asset}}"></script>
+<script src="ui/path_map.js?v={{asset}}"></script>
+<script src="ui/code_view.js?v={{asset}}"></script>
+<script src="ui/step_queue.js?v={{asset}}"></script>
+<script src="ui/program_files.js?v={{asset}}"></script>
+<script src="ui/vendor/blockly/blockly_compressed.js?v={{asset}}"></script>
+<script src="ui/vendor/blockly/en.js?v={{asset}}"></script>
+<script src="ui/step_blocks.js?v={{asset}}"></script>
+<style>
+  /* Canvas colors, read by the script. */
+  :root { --map-unknown: #232228; --map-outline: #231f20; --map-x: #f63c47; --map-y: #ffb84a; --path-ideal: #e3e3eb; --path-driven: #f49a4b; --path-old: #8a8a9c; --path-off: #5cc8ff; --map-line: #3b3947; }
+  .work { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 11fr) minmax(0, 9fr); gap: var(--rcn-space-4); height: max(620px, calc(100vh - 104px)); }
+  .work > .rcn-section { display: flex; flex-direction: column; min-height: 0; padding: var(--rcn-space-3); }
+  #program { grid-row: 1 / 3; }
+  .rcn-main > .rcn-section { padding: var(--rcn-space-3); }
+  .bar { display: flex; align-items: center; gap: var(--rcn-space-2); }
+  .bar .rcn-btn { min-height: 40px; }
+  .bar .rcn-spacer { flex: 1; }
+  .bar h2 { font-size: 20px; line-height: 28px; margin: 0; }
+  .bar .tools { display: flex; flex: none; gap: var(--rcn-space-2); }
+  .bar.run { flex-wrap: wrap; margin-top: var(--rcn-space-2); }
+  .bar .name { font-weight: 600; color: var(--rcn-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .speed { display: flex; align-items: center; gap: var(--rcn-space-2); flex: 1 1 300px; min-width: 0; font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); white-space: nowrap; }
+  .speed input { flex: 1; min-width: 50px; width: 50px; }
+  .speed b { color: var(--rcn-text); font-variant-numeric: tabular-nums; min-width: 4ch; }
+  .speed span { font-variant-numeric: tabular-nums; }
+  #status { position: absolute; z-index: 81; top: var(--rcn-space-2); right: var(--rcn-space-2); max-width: 60%; padding: 6px var(--rcn-space-3); border-radius: var(--rcn-radius-sm); background: var(--rcn-surface); font: 600 16px/24px var(--rcn-font-sans); pointer-events: none; }
+  #status:empty { display: none; }
+  /* Red text is too dim on this background; the edge is red instead. */
+  #status.err { border-left: 4px solid var(--rcn-led-red); }
+  #status:not(:empty) ~ #code { padding-top: 52px; }
+  .stage { position: relative; flex: 1; min-height: 0; display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
+  #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 10px; padding-bottom: 5px; overflow-y: auto; }
+  #palette[inert] { opacity: 0.5; }
+  /* A small block: a notch at the top, a tab at the bottom. */
+  .steps-label { position: relative; flex: none; min-height: 36px; padding: 4px 12px; text-align: left; border: 0; border-radius: 4px; font: 600 14px/20px var(--rcn-font-sans); overflow-wrap: anywhere; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .steps-label::before, .steps-label::after { content: ""; position: absolute; left: 12px; width: 20px; height: 5px; clip-path: polygon(0 0, 100% 0, 75% 100%, 25% 100%); }
+  .steps-label::before { top: 0; background: var(--rcn-surface); }
+  .steps-label::after { top: 100%; background: inherit; }
+  .steps-label.drive { background: #a01936; color: #fff; }
+  .steps-label.logic { background: #e3e3eb; color: #231f20; }
+  .steps-label.event { background: #505166; color: #fff; border-radius: 16px 4px 4px 4px; box-shadow: inset 0 0 0 1px #8a8a9c; }
+  .steps-label.event::before { display: none; }
+  .steps-label.held { position: fixed; z-index: 90; margin: 0; cursor: grabbing; pointer-events: none; }
+  #blocks { flex: 1; min-width: 0; min-height: 0; border-radius: var(--rcn-radius-sm); overflow: hidden; }
+  #blocks.locked { pointer-events: none; }
+  #blocks .steps-logic > .blocklyLabelField > .blocklyText, #blocks .steps-logic > .blocklyDropdownField > .blocklyText, #blocks .blocklyEditableField > .blocklyText { fill: #231f20 !important; }
+  #blocks .steps-now > .blocklyPath { stroke: var(--rcn-accent-hover); stroke-width: 5px; }
+  #blocks .blocklyDisabledPattern > .blocklyPath:not(.blocklyPathSelected) { fill: #6b6b78 !important; }
+  /* Blockly's own boxes, in the colors of the page. */
+  .blocklyWidgetDiv .blocklyHtmlInput { background: #fff; color: #231f20; }
+  .blocklyDropDownDiv, .blocklyWidgetDiv .blocklyMenu, .blocklyTooltipDiv { border: 1px solid var(--rcn-mist) !important; border-radius: var(--rcn-radius-sm); background: var(--rcn-bg) !important; color: var(--rcn-text); box-shadow: none; }
+  .blocklyDropDownDiv .blocklyMenuItem, .blocklyWidgetDiv .blocklyMenuItem { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: 0; color: var(--rcn-text); font: 600 14px/24px var(--rcn-font-sans); }
+  .blocklyMenu .blocklyMenuItemHighlight, .blocklyMenu .blocklyMenuItem:hover { background: var(--rcn-surface) !important; }
+  .blocklyMenu .blocklyMenuItemDisabled, .blocklyMenu .blocklyMenuItemDisabled * { color: var(--rcn-text-muted) !important; opacity: 0.6; }
+  .blocklyMenu .blocklyMenuItemCheckbox { filter: invert(1); }
+  #blocks .blocklyDropdownField > rect { fill: #fff !important; }
+  .blocklyDropDownArrow { display: none; }
+  .blocklyTooltipDiv { padding: 6px var(--rcn-space-2); font: 600 13px/18px var(--rcn-font-sans); opacity: 1; }
+  #blocks .blocklyScrollbarHandle { opacity: 0.4; }
+  #blocks .blocklyZoom > image, #blocks .blocklyZoom > svg > image, #blocks .blocklyTrash > image { opacity: 0.8; }
+  #blocks .blocklyIconShape { fill: #a01936; }
+  #map { flex: 1; min-height: 0; width: 100%; border-radius: var(--rcn-radius-sm); touch-action: none; cursor: grab; }
+  .key { display: flex; flex-wrap: wrap; gap: 2px var(--rcn-space-4); margin-top: var(--rcn-space-2); font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); }
+  .key svg { width: 26px; height: 8px; vertical-align: middle; margin-right: 6px; }
+  #logs .rcn-btn, #logs select { min-height: 40px; }
+  #logs select { height: 40px; padding-top: 0; padding-bottom: 0; }
+  #settings input[type="range"] { margin: 0; }
+  @media (max-width: 600px) {
+    .bar { flex-wrap: wrap; }
+    .bar .name { flex: 1; }
+    .bar .tools { flex: 1 0 100%; flex-wrap: wrap; min-width: 0; }
+    .bar .tools .rcn-btn { flex: 1 1 auto; justify-content: center; padding: 6px 4px; }
+    .bar .tools svg { display: none; }
+    .bar.run { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .bar.run .rcn-btn { justify-content: center; gap: 4px; padding: 6px 2px; }
+    .bar.run .speed { grid-column: 1 / -1; }
+    .speed input { height: 44px; }
+    .stage { flex-direction: column; }
+    /* Between the labels and the blocks, with its line kept free. */
+    .stage:not(.coding) #status { position: static; order: 1; display: block; max-width: none; min-height: 36px; background: var(--rcn-bg); }
+    .stage:not(.coding) #status:empty { visibility: hidden; }
+    #blocks { order: 2; }
+    #palette { width: auto; flex-flow: row wrap; max-height: 104px; }
+  }
+  @media (max-width: 360px) { .bar.run { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 960px) {
+    .work { display: flex; flex-direction: column; height: auto; min-width: 0; }
+    #program { height: 78vh; min-height: 520px; }
+    #path { height: 60vh; min-height: 360px; }
+    #memory { max-height: 60vh; }
+  }
+</style>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <div class="rcn-heading">
+    <h1 class="rcn-title">Instructions</h1>
+    <span class="rcn-meta">step <b id="stepNow">-</b> &middot; setpoint <b id="setpoint">-</b> m/s &middot; encoder <b id="encoder">-</b> m/s &middot; ahead <b id="ahead">-</b></span>
+  </div>
+  <span class="rcn-spacer"></span>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
+</header>
+
+<main class="rcn-main">
+<div class="work">
+  <div class="rcn-section" id="program">
+    <div class="bar">
+      <h2>Program</h2><span class="name" id="name"></span>
+      <span class="rcn-spacer"></span>
+      <div class="tools">
+      <button class="rcn-btn quiet small" id="new">New</button>
+      <button class="rcn-btn quiet small" id="open">Open</button>
+      <button class="rcn-btn quiet small" id="save">Save</button>
+      <button class="rcn-btn quiet small" id="download" title="Program file (.blocks.json)">Download</button>
+      <button class="rcn-btn quiet small" id="codeView" aria-pressed="false" title="The program in Python"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#code"/></svg>Code</button>
+      </div>
+    </div>
+    <div class="bar run">
+      <button class="rcn-btn primary small" id="play"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#play"/></svg>Play</button>
+      <button class="rcn-btn small" id="pause"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#pause"/></svg>Pause</button>
+      <button class="rcn-btn danger small" id="stop"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#stop"/></svg>Stop</button>
+      <button class="rcn-btn quiet small" id="reset" title="Clear the real paths and fill the drive queue again"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#refresh"/></svg>Reset</button>
+      <label class="speed" title="Scales the speed of every step">Max speed
+        <input type="range" id="maxSpeed" min="0" max="1" step="0.01" value="0.25"><b id="maxValue">0.25</b><span id="range"></span></label>
+    </div>
+    <div class="stage">
+      <div id="palette" role="group" aria-label="Blocks"></div>
+      <div id="blocks"></div>
+      <div id="status" role="status"></div>
+      <pre id="code" tabindex="0" aria-label="Python code" hidden></pre>
+    </div>
+  </div>
+
+  <div class="rcn-section" id="path">
+    <div class="bar"><h2>Map</h2><span class="rcn-spacer"></span>
+      <button class="rcn-btn quiet small" id="fit">Center</button></div>
+    <canvas id="map" tabindex="0" role="img" style="margin-top: var(--rcn-space-2)" aria-label="Ideal path and real path"></canvas>
+    <div class="key">
+      <span><svg viewBox="0 0 26 8"><path d="M2 4h24" stroke="var(--path-ideal)" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 6"/></svg>Ideal path</span>
+      <span title="From odometry, which misses wheel slip. Measure the end point with a tape"><svg viewBox="0 0 26 8"><path d="M0 4h26" stroke="var(--path-driven)" stroke-width="3"/></svg>Real path</span>
+      <span><svg viewBox="0 0 26 8"><path d="M0 4h26" stroke="var(--path-old)" stroke-width="2"/></svg>Past runs</span>
+      <span title="From the ideal end point to the real one, and between the two headings"><svg viewBox="0 0 26 8"><path d="M1 0v8M25 0v8M1 4h24" stroke="var(--path-off)" stroke-width="2"/></svg>Deviation</span>
+    </div>
+  </div>
+
+  <div class="rcn-section" id="memory">
+    <div class="bar"><h2>Robot</h2><span class="rcn-spacer"></span><span class="rcn-num" id="total"></span></div>
+    <ol id="queue" class="rcn-steps" tabindex="0" aria-label="Drive queue"></ol>
+  </div>
+</div>
+
+<div class="rcn-section"><h2>Settings</h2><div id="settings" style="max-width: 420px"></div></div>
+<div class="rcn-section" id="logs"><h2>Logs</h2></div>
+</main>
+
+<dialog class="rcn-sheet" id="valueSheet">
+  <form method="dialog" novalidate>
+    <h2 id="valueTitle"></h2>
+    <label><span id="valueLabel"></span> <input class="rcn-input" id="value" type="text" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <div class="rcn-caption error" id="valueError" role="alert"></div>
+    <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="valueCancel">Cancel</button><button class="rcn-btn primary small">Set</button></div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+const { $, esc, icon, setHtml, token, font, store, toast } = RcnUi;
+const { post, postJson } = RcnApi;
+const DRAFT = 'instructionfollow.draft';
+
+// ---- the program ----
+let dirty = false;                     // changes since the saved program (files.name)
+let plan = null, wrong = null;         // the server's reading of the blocks, or its problem
+let maxSpeed = 0.25, timer = null, asked = 0;
+let car = { state: 'idle', reason: '', index: 0, count: 0, run: null, kept: [] };
+let old = [];
+
+// One value of a block, on a touch screen. A keyboard of digits has no minus on a phone.
+const VALUES = {
+  time: { title: 'Time', label: 'Seconds', keys: 'decimal', min: 0 },
+  speed: { title: 'Speed', label: '-1 (backward) to 1 (forward)', min: -1, max: 1 },
+  angle: { title: 'Angle', label: '-1 (left) to 1 (right)', min: -1, max: 1 },
+  count: { title: 'Repeat', label: 'Times', keys: 'numeric', min: 0, max: 1000, whole: true },
+  name: { title: 'Function', label: 'Name' },
+};
+let answer = null;
+function ask(field, value, done) {
+  const v = VALUES[field];
+  $('valueTitle').textContent = v.title;
+  $('valueLabel').textContent = v.label;
+  $('value').value = value;
+  $('value').inputMode = v.keys || 'text';
+  $('valueError').textContent = '';
+  answer = (text) => {
+    const n = Number(text.replace(',', '.'));
+    if (field === 'name' ? !text : !text || !Number.isFinite(n) || n < v.min || n > (v.max ?? Infinity) || (v.whole && !Number.isInteger(n))) {
+      return field === 'name' ? 'Enter a name.' : `Enter a ${v.whole ? 'whole ' : ''}number ${v.max === undefined ? 'of 0 or more' : `from ${v.min} to ${v.max}`}.`;
+    }
+    done(field === 'name' ? text : String(n));
+    return '';
+  };
+  $('valueSheet').showModal();
+  $('value').select();
+}
+$('valueCancel').onclick = () => $('valueSheet').close();
+$('valueSheet').querySelector('form').onsubmit = (e) => {
+  e.preventDefault();
+  const wrongValue = answer($('value').value.trim());
+  $('valueError').textContent = wrongValue;
+  if (!wrongValue) $('valueSheet').close();
+};
+
+const editor = RcnStepBlocks.create($('blocks'), { palette: $('palette'), ask, onChange: () => { dirty = true; changed(); } });
+const body = () => ({ program: editor.program(), max_speed: maxSpeed });
+const active = () => ['waiting', 'running', 'paused'].includes(car.state);
+
+function changed() {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    store.set(DRAFT, JSON.stringify({ name: files.name, stored: files.stored, dirty, maxSpeed, blocks: editor.save() }));
+    const number = ++asked, res = await postJson('preview', body());
+    if (number !== asked) return;
+    wrong = res.ok ? null : res.message;
+    if (res.ok) plan = res;
+    editor.problem(res.ok ? null : res.block, wrong);
+    draw();
+  }, 90);
+}
+function use(program, speed) {
+  plan = null;  // the map and the queue of the program before it
+  editor.open(program);
+  setSpeed(speed);
+  // The new blocks report their own changes; those are not the user's.
+  setTimeout(() => { dirty = false; changed(); }, 60);
+}
+function setSpeed(v) {
+  maxSpeed = v;
+  $('maxSpeed').value = v;
+  $('maxValue').textContent = v.toFixed(2);
+}
+$('maxSpeed').oninput = (e) => { setSpeed(Number(e.target.value)); dirty = true; changed(); };
+
+const code = RcnCode.mount({ file: 'Program file (.blocks.json)', cover(on) { $('blocks').inert = on; $('palette').style.visibility = on ? 'hidden' : ''; } });
+
+// ---- play ----
+const send = async (path, data) => { const res = await postJson(path, data); if (!res.ok) toast(res.message); poll.now(); };
+$('play').onclick = () => { $('play').disabled = true; send('play', body()); };
+$('pause').onclick = () => send('pause');
+$('stop').onclick = () => send('stop');
+$('reset').onclick = () => send('reset');
+
+const REASONS = { too_close: 'Too close to an object', no_lidar: 'No lidar data', no_odometry: 'No odometry data', other_driver: 'Another app is driving', page_closed: 'No page was open' };
+function status() {
+  if (car.state === 'waiting') return ['Hold RB or turn on the safety override.', ''];
+  if (car.state === 'running') return [`Step ${car.index + 1} of ${car.count}`, ''];
+  if (car.state === 'paused') return [car.reason === 'released' ? 'Paused. RB was released.' : 'Paused', ''];
+  if (wrong) return [wrong, 'err'];
+  if (car.state === 'stopped') return [car.reason ? `${car.reason === 'too_close' ? 'Safety stop' : 'Stopped'}. ${REASONS[car.reason]}.` : 'Stopped', car.reason ? 'err' : ''];
+  return [car.state === 'done' ? 'Finished' : '', ''];
+}
+
+// ---- memory ----
+function drawQueue() {
+  const steps = plan ? plan.steps : [];
+  const first = ['running', 'paused', 'waiting', 'stopped', 'done'].includes(car.state) && car.count === steps.length ? car.index : 0;
+  const none = steps.length || wrong ? 'Empty' : 'Drag blocks under "when Play is pressed" to add instructions to the robot\'s drive queue.';
+  RcnSteps.draw($('queue'), { steps, first, running: active(), left: car.left, none });
+  const left = steps.length - first;
+  $('total').textContent = !left ? '' : first || active() ? `${left} of ${steps.length} steps left` : `${left} ${left === 1 ? 'step' : 'steps'}, ${plan.total} s`;
+}
+
+// ---- map ----
+const map = RcnPathMap.create($('map'), {
+  points: () => {
+    const all = [...(plan ? plan.path : []), ...(car.run ? car.run.points : []), ...old.flatMap((r) => r.points)];
+    if (deviation()) for (const p of [car.goal, car.pose]) all.push([p[0] + 0.6 * Math.cos(p[2]), p[1] + 0.6 * Math.sin(p[2])]);
+    return all;
+  },
+  draw: (ctx) => drawPaths(ctx),
+});
+const mv = map.mv;
+$('fit').onclick = () => map.center();
+// The number of each step, on top of the paths; one with no room is left out.
+function drawNumbers(ctx, ends) {
+  const d = devicePixelRatio, put = [];
+  ends.forEach((p, i) => {
+    const [x, y] = mv.toScreen(p[0], p[1]);
+    if (put.some((q) => Math.hypot(x - q[0], y - q[1]) < 22 * d)) return;
+    put.push([x, y]);
+    map.label(ctx, x, y, String(i + 1));
+  });
+}
+// The last run's [m, degrees] off the ideal end, once it is over. Not for an edited program.
+function deviation() {
+  const end = plan && plan.ends.at(-1);
+  if (!end || !car.goal || !car.run || !car.run.gap || Math.hypot(car.goal[0] - end[0], car.goal[1] - end[1]) > 0.002) return null;
+  return car.run.gap;
+}
+function drawTag(ctx, x, y, text) {
+  const d = devicePixelRatio, c = ctx.canvas, turn = mv.view.rot;
+  ctx.save();
+  ctx.font = font(14 * d); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width / 2 + 7 * d;
+  // Upright, and inside the canvas.
+  const dx = x - c.width / 2, dy = y - c.height / 2, inside = (v, half, size) => Math.max(half + 2 * d, Math.min(size - half - 2 * d, v));
+  ctx.setTransform(1, 0, 0, 1, inside(c.width / 2 + dx * Math.cos(turn) - dy * Math.sin(turn), w, c.width), inside(c.height / 2 + dx * Math.sin(turn) + dy * Math.cos(turn), 12 * d, c.height));
+  ctx.fillStyle = token('--map-outline'); ctx.strokeStyle = token('--path-off'); ctx.lineWidth = 1.5 * d;
+  ctx.beginPath(); ctx.roundRect(-w, -12 * d, 2 * w, 24 * d, 5 * d); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = token('--path-off'); ctx.fillText(text, 0, d);
+  ctx.restore();
+}
+// Returns the labels, which go on top of the rest.
+function drawDeviation(ctx, [meters, degrees]) {
+  const d = devicePixelRatio, off = token('--path-off'), ideal = car.goal, real = car.pose;
+  mv.drawCar(ideal[0], ideal[1], ideal[2], token('--path-ideal'), 0.55);
+  car.run.ends.forEach((p, i) => { if (plan.ends[i]) mv.drawLine([plan.ends[i], p], off, 1.5); });
+  mv.drawLine([ideal, real], off, 3);
+  // The two headings meet at the real end point; the arc between them is the turn.
+  const [x, y] = mv.toScreen(real[0], real[1]), reach = Math.max(0.29 * mv.view.scale, 14) * d + 26 * d;
+  const from = -ideal[2], to = -(ideal[2] + degrees * Math.PI / 180), middle = (from + to) / 2;
+  ctx.save();
+  ctx.lineWidth = 2 * d;
+  for (const [turn, color] of [[from, token('--path-ideal')], [to, token('--path-driven')]]) {
+    ctx.strokeStyle = color; ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.lineTo(x + reach * Math.cos(turn), y + reach * Math.sin(turn)); ctx.stroke();
+  }
+  ctx.strokeStyle = off; ctx.lineWidth = 3 * d;
+  ctx.beginPath(); ctx.arc(x, y, reach - 8 * d, Math.min(from, to), Math.max(from, to)); ctx.stroke();
+  ctx.restore();
+  const angle = [x + (reach + 20 * d) * Math.cos(middle), y + (reach + 20 * d) * Math.sin(middle), `${Math.abs(degrees).toFixed(0)}\u00b0`];
+  // On a long line; else beside the cars, on the side of the ideal end point.
+  const [gx, gy] = mv.toScreen(ideal[0], ideal[1]), nx = -Math.sin(to), ny = Math.cos(to);
+  if (Math.hypot(gx - x, gy - y) > 90 * d) return [angle, [(gx + x) / 2, (gy + y) / 2, `${meters.toFixed(2)} m`]];
+  const across = (gx - x) * nx + (gy - y) * ny, side = across < 0 ? -1 : 1;
+  const out = side * (Math.abs(across) + 0.105 * mv.view.scale * d + 40 * d);
+  return [angle, [x + out * nx, y + out * ny, `${meters.toFixed(2)} m`]];
+}
+function drawMap() {
+  const off = deviation();
+  $('map').setAttribute('aria-label', `Ideal path and real path${off ? `, ${off[0].toFixed(2)} m and ${Math.abs(off[1]).toFixed(0)} degrees apart at the end` : ''}`);
+  map.draw();
+}
+function drawPaths(ctx) {
+  const d = devicePixelRatio, off = deviation();
+  for (const r of old) mv.drawLine(r.points, token('--path-old'), 1.5);
+  mv.drawCar(0, 0, 0, token('--path-old'), 0.5);
+  if (plan) {
+    ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([0.1 * d, 7 * d]);
+    mv.drawLine(plan.path, token('--path-ideal'), 3.5);
+    ctx.restore();
+    map.dots(ctx, plan.ends, token('--path-ideal'));
+  }
+  if (car.run) {
+    mv.drawLine(car.run.points, token('--path-driven'), 3);
+    map.dots(ctx, car.run.ends, token('--path-driven'));
+    if (car.pose) mv.drawCar(car.pose[0], car.pose[1], car.pose[2], token('--path-driven'), 0.9);
+  }
+  const tags = car.run && off ? drawDeviation(ctx, off) : [];
+  if (plan) drawNumbers(ctx, plan.ends);
+  for (const tag of tags) drawTag(ctx, ...tag);
+}
+
+// ---- state ----
+function draw() {
+  const [text, kind] = status();
+  $('status').textContent = text;
+  $('status').className = kind;
+  code.show(plan && !wrong ? plan.code : '');
+  $('name').textContent = $('name').title = files.name ? `${files.name}${dirty ? ' (not saved)' : ''}` : '';
+  const steps = plan ? plan.steps.length : 0;
+  $('play').disabled = ['waiting', 'running'].includes(car.state) || (car.state !== 'paused' && (!steps || !!wrong));
+  $('pause').disabled = !['waiting', 'running'].includes(car.state);
+  $('stop').disabled = !active();
+  $('reset').disabled = active() || (car.state === 'idle' && !car.run && !old.length);
+  for (const id of ['new', 'open', 'maxSpeed']) $(id).disabled = active();
+  $('save').disabled = $('download').disabled = !!wrong;
+  if (plan) $('range').textContent = plan.range[1] ? `${plan.range[0].toFixed(2)} to ${plan.range[1].toFixed(2)} m/s` : '0 m/s';
+  drawQueue();
+  drawMap();
+}
+let kept = '';
+const poll = RcnApi.poll('state', 120, async (d) => {
+  car = d;
+  $('stepNow').textContent = active() ? `${d.index + 1} of ${d.count}` : '-';
+  $('setpoint').textContent = d.setpoint.toFixed(2);
+  $('encoder').textContent = d.speed.toFixed(2);
+  $('ahead').textContent = d.ahead === null ? '-' : `${d.ahead} m`;
+  editor.lock(active());
+  editor.highlight(active() ? d.block : null);
+  settings.sync(d.params);
+  if (d.kept.join() !== kept) {
+    kept = d.kept.join();
+    old = d.kept.length ? await fetch('runs').then((r) => r.json()).catch(() => []) : [];
+  }
+  draw();
+});
+const settings = RcnTune.sliders($('settings'), [
+  { key: 'stop_distance', label: 'Safety stop distance (m)', tip: 'Stop for anything closer in the car\'s path. 0: off', min: 0, max: 2, step: 0.05 },
+]);
+$('settings').addEventListener('change', () => setTimeout(() => post('save'), 150));
+
+// ---- files ----
+const files = RcnProgramFiles.mount({
+  suffix: '.blocks.json',
+  body,
+  unsaved: () => dirty && !!plan && plan.steps.length > 0,
+  fresh() { send('reset'); use({ steps: [], functions: [] }, 0.25); },
+  opened(res) { send('reset'); use(res.program, res.max_speed); },  // the paths of the program before it go
+  saved() { dirty = false; changed(); draw(); },
+  async code() {
+    if (!code.open) return null;
+    const res = await postJson('preview', body());
+    return res.ok ? { text: res.code } : res;
+  },
+});
+
+// ---- start ----
+(() => {
+  try {
+    const draft = JSON.parse(store.get(DRAFT, 'null'));
+    if (draft) {
+      editor.restore(draft.blocks);
+      setSpeed(draft.maxSpeed); files.name = draft.name; files.stored = !!draft.stored;
+      setTimeout(() => { dirty = draft.dirty; changed(); }, 60);
+      return;
+    }
+  } catch (err) { /* an unreadable draft: start empty */ }
+  use({ steps: [], functions: [] }, 0.25);
+})();
+
+RcnLogs.mount($('logs'), (rows, marks, title) => ({
+  info: `${title}: ${rows.length} rows`,
+  series: [
+    { name: 'Setpoint', style: 'b', axis: 'l', unit: ' m/s', digits: 2, pts: rows.map((r) => [r[0], r[4]]) },
+    { name: 'Encoder', style: 'a', axis: 'l', unit: ' m/s', digits: 2, pts: rows.map((r) => [r[0], r[5]]) },
+  ],
+  opts: {},
+  legend: RcnCharts.legendHtml([{ name: 'Setpoint (m/s)', style: 'b' }, { name: 'Encoder (m/s)', style: 'a' }]),
+}));
+</script>
+</body>
+</html>

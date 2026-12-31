@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en" data-app="Car Follow">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Follow - RACECAR Neo</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/driving.js?v={{asset}}" defer></script>
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<script src="ui/override.js?v={{asset}}" defer></script>
+<script src="ui/charts.js?v={{asset}}"></script>
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/api.js?v={{asset}}"></script>
+<script src="ui/tune.js?v={{asset}}"></script>
+<script src="ui/logs.js?v={{asset}}"></script>
+<style>
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rcn-space-4); }
+  @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  #offsetChart, #sizeChart { height: 150px; margin-top: var(--rcn-space-3); }
+  #detections[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }
+  .active-model { margin-top: var(--rcn-space-3); font-weight: 600; color: var(--rcn-text-muted); }
+  .tunecols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rcn-space-4) var(--rcn-space-6); }
+  @media (max-width: 1100px) { .tunecols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .tunecols { grid-template-columns: minmax(0, 1fr); } }
+  .tunecols select.rcn-input { display: block; width: 100%; margin-top: var(--rcn-space-1); }
+  .tunecols .rcn-btn { margin-top: var(--rcn-space-3); }
+  .scroll { overflow-x: auto; }
+  #models { width: 100%; border-collapse: collapse; }
+  #models th, #models td { text-align: left; padding: var(--rcn-space-2) var(--rcn-space-3) var(--rcn-space-2) 0; border-bottom: 1px solid var(--rcn-steel); vertical-align: middle; }
+  #models th, #models td { white-space: nowrap; }
+  #models th { color: var(--rcn-text-muted); font-weight: 600; }
+  #models td.classes { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #models td.do { white-space: nowrap; text-align: right; padding-right: 0; }
+</style>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <div class="rcn-heading">
+    <h1 class="rcn-title">Car Follow</h1>
+    <span class="rcn-meta">offset <b id="err">-</b> &middot; size <b id="size">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; ahead <b id="ahead">-</b> &middot; detections <b id="fps">-</b> fps</span>
+  </div>
+  <span class="rcn-spacer"></span>
+  <button class="rcn-btn quiet small" id="detections" aria-pressed="false" title="Object detection on the Coral" disabled><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#target"/></svg>Detections</button>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
+  <button class="rcn-btn quiet small" onclick="reset()" title="Back to the default settings">Reset</button>
+  <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
+</header>
+
+<main class="rcn-main">
+<div class="grid">
+  <div class="rcn-section">
+    <h2>Camera</h2>
+    <img id="view" class="rcn-view" alt="Camera" title="Orange: target. Gray: other detections. Dashed: stop size">
+  </div>
+  <div class="rcn-section">
+    <h2>State</h2>
+    <div class="rcn-state" id="state">-</div>
+    <div class="active-model">Model <a href="#model" id="activeModel">-</a></div>
+    <div class="rcn-chart" id="offsetChart" title="Offset from the picture center. -1: left edge. +1: right edge"></div>
+    <div class="rcn-legend" id="offsetLegend"></div>
+    <div class="rcn-chart" id="sizeChart" title="Size of the target's box: the side of a square as large as the box"></div>
+    <div class="rcn-legend" id="sizeLegend"></div>
+  </div>
+</div>
+
+<div class="rcn-section">
+  <h2>Settings</h2>
+  <div class="tunecols">
+    <div>
+      <h3>1. Detection</h3>
+      <label class="rcn-slider" title="Object class to follow">Target class
+        <select class="rcn-input" id="targetClass"></select></label>
+      <div id="detform"></div>
+    </div>
+    <div>
+      <h3>2. Steering</h3>
+      <div id="steerform"></div>
+    </div>
+    <div>
+      <h3>3. Speed</h3>
+      <div id="speedform"></div>
+    </div>
+    <div>
+      <h3>4. Stopping</h3>
+      <div id="sizeform"></div>
+      <button class="rcn-btn quiet small" id="useSize" title="Set the stop size to the target's size now">Use current size</button>
+    </div>
+  </div>
+  <div class="rcn-tools">
+    <button class="rcn-btn primary small" onclick="saveTune()">Save</button>
+    <button class="rcn-btn quiet small" onclick="loadTune()">Load</button>
+  </div>
+</div>
+
+<div class="rcn-section" id="model">
+  <div class="rcn-head"><h2>Model</h2>
+    <button class="rcn-btn quiet small" id="upload" title="Edge TPU model file (.tflite)">Upload</button></div>
+  <input type="file" id="file" accept=".tflite" hidden>
+  <div class="scroll"><table id="models">
+    <thead><tr><th>Name</th><th>Classes</th><th>Input</th><th>Time per picture</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <div class="rcn-caption" id="modelMsg" role="status"></div>
+</div>
+
+<div class="rcn-section" id="logs"><h2>Logs</h2></div>
+</main>
+
+<script>
+'use strict';
+const { $, setHtml, esc } = RcnUi;
+const { post, postJson } = RcnApi;
+const { timeChart, legendHtml, recentTicks } = RcnCharts;
+// The setting is the box's part of the picture; the page shows it as pixels, the
+// side of a square as large as the box.
+let res = [640, 480];
+const px = (part) => Math.round(Math.sqrt(part * res[0] * res[1]));
+const part = (side) => Math.min(1, Number((side * side / (res[0] * res[1])).toFixed(4)));
+const FORMS = [
+  RcnTune.sliders($('detform'), [
+    { key: 'score_threshold', label: 'Score threshold', tip: 'Lowest score that counts, 0 to 1', min: 0.4, max: 1, step: 0.01 },
+    { key: 'max_detections', label: 'Max detections', tip: 'Best-scoring detections kept', min: 1, max: 20, step: 1, int: true },
+  ]),
+  RcnTune.sliders($('steerform'), [
+    { key: 'angle_kp', label: 'Angle kp', tip: 'Proportional steering gain', min: 0, max: 4, step: 0.01 },
+    { key: 'angle_kd', label: 'Angle kd', tip: 'Derivative steering gain. Raise it if the car weaves', min: 0, max: 4, step: 0.01 },
+  ]),
+  RcnTune.sliders($('speedform'), [
+    { key: 'speed', label: 'Speed', tip: 'Throttle, 0 to 1', min: 0, max: 1, step: 0.01 },
+    { key: 'speed_kp', label: 'Speed kp', tip: 'Slows the car as the target gets closer. 0: constant speed until the stop size', min: 0, max: 1, step: 0.01 },
+  ]),
+  RcnTune.sliders($('sizeform'), [
+    { key: 'safety_area', label: 'Stop size (px)', tip: 'Size of the target\'s box where the car stops: the side of a square as large as the box', min: 55, max: 554, step: 1, show: px, read: part },
+    { key: 'stop_distance', label: 'Safety stop distance (m)', tip: 'Stop for anything closer ahead of the lidar. 0: off', min: 0, max: 2, step: 0.05 },
+    { key: 'target_hold', label: 'Target hold (s)', tip: 'Time the last command is kept after the target is lost', min: 0, max: 5, step: 0.1 },
+  ]),
+];
+
+function saveTune() { post('save').then(() => RcnUi.toast('Saved.')); }
+function loadTune() { post('load'); }
+function reset() { post('reset'); }
+function stopCar() { post('params', { speed: 0 }); }
+
+RcnUi.frames($('view'), 'frame', 100);
+
+// ---- state ----
+let feature = { state: 'unknown', message: '', on: [] };
+const DETECTIONS = { inactive: ['Detections Off', ''], activating: ['Restarting Sensors', ''] };
+const title = (words) => words.replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+const STATES = {
+  following: (d) => [`Following ${title(d.target || 'target')}`, ''],
+  at_stop_size: () => ['At Stop Size', ''],
+  holding: () => ['Target Lost', 'accent'],
+  no_target: () => ['No Target in View', ''],
+  too_close: () => ['Safety Stop', 'err'],
+  no_lidar: () => ['No Lidar Data', 'err'],
+  detections_off: () => DETECTIONS[feature.state] || ['No Detection Data', 'err'],
+};
+const LOST = '<span><svg viewBox="0 0 22 8"><rect x="1" y="1" width="20" height="6" fill="var(--rcn-led-red)"/></svg>Target lost</span>';
+setHtml('offsetLegend', legendHtml([{ name: 'Offset (-1 left edge, +1 right edge)', style: 'a' }]) + LOST);
+setHtml('sizeLegend', legendHtml([{ name: 'Size (px)', style: 'a' }, { name: 'Stop size (px)', style: 'b' }]));
+let size = null, running = null, models = [];
+
+RcnApi.poll('state', 120, (d) => {
+  if (d.res[0]) res = d.res;
+  const show = (id, v, unit = '') => { $(id).textContent = v === null ? '-' : `${v}${unit}`; };
+  show('err', d.error); show('size', d.size === null ? null : px(d.size), ' px'); show('steer', d.steer); show('thr', d.speed_cmd);
+  show('enc', d.enc_speed); show('ahead', d.ahead, ' m'); show('fps', d.det_fps);
+  const [text, cls] = (STATES[d.state] || (() => ['-', '']))(d);
+  $('state').textContent = text;
+  $('state').className = `rcn-state ${cls}`;
+  size = d.size;
+  $('useSize').disabled = size === null;
+  if (d.model !== running) { running = d.model; loadModels(); }
+  for (const f of FORMS) f.sync(d.params);
+  syncClass(d.params.target_class);
+  const hist = d.hist || [];
+  const now = hist.length ? hist[hist.length - 1][0] : 0;
+  const lost = hist.map((r) => [r[0], r[3]]);
+  timeChart($('offsetChart'), now - 30, now,
+    [{ name: 'Offset', style: 'a', axis: 'l', unit: '', digits: 2, pts: hist.map((r) => [r[0], r[1]]) }],
+    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [-1, 1] }, marks: d.marks.map(([t, text]) => [t, text.replace(/safety_area ([\d.]+)/, (m, v) => `stop size ${px(v)} px`)]), bands: lost });
+  const stop = px(d.params.safety_area);
+  timeChart($('sizeChart'), now - 30, now,
+    [{ name: 'Size', style: 'a', axis: 'l', unit: ' px', digits: 0, pts: hist.map((r) => [r[0], px(r[2])]) },
+     { name: 'Stop size', style: 'b', axis: 'l', unit: ' px', digits: 0, pts: hist.map((r) => [r[0], stop]) }],
+    recentTicks(now, 10), { gapSec: 0.5, fixed: { l: [0, Math.ceil(stop * 1.5 / 50) * 50] }, bands: lost });
+});
+$('useSize').onclick = () => { if (size !== null) post('params', { safety_area: size }); };
+
+// ---- detections: the car's feature, as on the home page; a change restarts the sensors ----
+const detButton = $('detections');
+function showFeature(f) {
+  if (f.message && f.message !== feature.message) RcnUi.toast(f.message);
+  feature = f;
+  detButton.setAttribute('aria-pressed', f.state === 'activating' ? !!f.wanted : f.state === 'active');
+  detButton.disabled = !['active', 'inactive'].includes(f.state);
+}
+const featurePoll = RcnApi.poll('detections', 2000, showFeature, () => showFeature({ state: 'unknown', message: '', on: [] }));
+detButton.onclick = async () => {
+  const on = feature.state !== 'active';
+  if (!confirm(on ? `Turn on detections${feature.on.includes('camera') ? '' : ' and the camera'}?` : 'Turn off detections?')) return;
+  detButton.disabled = true;
+  const res = await postJson('detections', { on });
+  if (!res.ok) RcnUi.toast(res.message);
+  featurePoll.now();
+};
+
+// ---- target class: the active model's, and the saved one when it has no such class ----
+function syncClass(value) {
+  const sel = $('targetClass');
+  if (document.activeElement === sel) return;
+  const active = models.find((m) => m.active);
+  const names = active ? [...new Set(active.classes)] : [];
+  if (value && !names.includes(value)) names.push(value);
+  setHtml('targetClass', '<option value="">All classes</option>' + names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join(''));
+  sel.value = value;
+}
+$('targetClass').onchange = (e) => { post('params', { target_class: e.target.value }); e.target.blur(); };
+
+// ---- models ----
+let working = false;
+function drawModels() {
+  setHtml('rows', models.map((m) => `<tr>
+    <td title="${esc(m.file)}">${esc(m.title)}</td>
+    <td class="classes" title="${esc(m.classes.join(', '))}">${m.classes.length ? esc(m.classes.length > 4 ? `${m.classes.length} classes` : m.classes.join(', ')) : 'No class names'}</td>
+    <td>${esc(m.input)}</td>
+    <td>${m.ms === null ? '-' : `${m.ms} ms`}</td>
+    <td class="do">${m.student && !m.active ? `<button class="rcn-btn danger small" data-delete="${esc(m.file)}">Delete</button> ` : ''}<button class="rcn-btn ${m.active ? 'primary' : 'quiet'} small" data-use="${esc(m.file)}" ${m.active ? 'disabled' : ''}>${m.active ? 'In use' : 'Use'}</button></td>
+  </tr>`).join(''));
+  for (const b of document.querySelectorAll('#rows button')) b.disabled = working || (b.dataset.use && models.some((m) => m.active && m.file === b.dataset.use));
+  $('upload').disabled = working;
+  const active = models.find((m) => m.active);
+  $('activeModel').textContent = active ? active.title : '-';
+}
+async function loadModels() {
+  try { models = await (await fetch('models')).json(); } catch (err) { return; }
+  drawModels();
+}
+async function modelJob(job) {
+  working = true; $('modelMsg').textContent = ''; drawModels();
+  const res = await job();
+  $('modelMsg').textContent = res && !res.ok ? res.message : '';
+  working = false;
+  await loadModels();
+}
+$('rows').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.use) modelJob(() => postJson('models/use', { file: b.dataset.use }));
+  const m = models.find((x) => x.file === b.dataset.delete);
+  if (m && confirm(`Delete ${m.title}?`)) modelJob(() => postJson('models/delete', { file: m.file }));
+};
+async function send(file, replace) {
+  try {
+    const r = await fetch(`models/upload?name=${encodeURIComponent(file.name)}${replace ? '&replace=1' : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    const res = await r.json();
+    if (r.status === 409 && !replace) return confirm(`Replace ${file.name}?`) ? send(file, true) : null;
+    return res;
+  } catch (err) { return { ok: false, message: RcnApi.LOST }; }
+}
+$('upload').onclick = () => $('file').click();
+$('file').onchange = (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (file.size > 40 * 1024 * 1024) { $('modelMsg').textContent = 'The file is larger than 40 MB.'; return; }
+  modelJob(() => send(file, false));
+};
+loadModels();
+setInterval(() => { if (!document.hidden && !working) loadModels(); }, 5000);
+
+RcnLogs.mount($('logs'), (rows, marks, name) => {
+  const lost = rows.map((r) => [r[0], r[6]]);
+  return {
+    info: `${name}: ${rows.length} rows, ${marks.length} changes, ${rows.filter((r) => r[6]).length} with the target lost`,
+    series: [
+      { name: 'Offset', style: 'a', axis: 'l', unit: '', digits: 2, pts: rows.map((r) => [r[0], r[1]]) },
+      { name: 'Size', style: 'b', axis: 'r', unit: ' px', digits: 0, minSpan: 50, pts: rows.map((r) => [r[0], px(r[2])]) },
+    ],
+    opts: { fixed: { l: [-1, 1] }, bands: lost },
+    legend: legendHtml([{ name: 'Offset (left)', style: 'a' }, { name: 'Size (px, right)', style: 'b' }]) + LOST,
+  };
+});
+</script>
+</body>
+</html>

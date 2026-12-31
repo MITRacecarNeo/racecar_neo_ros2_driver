@@ -3,3 +3,6 @@
 preview_width: 320    # width in pixels of the live view sent to the browser.
                       # Height follows the camera aspect. Smaller = less WiFi.
 preview_quality: 45   # jpeg quality 1..100 for the live view.
+
+# Training notebook the page links to. It runs in Google Colab, off the car.
+notebook: https://colab.research.google.com/github/MITRacecarNeo/racecar-neo-training-notebook/blob/main/src/train_yolo/train_yolo26_edgetpu.ipynb

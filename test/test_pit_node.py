@@ -229,6 +229,14 @@ class TestBuildDisplay:
         pit._led_alert_stamp = 99.0
         assert pit._build_display(100.0)[2] == override_led_frame(100.0)
 
+    def test_the_override_flash_beats_a_user_frame(self):
+        pit = _Pit()
+        pit._led_frame, pit._led_stamp = b'\x02' * 252, 100.0
+        pit._override = True
+        assert pit._build_display(100.0)[2] == override_led_frame(100.0)
+        pit._override = False
+        assert pit._build_display(100.0)[2] == b'\x02' * 252
+
     def test_alert_alone_sets_the_flags(self):
         pit = _Pit()
         pit._dot_alert, pit._dot_alert_stamp = b'\x03' * 192, 100.0
@@ -337,7 +345,7 @@ class TestOverrideDisplay:
         assert led == bytes(OVERRIDE_LED_RGB) * 84
 
     def lit(self, frame):
-        leds = [frame[i:i + 3] for i in range(0, len(frame), 3)]
+        leds = [frame[i:][:3] for i in range(0, len(frame), 3)]
         return [i for i, rgb in enumerate(leds) if rgb == bytes(OVERRIDE_LED_RGB)]
 
     @pytest.mark.parametrize('soc, side', [(100, 42), (50, 21), (99.9, 41), (2, 0), (0, 0)])
@@ -360,12 +368,6 @@ class TestOverrideDisplay:
 
     def test_flash_goes_dark_between_beats(self):
         assert override_led_frame(100.25) == b'\x00' * 252
-
-    def test_program_frame_wins_over_the_flash(self):
-        pit = _Pit()
-        pit._override = True
-        pit._led_frame, pit._led_stamp = b'\x02' * 252, 99.9
-        assert pit._build_display(100.0)[2] == b'\x02' * 252
 
     def test_lb_shows_manual_during_override(self):
         pit = _Pit()

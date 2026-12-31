@@ -1,6 +1,5 @@
 # RACECAR Neo wall-follow parameters.
-# Switch mode by editing this file, then press Reset or Load on the
-# dashboard (or restart the service). There is no UI toggle for mode.
+# Save on the dashboard writes them to the car profile; Load reads them back.
 mode: 1               # 0 = static, 1 = dynamic
 
 speed: 0.0            # 0..1 command like the racecar library; 1 = top

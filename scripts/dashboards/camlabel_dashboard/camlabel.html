@@ -7,334 +7,603 @@
 <link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <script src="ui/lost.js?v={{asset}}" defer></script>
 <script src="ui/ui.js?v={{asset}}"></script>
 <script src="ui/api.js?v={{asset}}"></script>
 <style>
-  .rcn-header .rcn-meta abbr { text-decoration: underline dotted; cursor: help; }
-  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rcn-space-4); }
-  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
-  .rcn-section > h2 { margin-bottom: var(--rcn-space-2); }
-  .rcn-section > h2.stepped { display: flex; align-items: center; gap: var(--rcn-space-2); }
-  .step { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rcn-orange); color: var(--rcn-ink); font: 700 15px/1 var(--rcn-font-sans); }
-  .note { color: var(--rcn-text-muted); font-weight: 600; margin-bottom: var(--rcn-space-3); }
-  canvas { width: 100%; height: auto; display: block; background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); aspect-ratio: 4 / 3; }
-  #lab { cursor: crosshair; touch-action: none; }
-  .readout { font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); margin-top: var(--rcn-space-3); }
-  label.field { display: block; font-weight: 600; margin-top: var(--rcn-space-3); }
-  label.field .rcn-input { display: block; width: 100%; max-width: 320px; margin-top: var(--rcn-space-1); }
-  .thumbs { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); color: var(--rcn-text-muted); font-weight: 600; }
-  .thumbs img { width: 120px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--rcn-radius-sm); border: 3px solid transparent; cursor: pointer; background: var(--rcn-code-bg); }
-  .thumbs img:hover { border-color: var(--rcn-mist); }
-  .thumbs img.sel { border-color: var(--rcn-orange); }
-  #revcam { margin-top: var(--rcn-space-3); max-width: 640px; }
+  main .rcn-input.rcn-input, dialog .rcn-input.rcn-input { border-color: var(--rcn-mist); min-height: 40px; }
+  .rcn-btn.small { min-height: 40px; }
+  .field { display: block; font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); }
+  .field .rcn-input { display: block; width: 100%; margin-top: var(--rcn-space-1); }
+  .rcn-section > .rcn-tools:first-of-type { margin-top: 0; }
+
+  /* Gallery: datasets, pictures, camera */
+  #gallery { display: grid; grid-template-columns: 220px minmax(0, 1fr) 400px; gap: var(--rcn-space-4); align-items: start; }
+  .side { display: grid; gap: var(--rcn-space-4); }
+  #datasetPick { display: none; }
+  #datasets { display: grid; gap: var(--rcn-space-1); margin-bottom: var(--rcn-space-3); }
+  .dataset { display: flex; justify-content: space-between; gap: var(--rcn-space-2); min-height: 44px; align-items: center; padding: var(--rcn-space-2) var(--rcn-space-3); border: 2px solid transparent; border-radius: var(--rcn-radius-md); background: none; color: var(--rcn-text); font: 600 16px/24px var(--rcn-font-sans); text-align: left; cursor: pointer; }
+  .dataset span:first-child { overflow-wrap: anywhere; }
+  .dataset span:last-child { color: var(--rcn-text-muted); font-variant-numeric: tabular-nums; }
+  .dataset[aria-current="true"] { background: var(--rcn-bg); border-color: var(--rcn-orange); }
+  @media (hover: hover) { .dataset:hover { background: var(--rcn-bg); } }
+  .filters { display: inline-flex; border: 1px solid var(--rcn-mist); border-radius: var(--rcn-radius-md); overflow: hidden; }
+  .filters button { min-height: 40px; padding: 0 var(--rcn-space-3); border: 0; background: none; color: var(--rcn-text); font: 600 14px/20px var(--rcn-font-sans); cursor: pointer; }
+  .filters button + button { border-left: 1px solid var(--rcn-mist); }
+  .filters button[aria-pressed="true"] { background: var(--rcn-mist); color: var(--rcn-ink); }
+  .filters button:focus-visible { outline-offset: -4px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rcn-space-2) var(--rcn-space-3); margin-bottom: var(--rcn-space-3); }
+  .bar .rcn-spacer { flex: 1; }
+  .check { display: inline-flex; align-items: center; gap: var(--rcn-space-2); min-height: 40px; font: 600 14px/20px var(--rcn-font-sans); cursor: pointer; }
+  @media (max-width: 600px) { .filters button, .check { min-height: 44px; } }
+  .check input, .tile input { width: 20px; height: 20px; margin: 0; }
+  #pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--rcn-space-3); }
+  #pictures .none { grid-column: 1 / -1; padding: var(--rcn-space-8) 0; text-align: center; color: var(--rcn-text-muted); font-weight: 600; }
+  .tile { position: relative; border-radius: var(--rcn-radius-md); }
+  .tile .open { display: block; width: 100%; padding: 0; border: 0; border-radius: var(--rcn-radius-md); overflow: hidden; background: var(--rcn-code-bg); cursor: pointer; }
+  .tile img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+  .tile.sel { outline: 2px solid var(--rcn-orange); outline-offset: 2px; }
+  .tile .pick { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 44px; height: 44px; cursor: pointer; }
+  .tile .pick span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--rcn-radius-sm); background: var(--rcn-bg); }
+  .tag { position: absolute; left: var(--rcn-space-2); bottom: var(--rcn-space-2); display: inline-flex; align-items: center; gap: var(--rcn-space-1); padding: 2px var(--rcn-space-2); border-radius: var(--rcn-radius-sm); background: var(--rcn-bg); color: var(--rcn-text); font: 600 13px/18px var(--rcn-font-sans); pointer-events: none; }
+  .tag svg { width: 14px; height: 14px; }
+  .steps { margin: var(--rcn-space-3) 0 0; padding-left: var(--rcn-space-6); color: var(--rcn-text-muted); }
+  .steps li + li { margin-top: var(--rcn-space-1); }
+  .snap { display: flex; align-items: end; gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
+  .snap .field { flex: 1; min-width: 0; }
+  .snap .rcn-btn { min-height: 44px; }
+  main .snap .rcn-input.rcn-input { min-height: 44px; }
+  .note { color: var(--rcn-text-muted); margin-bottom: var(--rcn-space-3); }
+
+  /* Editor: the picture as large as the screen allows, its boxes beside it */
+  #editor { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--rcn-space-4); align-items: start; }
+  #lab { display: block; max-width: 100%; margin: 0 auto; background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #boxes { list-style: none; margin: var(--rcn-space-2) 0 0; padding: 0; }
+  #boxes li { display: flex; align-items: center; gap: var(--rcn-space-2); min-height: 44px; border-bottom: 1px solid var(--rcn-border); }
+  #boxes li span { flex: 1; overflow-wrap: anywhere; }
+  #boxes svg.key { width: 28px; height: 12px; flex: none; }
+  #boxes button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: var(--rcn-radius-md); background: none; color: var(--rcn-text); cursor: pointer; }
+  #boxes button svg { width: 18px; height: 18px; }
+  @media (hover: hover) { #boxes li:hover { background: var(--rcn-bg); } }
+  #boxes .none { color: var(--rcn-text-muted); }
+
+  dialog { width: min(420px, calc(100vw - 32px)); padding: var(--rcn-space-6); border: 1px solid var(--rcn-mist); border-radius: var(--rcn-radius-lg); background: var(--rcn-bg); color: var(--rcn-text); }
+  dialog::backdrop { background: rgb(35 31 32 / 0.7); }
+  dialog h2 { font-size: 20px; line-height: 28px; margin-bottom: var(--rcn-space-3); }
+  dialog .rcn-tools { justify-content: flex-end; }
+  .error { min-height: 18px; }
+
+  @media (max-width: 1280px) { #gallery { grid-template-columns: 200px minmax(0, 1fr) 320px; } }
+  @media (max-width: 960px) {
+    #gallery, #editor { grid-template-columns: minmax(0, 1fr); }
+    #datasets { display: none; }
+    #datasetPick { display: block; margin-bottom: var(--rcn-space-3); }
+    #gallery > :nth-child(2) { order: 3; }
+  }
 </style>
 </head>
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Camera Label</span>
-    <span class="rcn-meta">unlabeled <b id="ucount">0</b> &middot; labeled <b id="lcount">0</b> &middot;
-      <abbr title="Snaps save at this resolution">camera</abbr> <b id="res">-</b> &middot;
-      <abbr title="Live preview only">preview</abbr> <b id="pres">-</b></span>
+    <h1 class="rcn-title">Camera Label</h1>
+    <span class="rcn-meta">unlabeled <b id="unlabeledCount">0</b> &middot; labeled <b id="labeledCount">0</b> &middot; camera <b id="res">-</b></span>
   </div>
 </header>
 
 <main class="rcn-main">
-<div class="grid">
+<div id="gallery">
   <div class="rcn-section">
-    <h2 class="stepped"><span class="step">1</span>Collect</h2>
-    <div class="note">Point the car at the object. Press Snap.</div>
-    <canvas id="cam" width="640" height="480"></canvas>
-    <div class="rcn-tools"><button class="rcn-btn primary small" onclick="snap()" title="Snap (Space)">Snap</button></div>
-    <div class="readout" id="snapinfo"></div>
+    <h2>Datasets</h2>
+    <div id="datasets"></div>
+    <select class="rcn-input" id="datasetPick" aria-label="Dataset"></select>
+    <button class="rcn-btn small" id="create">New dataset</button>
   </div>
+
   <div class="rcn-section">
-    <h2 class="stepped"><span class="step">2</span>Label</h2>
-    <div class="note">Type the class name. Click one corner of the box. Click the opposite corner.</div>
-    <canvas id="lab" width="640" height="480"></canvas>
-    <label class="field" for="cls">Class name for new boxes
-      <input id="cls" class="rcn-input" type="text" placeholder="cone" value=""></label>
-    <div class="rcn-tools">
-      <button class="rcn-btn quiet small" onclick="nav(-1)" title="Previous (Left arrow)">Previous</button>
-      <button class="rcn-btn quiet small" onclick="nav(1)" title="Next (Right arrow)">Next</button>
-      <button class="rcn-btn primary small" onclick="saveLabels()" title="Save labels (Enter)">Save labels</button>
-      <button class="rcn-btn quiet small" onclick="undo()">Undo box</button>
-      <button class="rcn-btn danger small" onclick="delImg()">Delete image</button>
+    <div class="rcn-head"><h2 id="openName">Unsorted</h2>
+      <div class="bar" id="datasetTools" style="margin: 0" hidden>
+        <button class="rcn-btn quiet small" id="rename">Rename</button>
+        <button class="rcn-btn danger small" id="remove">Delete dataset</button>
+      </div></div>
+    <div class="bar">
+      <div class="filters" id="filters" role="group" aria-label="Pictures shown"></div>
+      <span class="rcn-spacer"></span>
+      <label class="check"><input type="checkbox" id="all">Select all</label>
     </div>
-    <div class="readout" id="boxlist"></div>
+    <div class="bar" id="selection" hidden>
+      <b id="selected"></b>
+      <select class="rcn-input" id="moveTo" aria-label="Move to"></select>
+      <button class="rcn-btn danger small" id="deletePictures">Delete</button>
+    </div>
+    <div id="pictures"></div>
+  </div>
+
+  <div class="side">
+    <div class="rcn-section">
+      <h2>Camera</h2>
+      <img id="cam" class="rcn-view" alt="Live camera picture">
+      <div class="snap">
+        <button class="rcn-btn primary" id="snap" title="Capture (Space)">Capture</button>
+        <label class="field">Save to
+          <select class="rcn-input" id="snapTo"></select></label>
+      </div>
+    </div>
+    <div class="rcn-section">
+      <h2>Training</h2>
+      <div class="rcn-tools">
+        <button class="rcn-btn small" id="download" title="Labeled pictures, labels and class names (.zip)">Download dataset</button>
+        <a class="rcn-btn small" id="notebook" target="_blank" rel="noopener" title="Opens in Google Colab">Training notebook</a>
+      </div>
+      <ol class="steps">
+        <li>Download the dataset to your machine.</li>
+        <li>Connect this computer to the internet.</li>
+        <li>Open the training notebook.</li>
+        <li>Proceed through the training notebook as instructed. Upload the dataset, train the model, analyze the results, then export the model weights.</li>
+        <li>Upload the exported model weights into Car Follow.</li>
+      </ol>
+    </div>
   </div>
 </div>
 
-<div class="rcn-section">
-  <h2>Unlabeled images (<span id="ucount2">0</span>)</h2>
-  <div class="thumbs" id="uthumbs"></div>
-</div>
-
-<div class="rcn-section">
-  <h2>Labeled images (<span id="lcount2">0</span>)</h2>
-  <div class="thumbs" id="lthumbs"></div>
-  <canvas id="revcam" width="640" height="480" style="display: none"></canvas>
-  <div class="readout" id="revinfo"></div>
-  <div class="rcn-tools"><button class="rcn-btn danger small" id="delbtn" style="display: none" onclick="delLabeled()">Delete image</button></div>
+<div id="editor" hidden>
+  <div class="rcn-section">
+    <div class="bar">
+      <button class="rcn-btn quiet small" id="back">Back to pictures</button>
+      <span class="rcn-spacer"></span>
+      <span class="rcn-num" id="place"></span>
+      <button class="rcn-btn quiet small" id="previous" title="Previous (Left arrow)">Previous</button>
+      <button class="rcn-btn quiet small" id="next" title="Next (Right arrow)">Next</button>
+    </div>
+    <canvas id="lab" width="640" height="480" aria-label="Picture with its boxes"></canvas>
+  </div>
+  <div class="rcn-section">
+    <h2>How to Label</h2>
+    <div class="note">Choose a class name for the box. Then click and drag on the screen to create a box with that label. If there are no objects in the image, press "Save labels" to continue.</div>
+    <label class="field">Class name for new boxes
+      <input id="cls" class="rcn-input" type="text" list="classNames" autocomplete="off" maxlength="60"></label>
+    <datalist id="classNames"></datalist>
+    <ul id="boxes"></ul>
+    <div class="rcn-tools">
+      <button class="rcn-btn primary small" id="save" title="Save labels (Enter)">Save labels</button>
+      <button class="rcn-btn danger small" id="deletePicture">Delete picture</button>
+    </div>
+  </div>
 </div>
 </main>
 
-<script>
-const { post } = RcnApi;
-const { token, font } = RcnUi;
-// ---- Live view (collect) ----
-const cam = document.getElementById('cam'), camx = cam.getContext('2d');
-const limg = new Image();
-limg.onload = () => camx.drawImage(limg, 0, 0, cam.width, cam.height);
-RcnUi.frames(limg, 'frame', 160);
+<dialog id="nameSheet">
+  <form method="dialog">
+    <h2 id="nameTitle"></h2>
+    <label class="field">Name <input class="rcn-input" id="name" type="text" maxlength="40" autocomplete="off" required></label>
+    <div class="rcn-caption error" id="nameError" role="alert"></div>
+    <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="nameCancel">Cancel</button><button class="rcn-btn primary small" id="nameOk"></button></div>
+  </form>
+</dialog>
+<dialog id="askSheet">
+  <h2 id="askText"></h2>
+  <div class="rcn-tools"><button class="rcn-btn quiet small" id="askNo" autofocus>Cancel</button><button class="rcn-btn danger small" id="askYes"></button></div>
+</dialog>
 
-function snap() {
-  post('snap').then(r => {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
-  }).then(d => {
-    document.getElementById('snapinfo').textContent = '';
-    refresh();
-  }).catch(err => {
-    document.getElementById('snapinfo').textContent = err.message === 'HTTP 503'
-      ? 'Could not snap. No camera frame.'
-      : err.message === 'HTTP 404' ? 'Could not snap. Restart Camera Label.' : 'Could not snap.';
+<script>
+'use strict';
+const { $, esc, icon, setHtml, token, font, store, toast } = RcnUi;
+const { postJson } = RcnApi;
+const title = (name) => name || 'Unsorted';
+const pictureCount = (n) => `${n} picture${n === 1 ? '' : 's'}`;
+const q = (values) => new URLSearchParams(values).toString();
+
+// ---- dialogs ----
+function ask(text, yes) {
+  $('askText').textContent = text;
+  $('askYes').textContent = yes;
+  $('askSheet').showModal();
+  return new Promise((done) => {
+    let answer = false;
+    $('askYes').onclick = () => { answer = true; $('askSheet').close(); };
+    $('askNo').onclick = () => $('askSheet').close();
+    $('askSheet').onclose = () => done(answer);
   });
 }
+// Stays open with the reason when the car refuses the name.
+function askName(heading, button, value, send) {
+  $('nameTitle').textContent = heading;
+  $('nameOk').textContent = button;
+  $('name').value = value;
+  $('nameError').textContent = '';
+  $('nameCancel').onclick = () => $('nameSheet').close();
+  $('nameSheet').querySelector('form').onsubmit = async (e) => {
+    e.preventDefault();
+    $('nameOk').disabled = true;
+    const res = await send($('name').value);
+    $('nameOk').disabled = false;
+    if (!res.ok) { $('nameError').textContent = res.message; return; }
+    $('nameSheet').close();
+    openDataset(res.name);
+  };
+  $('nameSheet').showModal();
+  $('name').select();
+}
 
-// ---- Labeling ----
-const lab = document.getElementById('lab'), labx = lab.getContext('2d');
-const uimg = new Image();
-let current = null, boxes = [], drag = null;
-uimg.onload = drawLab;
-uimg.onerror = () => { if (current !== null) refresh().then(advance); };
+// ---- the car's datasets ----
+let info = { datasets: [], pictures: [], classes: [], open: '' };
+let dataset = store.get('camlabel.dataset', '');
+let filter = 'all', selected = new Set(), lastPicked = null;
+const FILTERS = { all: ['All', () => true], unlabeled: ['Unlabeled', (p) => p.boxes === null], labeled: ['Labeled', (p) => p.boxes !== null] };
+const shown = () => info.pictures.filter(FILTERS[filter][1]);
+const address = (kind, p) => `${kind}?${q({ dataset, id: p.id, v: p.v })}`;
 
+let asked = 0;
+async function refresh() {
+  const mine = ++asked;
+  let d;
+  try { d = await (await fetch(`info?${q({ dataset })}`)).json(); } catch (err) { return; }
+  if (mine !== asked || (waiting && current !== null)) return;  // a later request answers for the page now
+  info = d;
+  if (d.open !== dataset) { dataset = d.open; selected.clear(); }
+  draw();
+}
+function openDataset(name) {
+  dataset = name;
+  store.set('camlabel.dataset', name);
+  selected.clear(); lastPicked = null; filter = 'all';
+  return refresh();
+}
+
+function tag(p) {
+  if (p.boxes === null) return `${icon('tag')}Unlabeled`;
+  return `${icon('check')}${p.boxes ? `${p.boxes} box${p.boxes === 1 ? '' : 'es'}` : 'No objects'}`;
+}
+function draw() {
+  const now = info.datasets.find((d) => d.name === dataset) || { unlabeled: 0, labeled: 0 };
+  $('unlabeledCount').textContent = now.unlabeled;
+  $('labeledCount').textContent = now.labeled;
+  $('res').textContent = info.cam && info.cam[0] ? `${info.cam[0]}x${info.cam[1]}` : '-';
+  $('openName').textContent = title(dataset);
+  $('datasetTools').hidden = !dataset;
+  setHtml('datasets', info.datasets.map((d) => `<button class="dataset" data-name="${esc(d.name)}" aria-current="${d.name === dataset}"><span>${esc(title(d.name))}</span><span>${d.unlabeled + d.labeled}</span></button>`).join(''));
+  const options = info.datasets.map((d) => `<option value="${esc(d.name)}">${esc(title(d.name))}</option>`).join('');
+  for (const id of ['snapTo', 'datasetPick']) { setHtml(id, options); $(id).value = dataset; }
+  const others = info.datasets.filter((d) => d.name !== dataset);
+  setHtml('moveTo', '<option value="-" selected>Move to</option>' + others.map((d) => `<option value="${esc(d.name)}">${esc(title(d.name))}</option>`).join(''));
+  $('moveTo').disabled = !others.length;
+  $('download').disabled = !now.labeled;
+  $('notebook').hidden = !info.notebook;
+  if (info.notebook) $('notebook').href = info.notebook;
+  setHtml('classNames', info.classes.map((c) => `<option value="${esc(c)}">`).join(''));
+  setHtml('filters', Object.entries(FILTERS).map(([key, [word, test]]) => `<button data-filter="${key}" aria-pressed="${key === filter}">${word} ${info.pictures.filter(test).length}</button>`).join(''));
+  const here = new Set(info.pictures.map((p) => p.id));
+  for (const id of selected) if (!here.has(id)) selected.delete(id);
+  setHtml('pictures', shown().map((p) => `<div class="tile" data-id="${p.id}">
+    <button class="open" aria-label="Open ${p.id}"><img loading="lazy" src="${esc(address('thumb', p))}" alt=""></button>
+    <label class="pick"><span><input type="checkbox" aria-label="Select ${p.id}"></span></label>
+    <span class="tag">${tag(p)}</span></div>`).join('') || '<div class="none">No pictures</div>');
+  drawSelection();
+}
+function drawSelection() {
+  for (const tile of document.querySelectorAll('.tile')) {
+    const on = selected.has(tile.dataset.id);
+    tile.classList.toggle('sel', on);
+    tile.querySelector('input').checked = on;
+  }
+  const n = selected.size, list = shown();
+  $('selection').hidden = !n;
+  $('selected').textContent = `${n} selected`;
+  $('all').disabled = !list.length;
+  $('all').checked = list.length > 0 && list.every((p) => selected.has(p.id));
+  $('all').indeterminate = n > 0 && !$('all').checked;
+}
+
+$('datasets').onclick = (e) => {
+  const b = e.target.closest('.dataset');
+  if (b) openDataset(b.dataset.name);
+};
+$('snapTo').onchange = $('datasetPick').onchange = (e) => openDataset(e.target.value);
+$('create').onclick = () => askName('New Dataset', 'Create', '', (name) => postJson('datasets/create', { name }));
+$('rename').onclick = () => askName('Dataset Name', 'Rename', dataset, (name) => postJson('datasets/rename', { dataset, name }));
+$('remove').onclick = async () => {
+  const n = info.pictures.length;
+  if (!await ask(`Delete ${dataset}${n ? ` and its ${pictureCount(n)}` : ''}?`, 'Delete')) return;
+  const res = await postJson('datasets/delete', { dataset });
+  if (!res.ok) { toast(res.message); refresh(); return; }
+  openDataset('');
+};
+$('filters').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  filter = b.dataset.filter; selected.clear(); lastPicked = null;
+  draw();
+  document.querySelector(`[data-filter="${filter}"]`).focus();
+};
+$('all').onchange = (e) => {
+  selected = new Set(e.target.checked ? shown().map((p) => p.id) : []);
+  drawSelection();
+};
+$('pictures').onclick = (e) => {
+  const tile = e.target.closest('.tile');
+  if (!tile) return;
+  const id = tile.dataset.id;
+  if (e.target.closest('.open')) { edit(id); return; }
+  if (e.target.type !== 'checkbox') return;  // the label's own click; the box's follows
+  const on = e.target.checked, ids = shown().map((p) => p.id);
+  const from = e.shiftKey && lastPicked ? ids.indexOf(lastPicked) : -1, to = ids.indexOf(id);
+  for (const i of from < 0 ? [id] : ids.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+    if (on) selected.add(i); else selected.delete(i);
+  }
+  lastPicked = id;
+  drawSelection();
+};
+async function change(path, body) {
+  const res = await postJson(path, { dataset, ...body });
+  if (!res.ok) toast(res.message);
+  await refresh();
+  return res;
+}
+$('moveTo').onchange = async (e) => {
+  const to = e.target.value, n = selected.size;
+  $('moveTo').disabled = true;
+  const res = await change('move', { ids: [...selected], to });
+  $('moveTo').value = '-';
+  if (res.ok) toast(`Moved ${pictureCount(n)} to ${title(to)}.`);
+};
+$('deletePictures').onclick = async () => {
+  const ids = [...selected];
+  if (await ask(`Delete ${pictureCount(ids.length)}?`, 'Delete')) change('delete', { ids });
+};
+$('download').onclick = () => { location.href = `dataset.zip?${q({ dataset })}`; };
+
+RcnUi.frames($('cam'), 'frame', 160);
+async function snap() {
+  if ($('snap').disabled) return;
+  $('snap').disabled = true;
+  await change('snap', {});
+  $('snap').disabled = false;
+}
+$('snap').onclick = snap;
+
+// ---- editor ----
+// One color per class by its place in the dataset's list, then again dashed.
+const BOX_COLORS = ['#f49a4b', '#4de1e8', '#ff6fcf', '#ffffff', '#3ddc84', '#b79cff'];
+const lab = $('lab'), labx = lab.getContext('2d');
+const photo = new Image();
+let ready = false;  // the open picture is on the page, with its boxes
+let current = null, boxes = [], drag = null, dirty = false, scroll = 0;
+photo.onload = () => {
+  lab.width = photo.naturalWidth; lab.height = photo.naturalHeight;
+  lab.style.width = `calc((100vh - 200px) * ${lab.width / lab.height})`;  // as tall as the screen allows
+  drawLab();
+};
+
+const classStyle = (name) => {
+  const names = [...info.classes, ...boxes.map((b) => b.cls)].filter((c, i, all) => all.indexOf(c) === i);
+  const i = Math.max(0, names.indexOf(name));
+  return [BOX_COLORS[i % BOX_COLORS.length], i < BOX_COLORS.length ? [] : [10, 6]];
+};
+function outline(b, color, dash, unit) {
+  labx.setLineDash([]);
+  labx.strokeStyle = token('--rcn-ink'); labx.lineWidth = 5 * unit;
+  labx.strokeRect(b.x, b.y, b.w, b.h);
+  labx.setLineDash(dash.map((d) => d * unit));
+  labx.strokeStyle = color; labx.lineWidth = 3 * unit;
+  labx.strokeRect(b.x, b.y, b.w, b.h);
+  labx.setLineDash([]);
+}
 function drawLab() {
-  labx.clearRect(0, 0, lab.width, lab.height);
-  if (current === null) return;
-  labx.drawImage(uimg, 0, 0, lab.width, lab.height);
-  const accent = token('--rcn-orange'), ink = token('--rcn-ink');
-  labx.font = font(14); labx.lineWidth = 2; labx.strokeStyle = accent;
+  if (current === null || !photo.naturalWidth) return;
+  labx.drawImage(photo, 0, 0);
+  // Lines and names keep their size on the screen at any picture size.
+  const unit = lab.width / (lab.clientWidth || lab.width);
+  const name = (text, x, y, color) => {
+    const h = 20 * unit;
+    labx.font = font(14 * unit);
+    labx.fillStyle = color;
+    labx.fillRect(x, y, labx.measureText(text).width + 10 * unit, h);
+    labx.fillStyle = token('--rcn-ink');
+    labx.fillText(text, x + 5 * unit, y + 15 * unit);
+  };
   for (const b of boxes) {
-    labx.strokeRect(b.x, b.y, b.w, b.h);
-    labx.fillStyle = accent;
-    labx.fillRect(b.x, b.y - 18, labx.measureText(b.cls).width + 10, 18);
-    labx.fillStyle = ink;
-    labx.fillText(b.cls, b.x + 5, b.y - 5);
+    const [color, dash] = classStyle(b.cls);
+    outline(b, color, dash, unit);
+    name(b.cls, b.x, Math.max(0, b.y - 20 * unit), color);
   }
   if (drag) {
-    labx.setLineDash([6, 4]);
-    labx.strokeRect(drag.x, drag.y, drag.w, drag.h);
-    labx.setLineDash([]);
-    const size = `${Math.round(drag.w)} x ${Math.round(drag.h)}`;
-    labx.fillStyle = accent;
-    labx.fillRect(drag.x, drag.y + drag.h, labx.measureText(size).width + 10, 18);
-    labx.fillStyle = ink;
-    labx.fillText(size, drag.x + 5, drag.y + drag.h + 13);
+    outline(drag, token('--rcn-paper'), [6, 4], unit);
+    name(`${Math.round(drag.w)} x ${Math.round(drag.h)}`, drag.x, drag.y + drag.h, token('--rcn-paper'));
   }
 }
-
-function pick(n) {
-  current = n; boxes = []; drag = null;
-  uimg.src = `uimg?n=${n}&v=${uv[n]}`;
-  list();
-  for (const el of document.querySelectorAll('#uthumbs img')) {
-    el.classList.toggle('sel', el.dataset.n == n);
-  }
+function drawBoxes() {
+  const saved = current && current.boxes !== null;
+  setHtml('boxes', boxes.map((b, i) => {
+    const [color, dash] = classStyle(b.cls);
+    return `<li><svg class="key" viewBox="0 0 28 12"><path d="M0 6h28" stroke="${color}" stroke-width="4" stroke-dasharray="${dash.join(' ')}"/></svg><span>${esc(b.cls)}</span><button data-remove="${i}" aria-label="Remove box ${i + 1}, ${esc(b.cls)}">${icon('cross')}</button></li>`;
+  }).join('') || `<li class="none">${saved ? 'No objects' : 'No boxes'}</li>`);
+  drawLab();
 }
+$('boxes').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  boxes.splice(Number(b.dataset.remove), 1);
+  dirty = true;
+  drawBoxes();
+};
 
+async function edit(id) {
+  let p = info.pictures.find((x) => x.id === id);
+  if (p && p.saving) { await saves; p = info.pictures.find((x) => x.v === p.v); }  // saved under a new id
+  if (!p) return;
+  let found = [];
+  if (p.boxes) {
+    try { found = (await (await fetch(address('label', p))).json()).boxes; } catch (err) { toast(RcnApi.LOST); return; }
+  }
+  if (current === null) scroll = window.scrollY;
+  current = p; drag = null; dirty = false;
+  $('gallery').hidden = true;
+  $('editor').hidden = false;
+  const list = shown();
+  $('place').textContent = `${list.findIndex((x) => x.id === id) + 1} of ${list.length}`;
+  $('previous').disabled = $('next').disabled = list.length < 2;
+  photo.onerror = async () => { toast('The picture is no longer on the car.'); await refresh(); close(); };
+  labx.clearRect(0, 0, lab.width, lab.height);
+  ready = false;
+  const loaded = new Promise((done) => photo.addEventListener('load', done, { once: true }));
+  photo.src = address('picture', p);
+  boxes = [];
+  drawBoxes();
+  await loaded;
+  if (current !== p) return;
+  ready = true;
+  const W = photo.naturalWidth, H = photo.naturalHeight;
+  boxes = found.map((b) => ({ cls: b.cls, x: (b.cx - b.w / 2) * W, y: (b.cy - b.h / 2) * H, w: b.w * W, h: b.h * H }));
+  drawBoxes();
+  const following = nextUnlabeled(p.v, p.id);
+  if (following) new Image().src = address('picture', following);  // ready when this one is saved
+}
+function close() {
+  current = null; boxes = []; drag = null; dirty = false;
+  $('editor').hidden = true;
+  $('gallery').hidden = false;
+  draw();
+  window.scrollTo(0, scroll);
+}
+const mayLeave = async () => !(dirty || drag) || ask('Discard the unsaved boxes?', 'Discard');
+async function go(step) {
+  await saves;
+  if (current === null) return;
+  const list = shown(), i = list.findIndex((p) => p.id === current.id);
+  if (list.length > 1 && await mayLeave()) edit(list[(i + step + list.length) % list.length].id);
+}
+// After a save or a delete: the next unlabeled picture, or back to the pictures.
+function nextUnlabeled(older, not) {
+  const left = info.pictures.filter((p) => p.boxes === null && p.id !== not);
+  return left.find((x) => BigInt(x.v) < BigInt(older)) || left[0];
+}
+function advance(older) {
+  const p = nextUnlabeled(older);
+  if (p) edit(p.id); else close();
+}
+// Saves run one after another behind the page: the next picture opens at once.
+let saves = Promise.resolve(), waiting = 0;
+async function storeLabels(body, drawn, before) {
+  const res = await postJson('label', body);
+  waiting -= 1;
+  if (!res.ok) Object.assign(info.pictures.find((x) => x.id === body.id) || {}, { boxes: before, saving: false });
+  if (!waiting) await refresh();
+  if (res.ok) { toast('Saved.'); return; }
+  toast(res.message.startsWith('Could not save') ? res.message : `Not saved. ${res.message}`);
+  if (dirty || drag || dataset !== body.dataset) return;  // it stays in the list, unlabeled
+  await edit(body.id);
+  if (current && current.id === body.id) { boxes = drawn; dirty = true; drawBoxes(); }
+}
+async function removePicture(id, v) {
+  await saves;
+  $('save').disabled = $('deletePicture').disabled = true;
+  const res = await postJson('delete', { dataset, ids: [id] });
+  $('save').disabled = $('deletePicture').disabled = false;
+  if (!res.ok) { toast(res.message); return; }
+  dirty = false;
+  await refresh();
+  advance(v);
+}
+function saveLabels() {
+  if (current === null || $('save').disabled || !ready) return;
+  if (drag) keepPending();  // sized, and the last click was outside the picture
+  const p = current, relabel = p.boxes !== null, W = lab.width, H = lab.height, drawn = boxes, before = p.boxes;
+  const out = boxes.map((b) => ({ cls: b.cls, cx: (b.x + b.w / 2) / W, cy: (b.y + b.h / 2) / H, w: b.w / W, h: b.h / H }));
+  const body = { dataset, id: p.id, boxes: out };
+  const entry = info.pictures.find((x) => x.id === p.id);
+  if (entry) Object.assign(entry, { boxes: out.length, saving: true });
+  p.boxes = out.length;
+  dirty = false;
+  waiting += 1;
+  saves = saves.then(() => storeLabels(body, drawn, before));
+  if (relabel) drawBoxes(); else advance(p.v);
+}
+// Saves when the press is lifted: Safari can drop the click that follows a drawn box.
+let savePress = false, savedAt = -Infinity;
+$('save').onpointerdown = (e) => { savePress = e.isPrimary && e.button === 0; };
+$('save').onpointercancel = () => { savePress = false; };
+$('save').onpointerup = (e) => {
+  const r = $('save').getBoundingClientRect();
+  const on = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  if (savePress && on) { savedAt = e.timeStamp; saveLabels(); }
+  savePress = false;
+};
+$('save').onclick = (e) => { if (e.timeStamp - savedAt > 700) saveLabels(); };  // keyboard and assistive tools
+$('deletePicture').onclick = async () => {
+  const { id, v } = current;
+  if (await ask('Delete this picture?', 'Delete')) removePicture(id, v);
+};
+$('back').onclick = async () => { if (await mayLeave()) close(); };
+$('previous').onclick = () => go(-1);
+$('next').onclick = () => go(1);
+window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+window.addEventListener('resize', drawLab);
+
+// One gesture for mouse and touch: click once to drop a corner, move to size
+// the box, click again to keep it. A press that is dragged keeps the box when
+// it is lifted.
+let anchored = false, pressMoved = false, downPt = null;
 function pos(e) {
   const r = lab.getBoundingClientRect();
-  return [(e.clientX - r.left) * lab.width / r.width, (e.clientY - r.top) * lab.height / r.height];
+  const inside = (v, most) => Math.max(0, Math.min(most, v));
+  return [inside((e.clientX - r.left) * lab.width / r.width, lab.width), inside((e.clientY - r.top) * lab.height / r.height, lab.height)];
 }
-
-// One gesture model for mouse and touch. Click once to drop a corner, move to
-// size the box, click again to keep it. On a touch screen the same press can
-// simply be dragged, which finishes the box when the finger lifts.
-let anchored = false, pressMoved = false, downPt = null;
-
 function sizePending(x, y) {
   drag.x = Math.min(x, drag.x0); drag.y = Math.min(y, drag.y0);
   drag.w = Math.abs(x - drag.x0); drag.h = Math.abs(y - drag.y0);
 }
-
 function keepPending() {
-  if (drag && drag.w > 5 && drag.h > 5) {
-    boxes.push({ x: drag.x, y: drag.y, w: drag.w, h: drag.h,
-                 cls: document.getElementById('cls').value.trim() || 'unlabeled' });
+  if (drag.w > 5 && drag.h > 5) {
+    boxes.push({ x: drag.x, y: drag.y, w: drag.w, h: drag.h, cls: $('cls').value.trim() });
+    dirty = true;
   }
   drag = null;
-  drawLab();
-  list();
+  drawBoxes();
 }
-
-lab.onpointerdown = e => {
-  if (current === null) return;
-  e.preventDefault();
+lab.onpointerdown = (e) => {
+  if (current === null || !ready) return;
+  lab.setPointerCapture(e.pointerId);  // a drag may end outside the picture
+  if (!drag && !$('cls').value.trim()) { toast('Type the class name first.'); $('cls').focus(); return; }
+  $('cls').blur();
   const [x, y] = pos(e);
-  downPt = [x, y];
+  downPt = [e.clientX, e.clientY];
   pressMoved = false;
-  if (!drag) {
-    drag = { x0: x, y0: y, x, y, w: 0, h: 0 };
-    anchored = true;
-  } else {
-    anchored = false;
-    sizePending(x, y);
-  }
+  anchored = !drag;
+  if (!drag) drag = { x0: x, y0: y, x, y, w: 0, h: 0 }; else sizePending(x, y);
   drawLab();
 };
-
-lab.onpointermove = e => {
+lab.onmousedown = (e) => e.preventDefault();  // the class name field keeps its focus
+lab.onpointermove = (e) => {
   if (!drag) return;
-  const [x, y] = pos(e);
   const held = e.pointerType === 'mouse' ? e.buttons > 0 : true;
-  if (held && downPt && (Math.abs(x - downPt[0]) > 3 || Math.abs(y - downPt[1]) > 3)) {
-    pressMoved = true;
-  }
-  sizePending(x, y);
+  if (held && downPt && Math.hypot(e.clientX - downPt[0], e.clientY - downPt[1]) > 4) pressMoved = true;
+  sizePending(...pos(e));
   drawLab();
 };
-
-lab.onpointerup = e => {
-  if (!drag) return;
-  // Dragged: the box is finished on lift. Tapped a second time: also finished.
-  // A first tap that did not move stays open so the next move sizes it.
-  if (pressMoved || !anchored) keepPending();
+lab.onpointerup = () => {
+  if (drag && (pressMoved || !anchored)) keepPending();
   downPt = null;
 };
-
 lab.onpointercancel = () => { downPt = null; };
 
-// Escape drops a box that is still being sized.
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && drag) { drag = null; drawLab(); list(); }
-});
-
-function list() {
-  document.getElementById('boxlist').textContent = current === null
-    ? ''
-    : boxes.length
-      ? `u${current}: ` + boxes.map(b => b.cls).join(', ')
-      : `u${current}: no boxes. Save with no boxes for a negative.`;
-}
-
-function nav(d) {
-  if (!unlabeled.length) return;
-  const i = unlabeled.indexOf(current);
-  const j = i === -1 ? (d > 0 ? 0 : unlabeled.length - 1)
-                     : (i + d + unlabeled.length) % unlabeled.length;
-  pick(unlabeled[j]);
-}
-
-function advance() {
-  // Next remaining unlabeled image after the one just handled, if any.
-  const next = unlabeled.find(n => n > current) ?? unlabeled[0] ?? null;
-  if (next !== null) { pick(next); } else { current = null; drawLab(); list(); }
-}
-
-function saveLabels() {
-  if (current === null) return;
-  const out = boxes.map(b => ({ cls: b.cls,
-    cx: (b.x + b.w / 2) / lab.width, cy: (b.y + b.h / 2) / lab.height,
-    w: b.w / lab.width, h: b.h / lab.height }));
-  post('label', { n: current, boxes: out })
-    .then(() => refresh().then(advance))
-    .catch(() => refresh().then(advance));
-}
-
-function delImg() {
-  if (current === null) return;
-  post('delu', { n: current })
-    .then(() => refresh().then(advance));
-}
-
-function undo() { if (drag) drag = null; else boxes.pop(); drawLab(); list(); }
-
-document.addEventListener('keydown', e => {
-  const onBody = e.target === document.body;
-  if (e.code === 'Space' && onBody) { e.preventDefault(); snap(); }
-  if (e.code === 'Enter' && (onBody || e.target.id === 'cls')) saveLabels();
-  if (e.code === 'ArrowLeft' && onBody) nav(-1);
-  if (e.code === 'ArrowRight' && onBody) nav(1);
-});
-
-// ---- Lists, counts, resolution ----
-let unlabeled = [], labeled = [], uv = {}, lv = {};
-
-function refresh() {
-  return fetch('info').then(r => r.json()).then(d => {
-    uv = {}; lv = {};
-    unlabeled = d.unlabeled.map(([n, v]) => (uv[n] = v, n));
-    labeled = d.labeled.map(([n, v]) => (lv[n] = v, n));
-    for (const id of ['ucount', 'ucount2']) document.getElementById(id).textContent = unlabeled.length;
-    for (const id of ['lcount', 'lcount2']) document.getElementById(id).textContent = labeled.length;
-    document.getElementById('res').textContent = d.cam[0] ? `${d.cam[0]}x${d.cam[1]}` : '-';
-    document.getElementById('pres').textContent =
-      d.cam[0] ? `${d.preview_width}x${Math.round(d.preview_width * d.cam[1] / d.cam[0])}` : `${d.preview_width}px`;
-    document.getElementById('uthumbs').innerHTML = unlabeled.length
-      ? unlabeled.map(n => `<img src="thumb?src=u&n=${n}&v=${uv[n]}" data-n="${n}" onclick="pick(${n})" title="u${n}.jpg">`).join('')
-      : '';
-    document.getElementById('lthumbs').innerHTML = labeled.length
-      ? labeled.map(n => `<img src="thumb?src=l&n=${n}&v=${lv[n]}" onclick="showLabeled(${n})" title="img${n}.jpg">`).join('')
-      : '';
-    for (const el of document.querySelectorAll('#uthumbs img')) {
-      el.classList.toggle('sel', el.dataset.n == current);
-    }
-    if (currentLabeled !== null && !labeled.includes(currentLabeled)) {
-      currentLabeled = null;
-      rc.style.display = 'none';
-      document.getElementById('delbtn').style.display = 'none';
-      document.getElementById('revinfo').textContent = '';
-    }
-  });
-}
-
-// ---- Labeled viewer ----
-const rc = document.getElementById('revcam'), rctx = rc.getContext('2d');
-const rimg = new Image();
-let revBoxes = [], currentLabeled = null;
-rimg.onload = () => {
-  rctx.drawImage(rimg, 0, 0, rc.width, rc.height);
-  const accent = token('--rcn-orange'), ink = token('--rcn-ink');
-  rctx.font = font(14); rctx.lineWidth = 2; rctx.strokeStyle = accent;
-  for (const b of revBoxes) {
-    rctx.strokeRect(b.x, b.y, b.w, b.h);
-    rctx.fillStyle = accent;
-    rctx.fillRect(b.x, b.y - 18, rctx.measureText(b.cls).width + 10, 18);
-    rctx.fillStyle = ink;
-    rctx.fillText(b.cls, b.x + 5, b.y - 5);
+document.addEventListener('keydown', (e) => {
+  if (document.querySelector('dialog[open]')) return;
+  const free = !e.target.closest('input, select, button, a');
+  if (current === null) {
+    if (e.code === 'Space' && free) { e.preventDefault(); snap(); }
+    return;
   }
-};
-
-function showLabeled(n) {
-  currentLabeled = n;
-  document.getElementById('delbtn').style.display = '';
-  fetch('label?n=' + n).then(r => r.json()).then(d => {
-    revBoxes = d.boxes.map(b => ({ x: (b.cx - b.w / 2) * rc.width, y: (b.cy - b.h / 2) * rc.height,
-                                   w: b.w * rc.width, h: b.h * rc.height, cls: b.cls }));
-    rc.style.display = 'block';
-    const names = revBoxes.map(b => b.cls).join(', ');
-    document.getElementById('revinfo').textContent = `img${n}${names ? ': ' + names : ': no boxes'}`;
-    rimg.src = `img?n=${n}&v=${lv[n]}`;
-  });
-}
-
-function delLabeled() {
-  if (currentLabeled === null) return;
-  if (!confirm(`Delete img${currentLabeled} and its labels?`)) return;
-  post('dell', { n: currentLabeled }).then(() => {
-    currentLabeled = null;
-    rc.style.display = 'none';
-    document.getElementById('delbtn').style.display = 'none';
-    document.getElementById('revinfo').textContent = '';
-    refresh();
-  });
-}
+  if (e.key === 'Escape' && drag) { drag = null; drawLab(); }
+  if (e.key === 'Enter' && (free || e.target.id === 'cls')) { e.preventDefault(); saveLabels(); }
+  if (e.key === 'ArrowLeft' && free) go(-1);
+  if (e.key === 'ArrowRight' && free) go(1);
+});
 
 refresh();
+// Pictures captured or labeled from another computer show up too.
+setInterval(() => { if (!document.hidden && !waiting && current === null && !document.querySelector('dialog[open]') && document.activeElement.tagName !== 'SELECT') refresh(); }, 3000);
 </script>
 </body>
 </html>

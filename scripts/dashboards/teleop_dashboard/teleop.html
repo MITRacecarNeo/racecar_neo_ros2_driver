@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web Teleop - RACECAR Neo</title>
 <link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
 <script src="ui/driving.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <script src="ui/lost.js?v={{asset}}" defer></script>
@@ -23,7 +25,7 @@
   .column { display: grid; gap: var(--rcn-space-4); align-content: start; }
   .span2 { grid-column: span 2; }
   .span3 { grid-column: span 3; }
-  @media (max-width: 1200px) { .grid { grid-template-columns: 1fr; } .span2, .span3 { grid-column: auto; } }
+  @media (max-width: 1200px) { .grid { grid-template-columns: minmax(0, 1fr); } .span2, .span3 { grid-column: auto; } }
   figure { margin: 0 0 var(--rcn-space-3); position: relative; }
   figcaption { font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); margin-top: var(--rcn-space-1); }
   #overlay { position: absolute; left: 0; top: 0; pointer-events: none; }
@@ -32,12 +34,13 @@
   .switch input { width: 18px; height: 18px; margin: 0; }
   .rcn-chart { height: 150px; margin-top: var(--rcn-space-2); }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--rcn-space-4); }
-  @media (max-width: 700px) { .pair { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) { .pair { grid-template-columns: minmax(0, 1fr); } }
   .compass { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--rcn-space-4); align-items: center; }
-  @media (max-width: 700px) { .compass { grid-template-columns: 1fr; } }
-  .scroll { overflow-x: auto; }
+  @media (max-width: 700px) { .compass { grid-template-columns: minmax(0, 1fr); } }
+  .scroll { overflow-x: auto; min-width: 0; }
+  .matrixrow > div, .column > div, .column { min-width: 0; }
   .matrixrow { display: grid; grid-template-columns: auto 1fr; gap: var(--rcn-space-6); align-items: start; }
-  @media (max-width: 1200px) { .matrixrow { grid-template-columns: 1fr; } }
+  @media (max-width: 1200px) { .matrixrow { grid-template-columns: minmax(0, 1fr); } }
   .matrix { display: grid; grid-template-columns: repeat(24, 22px); grid-auto-rows: 22px; gap: 3px; background: #0e0c0c; padding: 8px; border-radius: var(--rcn-radius-sm); width: max-content; user-select: none; touch-action: none; }
   .matrix span { border-radius: 50%; background: #3a100e; cursor: pointer; }
   .matrix span.on { background: #ff3020; box-shadow: 0 0 6px #ff3020; }
@@ -63,11 +66,12 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Web Teleop</span>
+    <h1 class="rcn-title">Web Teleop</h1>
     <span class="rcn-meta">throttle <b id="thr">-</b> &middot; steer <b id="steer">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; camera <b id="fps">-</b> fps &middot; depth <b id="dfps">-</b> fps &middot; frame <b id="res">-</b></span>
   </div>
   <span class="rcn-spacer"></span>
-  <button class="rcn-btn quiet small" onclick="reset()" title="Reload saved settings">Reset</button>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
+  <button class="rcn-btn quiet small" onclick="reset()" title="Back to the default settings">Reset</button>
   <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
 </header>
 
@@ -76,7 +80,7 @@
   <div class="rcn-section">
     <div class="rcn-head">
       <h2>Camera</h2>
-      <label class="switch" id="detswitch"><input type="checkbox" id="dettoggle"><span>Detections</span></label>
+      <label class="switch rcn-check" id="detswitch"><input type="checkbox" id="dettoggle"><span>Detections</span></label>
     </div>
     <figure>
       <img id="color" class="rcn-view" alt="Color camera">
@@ -120,7 +124,7 @@
 
   <div class="rcn-section span2">
     <div class="rcn-head"><h2>Drive</h2>
-      <label class="rcn-small" id="joytoggle"><input type="checkbox" id="joymode"> Joystick mode</label></div>
+      <label class="switch rcn-check" id="joytoggle"><input type="checkbox" id="joymode"><span>Joystick mode</span></label></div>
     <div id="joystick" hidden></div>
     <div class="pad" id="pad">
       <div></div>
@@ -182,7 +186,7 @@
         <input type="text" class="rcn-input" id="matrixText" maxlength="255" value="Hello, RACECAR!">
         <div class="rcn-tools"><button class="rcn-btn primary small" onclick="sendText()">Show text</button></div>
         <div class="rcn-caption" style="margin-top: var(--rcn-space-4)">Showing now</div>
-        <div class="matrix small" id="matrixState"></div>
+        <div class="scroll"><div class="matrix small" id="matrixState"></div></div>
       </div>
     </div>
   </div>
@@ -290,7 +294,7 @@ for (const b of document.querySelectorAll('#pad button')) {
   b.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 function stopCar() { releaseAll(); post('params', { speed: 0 }); }
-function reset() { post('load'); }
+function reset() { post('reset'); }
 function saveTune() { post('save').then(() => RcnUi.toast('Saved.')); }
 function loadTune() { post('load'); }
 

@@ -1,9 +1,11 @@
 # Lab dashboards
 
 Internals of the lab dashboards in `scripts/dashboards/`: webteleop
-(8081), linefollow (8082), and wallfollow (8083). camlabel (8085) is
-described in its own README. Install and use: README,
-"Lab dashboards". Unit install: `scripts/setup_dashboards.sh`.
+(8081), linefollow (8082), wallfollow (8083), markerfollow (8096),
+carfollow (8094),
+instructionfollow (8095) and modules (8097). camlabel (8085) is
+described in its own README. Install and use:
+[apps.md](apps.md#dashboards). Unit install: `scripts/setup_dashboards.sh`.
 
 ## Contents
 
@@ -14,6 +16,10 @@ described in its own README. Install and use: README,
 - [webteleop](#webteleop)
 - [linefollow](#linefollow)
 - [wallfollow](#wallfollow)
+- [markerfollow](#markerfollow)
+- [carfollow](#carfollow)
+- [instructionfollow](#instructionfollow)
+- [modules](#modules)
 - [Tests](#tests)
 
 ## Shared structure
@@ -53,7 +59,9 @@ pills, canvas colors from the CSS tokens, live camera frames, toasts),
 `api.js` (`RcnApi`: POST JSON, and a `/state` poll with one request in flight
 that stops while the tab is hidden), `tune.js` (`RcnTune.sliders`: live
 sliders that send at most one `POST /params` per 60 ms and follow what the
-app clamped) and `logs.js` (`RcnLogs.mount`: the Logs section). A page keeps
+app clamped), `logs.js` (`RcnLogs.mount`: the Logs section) and `details.js` (the
+Details button: shows and hides the header's data line and the Logs section, one
+choice per browser for all dashboards). A page keeps
 its grid columns and what only it draws.
 
 ## Tuning and logs
@@ -96,8 +104,8 @@ in front reports at raw 180, one off the car's right at raw +90. Helpers in
 `racecar_neo_ros2_driver/frames.py`: `laser_mount()`, `student_deg()`,
 `raw_rad()` and `student_scan()`; the map viewer and 8080 Overview read the
 same mount. Indices and angles come from each message's `angle_min` and
-`angle_increment`, so nothing assumes a sweep width. webteleop and wallfollow
-read the lidar; linefollow does not. The student library's `LidarReal` turns
+`angle_increment`, so nothing assumes a sweep width. webteleop, wallfollow,
+markerfollow, carfollow, instructionfollow and modules read the lidar; linefollow does not. The student library's `LidarReal` turns
 its samples by the same yaw, read from the base_link to laser transform on
 `/tf_static`.
 
@@ -126,9 +134,12 @@ registry; a hard-coded port or unit list is a bug.
 5. A lab dashboard: `labkit.Tuning` and `labkit.RunLog` with the app's lock,
    `labkit.drive_msg` for every `/drive` message.
 6. Page: link `rcn.css`, `ui.js`, `api.js` and what it uses of `charts.js`,
-   `tune.js`, `logs.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`
+   `tune.js`, `logs.js`, `details.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`,
+   `step_queue.js`, `code_view.js`
    and `override.js` (a driving app) as `/ui/<file>?v={{asset}}`; set
-   `data-app` on `<html>`; lay out with `rcn-main` and `rcn-section`; poll
+   `data-app` on `<html>` (and `data-keep` when the page must not reload after
+   a lost connection, or `data-always` alone on a page that always runs); put the
+   title in `<h1 class="rcn-title">`; lay out with `rcn-main` and `rcn-section`; poll
    with `RcnApi.poll`; draw canvas colors from `RcnUi.token`. Keep in the
    page only its grid and what only it draws.
 7. Tests: a `test/test_dashboard_<id>.py` for the app's own logic; the
@@ -205,6 +216,8 @@ Follow a colored line with the camera; HSV thresholds tuned in the page.
 /odom ─▶ _odom_cb ─▶ measured speed ─▶ _state ─▶ GET /state
 ```
 
+- The search and the controller are `see_line` and `LineFollower` in
+  `racecar_neo_ros2_driver/behaviors.py`.
 - With no contour in the crop area the last command is held.
 - The mask preview shows the whole frame, not only the crop area: a threshold can
   only be judged against everything the camera sees.
@@ -212,19 +225,19 @@ Follow a colored line with the camera; HSV thresholds tuned in the page.
 
 ## wallfollow
 
-Follow walls with the lidar; two controllers, chosen by `mode` in the YAML (no
-switch in the page, since they read the tune panel differently).
+Follow walls with the lidar; two controllers, static and dynamic, chosen by
+Mode on the page.
 
 ```
                           tuning  mode: 0 static | 1 dynamic
                                     │
-/scan ─▶ _scan_cb ─▶ _student_deg ──┤
+/scan ─▶ _scan_cb ─▶ Scan ──────────┤
                                     │
       ┌─────────────────────────────┴───────────────────────────┐
       ▼                                                         ▼
    STATIC                                                    DYNAMIC
-   _mean_at(+look_angle, window)          candidate headings every SEARCH_STEP
-   _mean_at(-look_angle, window)          across +/- width of the nose
+   mean_at(+look_angle, window)           candidate headings every SEARCH_STEP
+   mean_at(-look_angle, window)           across +/- width of the nose
       │                                              │
    error = right - left  (setpoint 0)      obstacles inflated by HALF_CLEAR
       │                                    score = clearance
@@ -246,11 +259,141 @@ switch in the page, since they read the tune panel differently).
 
 - Distances are capped at `lookahead`, so an open doorway reads as `lookahead`
   rather than 12 m of empty room and does not dominate the score.
+- The controllers are `WallFollower` in `racecar_neo_ros2_driver/behaviors.py`. A mode
+  change starts the damper again, since the error changes its unit.
 - The lidar view draws the rays the controller used and the heading it chose,
   so a wrong turn is diagnosed by seeing which ray it believed.
 
+## markerfollow
+
+Follow an AR marker. The app finds the markers itself, on the CPU.
+
+```
+/camera/color ─▶ _image_cb, 15 Hz ─▶ find_markers ─▶ pick_marker ─┐
+                       │                                          │
+                       └─▶ draw_overlay ─▶ GET /frame             ▼
+/scan ─▶ _scan_cb ─▶ distance_ahead ─────▶ situation ─▶ step ─▶ /drive
+                                                          └────▶ GET /state
+```
+
+- `scripts/followkit.py` is shared with carfollow: `FollowNode` applies the stops
+  and drives with `behaviors.TargetFollower` toward the target an app picks;
+  `FollowHandler` serves the page.
+- A marker's size is its longest side, so a marker seen from the side does not
+  look farther away and the car does not drive too close.
+- One search takes about 9 ms at 640x480 on the car, so it runs at the preview
+  rate rather than at the camera's.
+
+## carfollow
+
+Follow an object found by the detection model.
+
+```
+/edgetpu/inference ─▶ _det_cb ─▶ pick_object ─▶ steer, box size ─┐
+/scan ─▶ _scan_cb ─▶ distance_ahead ─────────────────────────────┤
+                                                                 ▼
+             15 Hz timer ─▶ situation ─▶ step (throttle) ─▶ /drive
+                                                                 │
+/camera/color ─▶ _image_cb ─▶ draw_overlay ─▶ GET /frame         ▼
+/diagnostics ─▶ _diag_cb ─▶ model name, ms ─▶ GET /models   GET /state
+
+POST /models/use ─▶ set model_path, labels_path on edgetpu_node
+                       └─ accepted ─▶ params/edgetpu.yaml in the car profile
+POST /models/upload ─▶ .part file ─▶ detection_model.problem ─▶ models/detection/
+```
+
+- `situation` returns the first stop that applies; the timer applies it, so a
+  silent topic stops the car as a lost target does.
+- `angle_kd` works on the change per 1/15 s, whatever the detection rate.
+- `edgetpu_node` loads a model in its parameter callback and refuses one it
+  cannot run, keeping the old one. The choice is saved only after it loads.
+- A saved model that no longer loads at start is replaced by the shipped one,
+  with an error in the log.
+
+## instructionfollow
+
+Drive a list of steps, each a time, a speed and an angle, and compare the driven
+path with the ideal one.
+
+```
+blocks (step_blocks.js) ─▶ POST /preview ─▶ step_program.queue ─▶ steps, ideal path
+                        └▶ POST /play ────▶ StepRunner
+                                                │
+/mux/state ─▶ armed (RB or override) ───────────┤
+/scan ─▶ distance_ahead, distance_behind ───────┤
+/odom/integrated ─▶ pose, speed ────────────────┤
+last GET /state ─▶ page open ───────────────────┤
+                                                ▼
+                       50 Hz timer ─▶ tick ─▶ /drive
+                                         └─▶ Trace (driven path) ─▶ GET /state, /runs
+```
+
+- Steps run on the clock alone. Odometry is drawn, never used to correct the
+  car, so slip, acceleration and steering error stay visible.
+- A step's time stops counting while the program is paused. After a pause the
+  rest of the step runs.
+- RB released pauses; only Play goes on.
+- The lidar stop checks the side the step drives toward.
+- The ideal car reaches each step's speed and angle at once. Its speed comes from
+  `nav.SpeedMap`, its curvature from the steering table.
+- `step_program.to_python` writes the Python for the Code button. Its text equals the
+  output of the modblocks converter for the same file.
+- The labels beside the workspace are HTML buttons. One dragged over the workspace
+  is replaced by its block, and Blockly gets the pointer to go on with the drag.
+- Files are modblocks `.blocks.json`, format version 1. Saving adds the start,
+  update and step-following blocks the page does not show; opening leaves them
+  out. A file with any other block is refused.
+- `scripts/programkit.py` (program files, the car's speed band and steering table),
+  `run_trace.py` (the driven path), `web/program_files.js` (New, Open, Save,
+  Download), `web/path_map.js` (the map), `web/step_queue.js` (the step list) and
+  `web/code_view.js` (the Code view) are shared with modules.
+
+## modules
+
+Build a state machine on a graph and drive it. `docs/modules.md` has the program
+format, the behaviors, the transitions and the run rules.
+
+```
+graph (state_graph.js) ─▶ POST /check ─▶ module_program.checked ─▶ mistake, state, row
+                       └▶ POST /play ──▶ ModuleRunner ◀─ camera, lidar, detections,
+                                              │          odometry, controller
+last GET /state ─▶ page open ─────────────────┤
+                                              ▼
+                     30 Hz timer ─▶ ModulesNode.step ─▶ /drive
+                                         └─▶ Trace (driven path) ─▶ GET /state
+```
+
+- The page holds the program in the file's own format. Each change posts it to
+  `/check`; the unfinished program is kept in the browser.
+- `checked(program, draft=True)` accepts a program without states, connections or
+  drive programs, so an unfinished one can be saved and opened.
+- `/catalog` gives the editor every behavior and transition with its settings,
+  limits and defaults, the settings saved on the dashboards, and the classes of the
+  detection model.
+- Only the sensors of the program are subscribed, from Play until 10 s after the
+  run.
+- A page that finds a run it did not start loads that program from `/running`.
+- The display posts the state it shows, saved or not, to `/view` and gets a key. It
+  then asks for `/frame?<key>` or `/lidar?<key>`. The sensors of a view stay
+  subscribed for 3 s after the last request.
+- `scripts/viewkit.py` draws on the pictures of linefollow, markerfollow, carfollow
+  and modules.
+- `/map`, `/maps`, `/map/load` and `/pose` give the loaded map, the maps on the car,
+  a map load (`racecar map load`) and `/initialpose` (`scripts/mapkit.py`). `/missions`
+  lists the Planner's missions on that map.
+- A Waypoint Follow state hands its points to the navigator over `/nav/command`
+  (`nav_drive.py`) and stays off `/drive`. The page's lease lets `nav_bridge_node` drive
+  only as long.
+- Without a run the page shares its lease, so a Drive panel can move the car and a
+  map can be loaded elsewhere.
+- `/check` also returns the program as Python (`module_code.to_python`).
+- `at` of a state and `start_at` are places on the graph. A file without them is
+  laid out by its distance from Start.
+
 ## Tests
 
-`test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`, and
-`test_dashboard_wallfollow.py` load each module by path and need no ROS graph,
+`test/test_dashboard_teleop.py`, `test_dashboard_linefollow.py`,
+`test_dashboard_wallfollow.py`, `test_dashboard_markerfollow.py`,
+`test_dashboard_carfollow.py`,
+`test_dashboard_instructionfollow.py` and `test_dashboard_modules.py` load each module by path and need no ROS graph,
 camera, or browser.

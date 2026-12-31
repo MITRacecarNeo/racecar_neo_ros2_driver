@@ -47,6 +47,7 @@ from typing import Any
 
 import numpy as np
 import progress
+from racecar_neo_ros2_driver import record_lease
 from racecar_neo_ros2_driver.car_profile import param_path
 from racecar_neo_ros2_driver.drive_lease import DriveLease
 from racecar_neo_ros2_driver.geometry import stamp_sec, yaw_of
@@ -64,7 +65,7 @@ from calibrate_common import (  # noqa: E402, I100
     update_local_values,
 )
 from racecar_log import build_bag_name, build_record_argv, load_config  # noqa: E402, I100
-from racecar_log import find_bag, resolve_log_root  # noqa: E402
+from racecar_log import find_bag, resolve_log_root, update_recording  # noqa: E402
 from scan_match import (  # noqa: E402
     base_motion,
     compose,
@@ -575,6 +576,14 @@ class Driver:
             return None
         root = Path(resolve_log_root(load_config().get('DIR')))
         bag_dir = root / build_bag_name(f'{prefix}_{run}', time.time())
+        recording = record_lease.lease('calibration', bag_dir.name)
+        if not recording.take():
+            self.lease.release()
+            self.refused = True
+            self.log.error(record_lease.refused(record_lease.holder()))
+            return None
+        beat = record_lease.Heartbeat(recording).start()
+        started = time.time()
         recorder = subprocess.Popen(
             build_record_argv(bag_dir, TOPICS),
             stdout=subprocess.DEVNULL,
@@ -608,6 +617,16 @@ class Driver:
             self.lease.release()
             recorder.send_signal(signal.SIGINT)
             recorder.wait(timeout=15)
+            beat.stop()
+            update_recording(
+                bag_dir,
+                owner='calibration',
+                name=bag_dir.name,
+                started=started,
+                topics=list(TOPICS),
+                ended=time.time(),
+                ended_reason='stopped',
+            )
         if ok:
             self.log.info('Done.')
             return bag_dir

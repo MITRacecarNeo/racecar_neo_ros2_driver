@@ -784,7 +784,7 @@ class Session:
                 print('Drive at least 0.5 m before the first mark.')
             if self.mode == 'mapping':
                 print('Speed is held at the slowest setting while mapping.')
-            print('Drive with the gamepad. Keys are read without Enter.')
+            print('Drive with the controller. Keys are read without Enter.')
             with Terminal() as term:
                 try:
                     self.loop(term)

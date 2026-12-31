@@ -402,6 +402,15 @@ class TestRender:
     def test_overall_result(self, diag, statuses, result):
         assert diag.overall([diag.Check('devices', s, s) for s in statuses]) == result
 
+    def test_a_feature_turned_off_does_not_change_the_result(self, diag):
+        rows = [diag.Check('sensors', name, 'OK', '') for name in ('LIDAR', 'Coral inference')]
+        off = diag.note_turned_off(rows, {'detections': False})
+        assert [c.status for c in off] == ['OK', 'SKIP']
+        assert diag.overall(off) == 'OK'
+        assert diag.exit_code_for(off, strict=True) == 1
+        assert diag.overall([*off, diag.Check('sensors', 'IMU', 'SKIP', 'no data')]) == 'WARN'
+        assert diag.overall([*off, diag.Check('sensors', 'IMU', 'WARN', '')]) == 'WARN'
+
     def test_no_color_when_not_a_terminal(self, diag, monkeypatch):
         monkeypatch.setattr(diag.sys.stdout, 'isatty', lambda: False, raising=False)
         assert diag.use_color() is False
@@ -488,6 +497,18 @@ class TestExitCode:
 
 def _eth(*addrs):
     return ''.join(f'2: eth0    inet {a} brd 192.168.52.255 scope global eth0\n' for a in addrs)
+
+
+def test_sim_link_row(diag, monkeypatch):
+    link = diag.simlink
+    monkeypatch.setattr(link, 'link_on', lambda: False)
+    assert diag.sim_link_check().detail == 'off'
+    monkeypatch.setattr(link, 'link_on', lambda: True)
+    monkeypatch.setattr(link, 'app_request', lambda: {'on': True, 'clients': 1})
+    row = diag.sim_link_check()
+    assert (row.status, row.detail) == (diag.OK, 'on, 1 simulator connected')
+    monkeypatch.setattr(link, 'app_request', lambda: None)
+    assert diag.sim_link_check().status == diag.WARN
 
 
 V6_DEFAULT = 'default via fe80::1 dev eth0 proto ra metric 100\n'
@@ -959,4 +980,4 @@ class TestGamepadCheck:
         assert check.status == diag.FAIL and '/dev/input/js*' in check.detail
 
     def test_gamepad_not_matched_by_usb_id(self, diag):
-        assert all(label != 'Gamepad' for _ident, label in diag.USB_DEVICES)
+        assert all(label != 'Controller' for _ident, label in diag.USB_DEVICES)

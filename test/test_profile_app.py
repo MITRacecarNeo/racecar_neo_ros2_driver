@@ -77,7 +77,7 @@ class TestParts:
         assert MODEL_NODES - decks <= set(pa.PARTS) | set(pa.ALIASES) | set(pa.STRUCTURES)
 
     def test_model_file_matches_when_present(self, pa):
-        model = Path('/mnt/nvme/data/models/car') / pa.MODEL_NAME
+        model = Path('/mnt/nvme/data/models/car') / pa.car_model.MODEL_NAME
         if not model.is_file():
             pytest.skip('no model on this machine')
         import struct
@@ -104,6 +104,9 @@ class TestParts:
         assert view['topics'] == [{'topic': '/scan', 'hz': 7.2}]
         assert pa.part_view('wheel_fl', car, {})['id'] == 'wheels'
         assert pa.part_view('top_structure', car, {})['label'] == 'Top deck'
+        car['frames']['footprint_front_x_mm'] = 3.0
+        assert pa.part_view('top_structure', car, {})['frames'] == {}
+        assert pa.part_view('bottom_structure', car, {})['frames'] == {'footprint_front_x_mm': 3.0}
         with pytest.raises(KeyError):
             pa.part_view('nothing', car, {})
 
@@ -128,6 +131,14 @@ class TestRates:
         assert rates.hz('/scan') == pytest.approx(10.0, abs=0.6)
         now[0] = 10.0
         assert rates.hz('/scan') is None
+
+    def test_a_burst_is_no_rate(self, pa):
+        now = [0.0]
+        rates = pa.Rates(lambda: now[0])
+        for i in range(5):
+            now[0] = i * 0.0003
+            rates.add('/encoder/speed')
+        assert rates.hz('/encoder/speed') is None
 
 
 class TestHandbookRoutes:
@@ -186,6 +197,36 @@ class TestHttp:
         assert board['firmware']['fw.git'] == '0e94b5d'
         assert request(server, '/api/part?id=nope')[0].status == 404
 
+    def test_live_view_and_control(self, pa, server):
+        class Views:
+            sent = []
+
+            def state(self, part, since):
+                return {'part': part, 'since': since}
+
+            def picture(self, name):
+                return b'jpg' if name == 'color' else None
+
+            def control(self, what, value):
+                self.sent.append((what, value))
+
+        assert request(server, '/api/live?id=lidar')[0].status == 503
+        pa.Handler.views = Views()
+        try:
+            res, data = request(server, '/api/live?id=lidar&since=2.5')
+            assert json.loads(data) == {'part': 'lidar', 'since': 2.5}
+            assert request(server, '/api/live?id=teensy_pcb')[0].status == 404
+            color = request(server, '/api/live/color.jpg')[0]
+            assert color.getheader('Content-Type') == 'image/jpeg'
+            assert request(server, '/api/live/depth.jpg')[0].status == 503
+            body = {'what': 'steer', 'value': 0.5}
+            assert post(server, '/api/live/control', body)[0].status == 200
+            own = Views.sent[:]
+            assert post(server, '/api/live/control', body, origin=False)[0].status == 403
+            assert Views.sent == own == [('steer', 0.5)]
+        finally:
+            pa.Handler.views = None
+
     def test_power_sensor_part(self, pa, server, monkeypatch):
         battery = {'battery': {'volts': 7.5, 'amps': 1.0, 'stale': False}}
         monkeypatch.setattr(pa, 'fetch_home', lambda path, port_=None: battery)
@@ -201,15 +242,15 @@ class TestHttp:
         res, data = request(server, '/handbook/installation')
         assert res.status == 200 and b'api/handbook/' in data
         page = json.loads(request(server, '/api/handbook/health')[1])
-        assert page['title'] == 'Health checks'
+        assert page['title'] == 'Health Checks'
         assert request(server, '/handbook/nope')[0].status == 404
         assert request(server, '/handbook')[0].status == 302
 
     def test_model_with_etag(self, pa, server, monkeypatch, tmp_path):
         assert request(server, '/model')[0].status in (200, 404)
-        glb = tmp_path / pa.MODEL_NAME
+        glb = tmp_path / pa.car_model.MODEL_NAME
         glb.write_bytes(b'glTF' + b'\0' * 16)
-        monkeypatch.setattr(pa, 'model_path', lambda: glb)
+        monkeypatch.setattr(pa.car_model, 'model_path', lambda: glb)
         res, data = request(server, '/model')
         assert res.status == 200 and data.startswith(b'glTF')
         tag = res.getheader('ETag')
@@ -293,17 +334,36 @@ class TestSetup:
         with pytest.raises(ValueError):
             pa.setup_argv('calibration', {})
         with pytest.raises(ValueError):
+            pa.setup_argv('calibration', {'stock': 'n'})
+        with pytest.raises(ValueError):
             pa.setup_argv('identity', {'shell': 'x'})
         with pytest.raises(ValueError):
             pa.setup_argv('record', {'motor': 'a\nb'})
+
+    def test_an_erase_needs_its_answer(self, pa, car_profile_dir, monkeypatch):
+        cs = pa.load_car_setup()
+        fields = [cs.field('serial', '', 'A', 'hidden'), cs.field('erase', '', 'n', 'must')]
+        monkeypatch.setattr(cs, 'step_fields', lambda car, key: fields)
+        for values in ({'serial': 'A'}, {'serial': 'A', 'erase': 'n'}):
+            with pytest.raises(ValueError, match='erase'):
+                pa.setup_argv('nvme', values)
+        argv = pa.setup_argv('nvme', {'serial': 'A', 'erase': 'y'})
+        assert argv[-5:] == ['nvme', '--set', 'serial=A', '--set', 'erase=y']
 
     def test_view_groups(self, pa, car_profile_dir, monkeypatch):
         cs = pa.load_car_setup()
         monkeypatch.setattr(cs, 'evaluate', lambda car, step: (False, '', 'open'))
         view = pa.setup_view()
-        assert [g['title'] for g in view['groups']] == [t for t, _ in cs.STEP_GROUPS]
-        first = view['groups'][0]['steps'][0]
-        assert first['key'] == 'identity' and first['time'] and first['fields']
+        assert [g['title'] for g in view['groups']] == [t for t, _, _ in cs.STEP_GROUPS]
+        assert [g['icon'] for g in view['groups']] == [i for _, i, _ in cs.STEP_GROUPS]
+        steps = {s['key']: s for g in view['groups'] for s in g['steps']}
+        assert [s['number'] for s in steps.values()] == list(range(1, len(cs.STEPS) + 1))
+        assert steps['identity']['time'] and steps['identity']['fields']
+        waiting = {k: s['after'] for k, s in steps.items() if s['after']}
+        assert waiting == {
+            'access_point': steps['identity']['number'],
+            'finish': steps['health']['number'],
+        }
 
     def test_routes(self, pa, server, monkeypatch):
         job = FakeJob()
@@ -335,9 +395,24 @@ class TestPageWording:
         )
 
     def test_calibration_label(self, pa):
-        assert pa.calibration_label('LSM9DS1 accel bias and scale, gyro bias') == (
-            'LSM9DS1 accelerometer bias and scale, gyro bias'
-        )
+        assert pa.calibration_label('realsense') == 'D435i IMU'
+        assert pa.calibration_label('camera') == 'Camera mount'
+
+    @pytest.mark.parametrize(
+        'key, detail, shown',
+        [
+            (
+                'identity',
+                'racecar-neo (Bill), number 0, racecar-neo-0',
+                'racecar-neo (Bill), number 0',
+            ),
+            ('finish', '/mnt/nvme/data/profile-backups/1_profile.tar.gz', '1_profile.tar.gz'),
+            ('finish', 'not made', 'not made'),
+            ('nvme', '/mnt/nvme/data', '/mnt/nvme/data'),
+        ],
+    )
+    def test_step_detail(self, pa, key, detail, shown):
+        assert pa.step_detail(key, detail) == shown
 
     @pytest.mark.parametrize(
         'detail, shown',
@@ -354,7 +429,7 @@ class TestPageWording:
             ('1 error line(s)', '1 error line'),
             ('2 frame(s), 1 reset(s)', '2 frames, 1 reset'),
             ('7.38 V, 24%', '7.38 V, 24%'),
-            ('last check failed: imu, mag', 'Last check failed: IMU, magnetometer'),
+            ('last check failed: imu, mag', 'Last check failed: LSM9DS1 IMU, magnetometer'),
             ('running', 'Running'),
         ],
     )
@@ -368,11 +443,11 @@ class TestPageWording:
         )  # fmt: skip
         assert (row['name'], row['repair'], row['link']) == (
             'Gyro at rest',
-            'Recalibrate the IMU',
+            'Recalibrate the LSM9DS1 IMU',
             'calibration',
         )
         assert pa.check_row({'name': 'health nvme', 'link': '/handbook/health'})['name'] == (
-            'Data drive'
+            'NVMe data drive'
         )
         assert pa.checks_last(None) is None
         assert pa.checks_last({'rows': [{'name': 'lidar'}]})['rows'][0]['name'] == 'Lidar'

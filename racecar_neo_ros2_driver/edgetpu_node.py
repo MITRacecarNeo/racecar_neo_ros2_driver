@@ -14,11 +14,15 @@ With pause_while_mapping, the node drops its camera subscription while
 mode: receiving 60 fps color frames costs about half a core even when
 inference skips them, which slam_toolbox needs while a map is built.
 
+Setting model_path (and labels_path) while the node runs loads that model; one
+that cannot be loaded is refused and the old one stays. What a model file
+holds and how its outputs are read is in detection_model.py.
+
 Numpy-only image path; no cv_bridge or cv2 dependency.
 """
 
 import os
-import re
+from pathlib import Path
 import time
 from typing import Any
 
@@ -27,14 +31,21 @@ from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 import numpy as np
 from PIL import Image as PILImage
 from pycoral.utils.edgetpu import list_edge_tpus, make_interpreter
+from racecar_neo_ros2_driver import detection_model
+from racecar_neo_ros2_driver.detection_model import (
+    Box,
+    class_names,
+    load_labels,
+    map_output_tensors,
+)
 from racecar_neo_ros2_driver.params import declare_params
 from racecar_neo_ros2_driver.qos import LATCHED
 from racecar_neo_ros2_driver.spin import run_node
+from rcl_interfaces.msg import SetParametersResult
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import (
-    qos_profile_sensor_data,
-)
+from rclpy.parameter import Parameter
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import Image
 from vision_msgs.msg import (
@@ -51,17 +62,6 @@ from vision_msgs.msg import (
 def pauses_for(mode: str, enabled: bool) -> bool:
     """Report whether inference pauses for an /autonomy/status mode."""
     return enabled and mode == 'mapping'
-
-
-def load_labels(path: str) -> dict[int, str]:
-    """Parse a one-class-per-line labels file into {index: name}."""
-    labels = {}
-    with open(path) as f:
-        for i, line in enumerate(f):
-            line = line.strip()
-            if line:
-                labels[i] = line
-    return labels
 
 
 def image_msg_to_rgb(msg: Image) -> np.ndarray:
@@ -85,83 +85,75 @@ def resize_rgb(rgb: np.ndarray, target_w: int, target_h: int) -> np.ndarray:
     return np.asarray(pil.resize((target_w, target_h), PILImage.BILINEAR))
 
 
-# TFLite's detection postprocess emits four outputs in a fixed order, boxes,
-# classes, scores, count, but get_output_details() does not report them in
-# that order and two of them share the shape (1, N). The export encodes the
-# true order in the tensor name suffix, reversed, so :3 is boxes and :0 is
-# count. This is the same order pycoral's detect.get_objects() assumes.
-_ROLE_BY_NAME_SUFFIX = {3: 'boxes', 2: 'classes', 1: 'scores', 0: 'count'}
+# Only the newest frame: a model slower than the camera would otherwise infer
+# on frames that waited in the queue.
+NEWEST_IMAGE = QoSProfile(
+    history=HistoryPolicy.KEEP_LAST, depth=1, reliability=ReliabilityPolicy.BEST_EFFORT
+)
+# Part of the interval a frame may come early. The camera's frames arrive a few
+# milliseconds off the beat, and waiting for the next one would halve the rate.
+EARLY = 0.004
 
 
-def roles_from_names(
-    output_details: list[dict[str, Any]],
-) -> tuple[int, int, int, int] | None:
-    """
-    Match output tensors to roles by their name suffix.
+class Model:
+    """A model loaded on the Edge TPU."""
 
-    Returns (boxes, scores, classes, count) indices, or None when the names
-    do not parse or the shapes disagree with the roles they name.
-    """
-    roles = {}
-    for i, od in enumerate(output_details):
-        m = re.search(r':(\d+)$', od.get('name', ''))
-        if not m:
-            return None
-        role = _ROLE_BY_NAME_SUFFIX.get(int(m.group(1)))
-        if role is None or role in roles:
-            return None
-        roles[role] = i
-    if set(roles) != set(_ROLE_BY_NAME_SUFFIX.values()):
-        return None
-    # A name is only worth trusting when the shape agrees with it.
-    if tuple(output_details[roles['boxes']]['shape'])[-1:] != (4,):
-        return None
-    if tuple(output_details[roles['count']]['shape']) != (1,):
-        return None
-    if len(tuple(output_details[roles['scores']]['shape'])) != 2:
-        return None
-    if len(tuple(output_details[roles['classes']]['shape'])) != 2:
-        return None
-    return roles['boxes'], roles['scores'], roles['classes'], roles['count']
+    def __init__(self, path: str, labels: dict[int, str]) -> None:
+        self.path = Path(path)
+        self.labels = labels
+        self._interpreter = make_interpreter(path)
+        self._interpreter.allocate_tensors()
+        self._input = self._interpreter.get_input_details()[0]
+        self._outputs = self._interpreter.get_output_details()
+        _, height, width, _ = (int(v) for v in self._input['shape'])
+        self.size = (width, height)
+        self.kind = detection_model.layout(self._outputs, self.size)
 
+    def prepare(self, rgb: np.ndarray) -> np.ndarray:
+        """Return the picture as the model's input."""
+        width, height = self.size
+        if self.kind == 'ssd':
+            picture = resize_rgb(rgb, width, height)
+        else:
+            _, w, h = detection_model.fit(rgb.shape[1], rgb.shape[0], width, height)
+            picture = np.full((height, width, 3), detection_model.PAD_VALUE, np.uint8)
+            picture[:h, :w] = resize_rgb(rgb, w, h)
+        if self._input['dtype'] == np.int8:
+            picture = (picture ^ 0x80).view(np.int8)  # 0..255 to -128..127
+        return picture[np.newaxis]
 
-def map_output_tensors(
-    output_details: list[dict[str, Any]],
-) -> tuple[int, int, int | None, int | None]:
-    """
-    Match an SSD-style model's output tensors to (boxes, scores, classes, count) indices.
+    def infer(self, tensor: np.ndarray) -> float:
+        """Run the model; return the milliseconds it took."""
+        self._interpreter.set_tensor(self._input['index'], tensor)
+        start = time.monotonic()
+        self._interpreter.invoke()
+        return (time.monotonic() - start) * 1000
 
-    EfficientDet-Lite and other SSD-family models have four outputs but
-    get_output_details() does not order them consistently. Prefer the name
-    suffix, which distinguishes scores from classes; fall back to shape when a
-    model does not carry the standard names, where the two (1, N) tensors can
-    only be told apart by position:
-      - boxes:   (1, N, 4)
-      - scores:  (1, N)
-      - classes: (1, N), same shape as scores; whichever comes second
-      - count:   (1,)
-    """
-    named = roles_from_names(output_details)
-    if named is not None:
-        return named
+    def boxes(self, picture: tuple[int, int], min_score: float) -> list[Box]:
+        """Return the detections of the last run, in pixels of a (width, height) picture."""
+        values = [
+            detection_model.dequantize(self._interpreter.get_tensor(od['index']), od)
+            for od in self._outputs
+        ]
+        if self.kind == 'ssd':
+            return detection_model.decode_ssd(self._outputs, values, picture, min_score)
+        return detection_model.decode_yolo(self.kind, values, self.size, picture, min_score)
 
-    idx_boxes = idx_scores = idx_classes = idx_count = None
-    for i, od in enumerate(output_details):
-        shape = tuple(od['shape'])
-        if len(shape) == 3 and shape[-1] == 4:
-            idx_boxes = i
-        elif shape == (1,):
-            idx_count = i
-        elif len(shape) == 2 and idx_scores is None:
-            idx_scores = i
-        elif len(shape) == 2:
-            idx_classes = i
-    if idx_boxes is None or idx_scores is None:
-        raise ValueError(
-            f'Cannot identify SSD output layout: '
-            f'{[tuple(od["shape"]) for od in output_details]}'
-        )
-    return idx_boxes, idx_scores, idx_classes, idx_count
+    def scores_in_range(self) -> bool:
+        """
+        Report whether the scores of the last run are confidences.
+
+        Class ids are not in [0, 1]. An SSD model whose outputs defeat the
+        name and shape mapping would be thresholded on its class ids.
+        """
+        if self.kind != 'ssd':
+            return True
+        detail = self._outputs[map_output_tensors(self._outputs)[1]]
+        scores = self._interpreter.get_tensor(detail['index'])
+        return not scores.size or (float(scores.min()) >= 0.0 and float(scores.max()) <= 1.0)
+
+    def label(self, class_id: int) -> str:
+        return self.labels.get(class_id, str(class_id))
 
 
 # Parameters and their defaults; values come from the launch YAML.
@@ -171,11 +163,33 @@ DEFAULTS: dict[str, Any] = {
     'score_threshold': 0.4,
     'max_detections': 0,
     'image_topic': '/camera/color',
-    'inference_rate_hz': 15.0,
+    'inference_rate_hz': 30.0,
     'diagnostics_period_sec': 1.0,
     'image_timeout_sec': 5.0,
     'pause_while_mapping': True,
 }
+
+
+def _in_share(path: str) -> str:
+    """Return a path as given when absolute, else inside the package share."""
+    if os.path.isabs(path):
+        return path
+    return os.path.join(get_package_share_directory('racecar_neo_ros2_driver'), path)
+
+
+def detection_msg(box: Box, label: str, image: Image) -> Detection2D:
+    hypothesis = ObjectHypothesis(class_id=label, score=box.score)
+    return Detection2D(
+        header=image.header,
+        results=[ObjectHypothesisWithPose(hypothesis=hypothesis)],
+        bbox=BoundingBox2D(
+            center=Pose2D(
+                position=Point2D(x=(box.x0 + box.x1) / 2, y=(box.y0 + box.y1) / 2), theta=0.0
+            ),
+            size_x=box.x1 - box.x0,
+            size_y=box.y1 - box.y0,
+        ),
+    )
 
 
 class EdgeTPUNode(Node):
@@ -200,44 +214,14 @@ class EdgeTPUNode(Node):
             self.get_logger().fatal('model_path parameter is required')
             raise SystemExit(1)
 
-        pkg_share = get_package_share_directory('racecar_neo_ros2_driver')
-        if not os.path.isabs(model_path):
-            model_path = os.path.join(pkg_share, model_path)
-        if labels_path and not os.path.isabs(labels_path):
-            labels_path = os.path.join(pkg_share, labels_path)
-
-        self._labels = {}
-        if labels_path:
-            try:
-                self._labels = load_labels(labels_path)
-            except FileNotFoundError:
-                self.get_logger().warn(f'Labels file not found: {labels_path}')
-
         tpus = list_edge_tpus()
         if not tpus:
             self.get_logger().fatal('No EdgeTPU device detected')
             raise SystemExit(1)
         self.get_logger().info(f'EdgeTPU found: {tpus[0]["type"]} at {tpus[0]["path"]}')
 
-        self._interpreter = make_interpreter(model_path)
-        self._interpreter.allocate_tensors()
-
-        self._input_details = self._interpreter.get_input_details()[0]
-        self._output_details = self._interpreter.get_output_details()
-        _, self._model_h, self._model_w, _ = self._input_details['shape']
-
-        (
-            self._idx_boxes,
-            self._idx_scores,
-            self._idx_classes,
-            self._idx_count,
-        ) = map_output_tensors(self._output_details)
-
-        self.get_logger().info(
-            f'Model loaded: {os.path.basename(model_path)} '
-            f'(input {self._model_w}x{self._model_h}, '
-            f'{len(self._labels)} labels, threshold {self._score_threshold})'
-        )
+        self._model = self._first_model(model_path, labels_path)
+        self.add_on_set_parameters_callback(self._on_parameters)
 
         self._inference_count = 0
         self._detection_count = 0
@@ -263,8 +247,46 @@ class EdgeTPUNode(Node):
 
     def _subscribe_images(self) -> None:
         self._image_sub = self.create_subscription(
-            Image, self._image_topic, self._image_cb, qos_profile_sensor_data
+            Image, self._image_topic, self._image_cb, NEWEST_IMAGE
         )
+
+    def _load(self, model_path: str, labels_path: str) -> Model:
+        """Return the model with its class names; raise when the Edge TPU cannot run it."""
+        path = _in_share(model_path)
+        if labels_path:
+            labels = load_labels(_in_share(labels_path))
+        else:
+            labels = class_names(Path(path))
+        model = Model(path, labels)
+        width, height = model.size
+        self.get_logger().info(
+            f'Model loaded: {model.path.name} (input {width}x{height}, {len(labels)} labels, '
+            f'{model.kind} outputs, threshold {self._score_threshold})'
+        )
+        return model
+
+    def _first_model(self, model_path: str, labels_path: str) -> Model:
+        """Load the chosen model; the shipped one when that fails, so detections keep working."""
+        try:
+            return self._load(model_path, labels_path)
+        except (OSError, ValueError, RuntimeError) as e:
+            fallback = detection_model.shipped_dir() / next(iter(detection_model.SHIPPED))
+            self.get_logger().error(f'Cannot load {model_path}: {e}. Loading {fallback.name}.')
+            return self._load(str(fallback), '')
+
+    def _on_parameters(self, params: list[Parameter]) -> SetParametersResult:
+        values = {p.name: p.value for p in params}
+        if 'model_path' in values or 'labels_path' in values:
+            path = values.get('model_path', self.get_parameter('model_path').value)
+            labels = values.get('labels_path', self.get_parameter('labels_path').value)
+            try:
+                self._model = self._load(path, labels)
+            except (OSError, ValueError, RuntimeError) as e:
+                self.get_logger().error(f'Cannot load {path}: {e}')
+                return SetParametersResult(successful=False, reason='The model did not load.')
+            self._avg_inference_ms = 0.0
+            self._scores_checked = False
+        return SetParametersResult(successful=True)
 
     def _status_cb(self, msg: DiagnosticStatus) -> None:
         mode = next((kv.value for kv in msg.values if kv.key == 'mode'), '')
@@ -296,15 +318,9 @@ class EdgeTPUNode(Node):
             self.get_logger().warn(f'Image decode failed: {e}')
             return
 
-        img_h, img_w = rgb.shape[:2]
-        resized = resize_rgb(rgb, self._model_w, self._model_h)
-        input_tensor = np.expand_dims(resized, axis=0)
-
+        model = self._model
         try:
-            self._interpreter.set_tensor(self._input_details['index'], input_tensor)
-            t0 = time.monotonic()
-            self._interpreter.invoke()
-            elapsed_ms = (time.monotonic() - t0) * 1000
+            elapsed_ms = model.infer(model.prepare(rgb))
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'EdgeTPU inference failed: {e}')
             self._tpu_ok = False
@@ -317,69 +333,22 @@ class EdgeTPUNode(Node):
             self._avg_inference_ms = elapsed_ms
         else:
             self._avg_inference_ms = 0.9 * self._avg_inference_ms + 0.1 * elapsed_ms
+        if not self._scores_checked:
+            self._scores_checked = True
+            if not model.scores_in_range():
+                self.get_logger().error(
+                    'Scores tensor holds values outside [0, 1]; scores and classes are '
+                    'probably swapped for this model. Check the output tensor names '
+                    'against map_output_tensors().'
+                )
 
-        scores = self._interpreter.get_tensor(
-            self._output_details[self._idx_scores]['index']
-        ).flatten()
-        self._check_scores_look_like_scores(scores)
-        boxes = self._interpreter.get_tensor(
-            self._output_details[self._idx_boxes]['index']
-        ).reshape(-1, 4)
-
-        if self._idx_classes is not None:
-            classes = (
-                self._interpreter.get_tensor(self._output_details[self._idx_classes]['index'])
-                .flatten()
-                .astype(int)
-            )
-        else:
-            classes = np.zeros(len(scores), dtype=int)
-
-        if self._idx_count is not None:
-            count = int(
-                self._interpreter.get_tensor(
-                    self._output_details[self._idx_count]['index']
-                ).flatten()[0]
-            )
-        else:
-            count = len(scores)
-
+        boxes = model.boxes((rgb.shape[1], rgb.shape[0]), self._score_threshold)
+        if self._max_detections > 0:
+            boxes = boxes[: self._max_detections]
         det_array = Detection2DArray()
         det_array.header = msg.header
-
-        max_det = self._max_detections if self._max_detections > 0 else count
-        n_det = 0
-        for i in range(min(count, len(scores))):
-            if scores[i] < self._score_threshold:
-                continue
-            if n_det >= max_det:
-                break
-
-            det = Detection2D()
-            det.header = msg.header
-
-            hyp = ObjectHypothesisWithPose()
-            hyp.hypothesis = ObjectHypothesis()
-            class_id = int(classes[i])
-            hyp.hypothesis.class_id = self._labels.get(class_id, str(class_id))
-            hyp.hypothesis.score = float(scores[i])
-            det.results.append(hyp)
-
-            ymin, xmin, ymax, xmax = boxes[i]
-            cx = float((xmin + xmax) / 2.0 * img_w)
-            cy = float((ymin + ymax) / 2.0 * img_h)
-            w = float((xmax - xmin) * img_w)
-            h = float((ymax - ymin) * img_h)
-            det.bbox = BoundingBox2D()
-            det.bbox.center = Pose2D()
-            det.bbox.center.position = Point2D(x=cx, y=cy)
-            det.bbox.center.theta = 0.0
-            det.bbox.size_x = w
-            det.bbox.size_y = h
-
-            det_array.detections.append(det)
-            n_det += 1
-
+        det_array.detections = [detection_msg(b, model.label(b.class_id), msg) for b in boxes]
+        n_det = len(boxes)
         self._detection_count += n_det
         self._det_pub.publish(det_array)
 
@@ -393,30 +362,11 @@ class EdgeTPUNode(Node):
         if not self._inference_period:
             return False
         now = time.monotonic() if now is None else now
-        if now - self._last_inference_at < self._inference_period:
+        if now - self._last_inference_at < self._inference_period - EARLY:
             self._frames_dropped += 1
             return True
         self._last_inference_at = now
         return False
-
-    def _check_scores_look_like_scores(self, scores: np.ndarray) -> None:
-        """
-        Warn once if the scores tensor does not hold confidences.
-
-        Confidences are in [0, 1]; class ids are not. A model whose outputs
-        defeat both mappings would otherwise threshold on the class id and
-        label every box with its confidence, silently.
-        """
-        if self._scores_checked or not len(scores):
-            return
-        self._scores_checked = True
-        if float(scores.max()) > 1.0 or float(scores.min()) < 0.0:
-            self.get_logger().error(
-                'Scores tensor holds values outside [0, 1] '
-                f'(min {scores.min():.3f}, max {scores.max():.3f}); scores and '
-                'classes are probably swapped for this model. Check the output '
-                'tensor names against map_output_tensors().'
-            )
 
     def _publish_diagnostics(self) -> None:
         msg = DiagnosticArray()
@@ -449,7 +399,8 @@ class EdgeTPUNode(Node):
             KeyValue(key='detection_count', value=str(self._detection_count)),
             KeyValue(key='last_inference_ms', value=f'{self._last_inference_ms:.1f}'),
             KeyValue(key='avg_inference_ms', value=f'{self._avg_inference_ms:.1f}'),
-            KeyValue(key='model_input', value=f'{self._model_w}x{self._model_h}'),
+            KeyValue(key='model', value=str(self._model.path)),
+            KeyValue(key='model_input', value='x'.join(str(n) for n in self._model.size)),
             KeyValue(key='score_threshold', value=str(self._score_threshold)),
             KeyValue(
                 key='inference_rate_hz',

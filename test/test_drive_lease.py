@@ -137,6 +137,15 @@ class TestRules:
         bridge, navigator = make('nav', 'Navigation'), make('nav', 'Navigation')
         assert navigator.take() and bridge.take() and navigator.refresh()
 
+    def test_the_other_process_of_an_owner(self, make, monkeypatch):
+        page, terminal, teleop = make('modules', 'Modules'), make('modules'), make('teleop')
+        assert page.rival() is None
+        page.take()
+        assert page.rival() is None and teleop.rival() is None
+        with monkeypatch.context() as m:
+            m.setattr(dl.os, 'getpid', lambda: 999999)
+            assert terminal.rival().name == 'Modules'
+
     def test_following_another_process_of_the_owner(self, make, tmp_path, monkeypatch):
         navigator, bridge = make('nav'), make('nav')
         assert not bridge.follows()
@@ -281,6 +290,53 @@ class TestGate:
         assert other.refresh()
 
 
+class TestMover:
+    """Who the home page names: the source that moves the car, not one that is only open."""
+
+    @staticmethod
+    def name(tmp_path, clock):
+        found = dl.mover(tmp_path, clock.now)
+        return found.name if found else ''
+
+    def test_an_open_app_moves_nothing_until_it_drives(self, make, tmp_path, clock):
+        gate = dl.DriveGate(make('webteleop', 'Web Teleop'))
+        assert gate.allow(False)
+        assert dl.holder(tmp_path, clock.now).idle and self.name(tmp_path, clock) == ''
+        assert gate.allow(True) and self.name(tmp_path, clock) == 'Web Teleop'
+
+    def test_a_short_stop_still_counts_as_driving(self, make, tmp_path, clock):
+        gate = dl.DriveGate(make('linefollow', 'Line Follow'))
+        gate.allow(True)
+        seen = []
+        for _ in range(12):
+            clock.now += 0.2
+            assert gate.allow(False)
+            seen.append(self.name(tmp_path, clock))
+        assert seen[:9] == ['Line Follow'] * 9 and seen[-1] == ''
+        assert not make('b').take()  # the open app still holds the car
+        assert gate.allow(True) and self.name(tmp_path, clock) == 'Line Follow'
+
+    def test_a_source_without_a_gate_always_counts(self, make, tmp_path, clock):
+        make('program-7', 'lab_f.py').take()
+        assert self.name(tmp_path, clock) == 'lab_f.py'
+
+    def test_the_navigator_moves_the_car_for_a_still_holder(self, make, tmp_path, clock):
+        gate = dl.DriveGate(make('modules', 'Modules'))
+        gate.lease.nav = True
+        gate.allow(False)
+        assert self.name(tmp_path, clock) == 'Modules'
+
+    def test_a_waiting_holder_moves_nothing_but_its_panel_does(self, make, tmp_path, clock):
+        nav = make('nav', 'Planner')
+        nav.share = True
+        nav.take()
+        assert self.name(tmp_path, clock) == ''
+        panel = dl.DriveGate(make('mapview', 'Mapper'), keep=False, shared=True)
+        assert panel.allow(True) and self.name(tmp_path, clock) == 'Mapper'
+        panel.idle()
+        assert self.name(tmp_path, clock) == ''
+
+
 class TestEveryPublisher:
     def test_every_drive_publisher_asks_the_lease(self):
         # A new /drive publisher must be added here, with its gate.
@@ -295,11 +351,14 @@ class TestEveryPublisher:
         labs = 'scripts/dashboards'
         assert found - retired == {
             'racecar_neo_ros2_driver/nav_bridge_node.py',
+            'scripts/followkit.py',  # Car Follow and Marker Follow
+            'scripts/modulekit.py',
             'scripts/mapview.py',
             'scripts/calibration/calibrate_dynamics.py',
             f'{labs}/teleop_dashboard/teleop.py',
             f'{labs}/linefollow_dashboard/linefollow.py',
             f'{labs}/wallfollow_dashboard/wallfollow.py',
+            f'{labs}/instructionfollow_dashboard/instructionfollow.py',
         }
         for path in found - retired:
             text = (ROOT / path).read_text()

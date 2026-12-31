@@ -19,7 +19,8 @@ def test_core_units_are_the_boot_services_but_the_data_oneshot():
 
 def test_on_demand_units_are_install_only():
     planner = apps.app('planner')['unit']
-    assert set(_bash_array('INSTALL_ONLY')) == {units.AUTONOMY, units.TERMINAL, planner}
+    tools = {apps.app(a)['unit'] for a in ('capture', 'review', 'simlink')}
+    assert set(_bash_array('INSTALL_ONLY')) == {units.AUTONOMY, units.TERMINAL, planner, *tools}
 
 
 def test_app_units_in_core_match_the_registry():

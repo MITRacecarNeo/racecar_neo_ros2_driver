@@ -8,7 +8,7 @@
 # stable, self-documenting name here. ttyAMA10 is the separate SoC debug UART.
 SUBSYSTEM=="tty", KERNEL=="ttyAMA0", SYMLINK+="neo-pit-pcb", GROUP="dialout", MODE="0660"
 
-# RPLIDAR A3-class via CP2102 USB-UART bridge
+# RPLIDAR A1M8 via CP2102 USB-UART bridge
 # VID 10c4:ea60. Serial "0001" is generic for CP2102; match by VID:PID only.
 # ID_MM_DEVICE_IGNORE keeps ModemManager from probing the port; a probe
 # desyncs the sllidar frame reader and /scan goes silent. See

@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Wall Follow - RACECAR Neo</title>
 <link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/details.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
 <script src="ui/driving.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <script src="ui/lost.js?v={{asset}}" defer></script>
@@ -19,19 +21,21 @@
 <script src="ui/lidar.js?v={{asset}}"></script>
 <style>
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--rcn-space-4); }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   #chart { height: 300px; }
+  #wallMode { display: block; width: 100%; margin-top: var(--rcn-space-1); }
 </style>
 </head>
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Wall Follow</span>
+    <h1 class="rcn-title">Wall Follow</h1>
     <span class="rcn-meta">mode <b id="mode">-</b> &middot; error <b id="err">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s</span>
   </div>
   <span class="rcn-spacer"></span>
-  <button class="rcn-btn quiet small" onclick="reset()" title="Reload saved settings">Reset</button>
+  <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
+  <button class="rcn-btn quiet small" onclick="reset()" title="Back to the default settings">Reset</button>
   <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
 </header>
 
@@ -57,12 +61,14 @@
 
   <div class="rcn-section">
     <h2>Settings</h2>
+    <label class="rcn-slider" title="Static: keep the same distance to both walls. Dynamic: steer toward the most open heading">Mode
+      <select class="rcn-input" id="wallMode"><option value="0">Static</option><option value="1">Dynamic</option></select></label>
     <div id="form"></div>
     <div class="rcn-tools">
       <button class="rcn-btn primary small" onclick="saveTune()">Save</button>
       <button class="rcn-btn quiet small" onclick="loadTune()">Load</button>
     </div>
-    <div class="rcn-readout" id="detail"></div>
+    <div class="rcn-caption rcn-num" id="detail"></div>
   </div>
 </div>
 
@@ -94,31 +100,16 @@ let mode = 'static';
 
 function saveTune() { post('save').then(() => RcnUi.toast('Saved.')); }
 function loadTune() { post('load'); }
-function reset() { post('load'); }
+function reset() { post('reset'); }
 function stopCar() { post('params', { speed: 0 }); }
+$('wallMode').onchange = (e) => { post('params', { mode: Number(e.target.value) }); e.target.blur(); };
 
 // ---- lidar: the scan, plus the windows or arc the controller reads ----
 const lidar = RcnLidar.view($('lidar'), $('lidarRange'));
-function drawLidar(scan, ov) {
-  lidar.draw(scan, ({ range, ray }) => {
-    const L = ov.la ? Math.min(ov.la, range) : range;
-    const gray = 'rgba(227, 227, 235, 0.45)', accent = token('--rcn-orange');
-    if (ov.mode === 'static') {
-      for (const s of [1, -1]) {
-        ray(s * ov.look_angle - ov.window / 2, L, gray, 1);
-        ray(s * ov.look_angle + ov.window / 2, L, gray, 1);
-        ray(s * ov.look_angle, Math.min(s > 0 ? ov.right : ov.left, range), accent, 3);
-      }
-    } else if (ov.mode === 'dynamic') {
-      ray(-ov.width, L, gray, 1);
-      ray(ov.width, L, gray, 1);
-      ray(ov.target_deg, L, accent, 3);
-    }
-  });
-}
 
 RcnApi.poll('state', 120, (d) => {
-  mode = (d.params.mode == 1 || d.params.mode === 'dynamic') ? 'dynamic' : 'static';
+  mode = d.params.mode === 1 ? 'dynamic' : 'static';
+  if (document.activeElement !== $('wallMode')) $('wallMode').value = d.params.mode;
   const ov = d.overlay || {};
   $('mode').textContent = mode;
   $('err').textContent = ov.error ?? '-';
@@ -128,9 +119,9 @@ RcnApi.poll('state', 120, (d) => {
   form.use(SLIDERS[mode]);
   form.sync(d.params);
   $('detail').textContent = mode === 'static'
-    ? `left ${ov.left ?? '-'} m  right ${ov.right ?? '-'} m`
-    : `target ${ov.target_deg ?? '-'} deg`;
-  drawLidar(d.scan, ov);
+    ? `Left ${ov.left ?? '-'} m, right ${ov.right ?? '-'} m`
+    : `Target ${ov.target_deg ?? '-'} deg`;
+  lidar.draw(d.scan, RcnLidar.wall(ov));
   $('lidar').title = mode === 'static' ? 'Orange: measured distances. Gray: averaging windows' : 'Orange: target heading. Gray: search arc';
   // Static error is meters, shown in cm; dynamic error is -1 to 1.
   const cm = mode === 'static', hist = d.hist || [];
@@ -138,7 +129,7 @@ RcnApi.poll('state', 120, (d) => {
   timeChart($('chart'), now - 30, now,
     [{ name: 'Error', style: 'a', axis: 'l', unit: cm ? 'cm' : '', digits: cm ? 0 : 2, minSpan: cm ? 5 : 0.1,
        pts: hist.map((r) => [r[0], cm ? r[1] * 100 : r[1]]) }],
-    recentTicks(now, 10), { gapSec: 0.5, marks: d.marks });
+    recentTicks(now, 10), { gapSec: 0.5, marks: d.marks.map(([t, text]) => [t, text.replace(/\bmode ([01])\b/, (m, v) => (v === '1' ? 'dynamic' : 'static'))]) });
   setHtml('chartLegend', legendHtml([{ name: cm ? 'Error (cm): right minus left, setpoint 0' : 'Error (-1 to 1), setpoint 0', style: 'a' }]));
 });
 

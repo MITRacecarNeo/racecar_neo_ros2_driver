@@ -50,7 +50,7 @@ Frames from `/camera/color` are processed at 20 Hz; the camera's 60 Hz is more t
                                              /drive at 15 Hz
 ```
 
-`/drive` is published from a timer, not from the camera callback, so the mux never sees a gap. With no contour in the band the last steer and throttle are held, as the lab script does, so a gap in a dashed line does not straighten the wheels. The state box shows how long the line has been lost.
+`/drive` is published from a timer, not from the camera callback, so the mux never sees a gap. With no contour in the band the last steer and throttle are held, as the lab script does, so a gap in a dashed line does not straighten the wheels. With no picture from the camera for 0.5 s the car stops, wheels straight, until the line is seen again. The state box shows how long the line has been lost.
 
 A hue low set above its high wraps through 0, so red, which straddles hue 0 and 179 in OpenCV, is one range rather than two.
 
@@ -73,9 +73,9 @@ Second row, full width, the four slider groups in the order they are tuned:
 3. Crop area: the top and bottom edges of the crop area, as fractions of the frame from the top. `min_area`, the smallest contour that counts as the line, sits here too.
 4. Proportional speed and derivative angle: `speed_kp` slows the car as the line drifts from the setpoint; `angle_kd` damps the steering on the change in offset.
 
-Every slider applies while it is dragged; the service folds the stream of values into one marker on the chart. Save and Load write and read linefollow.yaml on the car. Reset (top bar) re-reads the yaml. Stop (top bar) sets speed to 0.
+Every slider applies while it is dragged; the service folds the stream of values into one marker on the chart. Save and Load write and read linefollow.yaml on the car. Reset (top bar) puts back the default settings; the saved ones stay until Save. Stop (top bar) sets speed to 0.
 
-Save log snapshots what is on the live chart to LogN.csv, including the steer, the throttle, the measured speed, the lost flag, and the contour's column and area. Load log defaults to the latest save and draws the offset and the steer together, markers and the lost strip included.
+**Details** shows the Logs section. Save log snapshots what is on the live chart to LogN.csv, including the steer, the throttle, the measured speed, the lost flag, and the contour's column and area. Load log defaults to the latest save and draws the offset and the steer together, markers and the lost strip included.
 
 ## Tuning
 

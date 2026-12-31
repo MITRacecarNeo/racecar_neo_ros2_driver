@@ -1,0 +1,67 @@
+{
+  "format": "racecar-neo-modblocks",
+  "version": 1,
+  "library": "v0.9.4-bot",
+  "variables": [],
+  "program": {
+    "start": [
+      {
+        "block": "drive.stop"
+      },
+      {
+        "block": "drive.set_max_speed",
+        "inputs": {
+          "speed": 0.25
+        }
+      }
+    ],
+    "update": [
+      {
+        "block": "logic.if",
+        "inputs": {
+          "condition": {
+            "block": "controller.was_pressed",
+            "inputs": {
+              "button": "A"
+            }
+          }
+        },
+        "bodies": {
+          "do": [
+            {
+              "block": "steps.clear"
+            },
+            {
+              "block": "steps.add",
+              "inputs": {
+                "time": 1,
+                "speed": 0.5,
+                "angle": 0
+              }
+            },
+            {
+              "block": "steps.add",
+              "inputs": {
+                "time": 1,
+                "speed": 0,
+                "angle": 0
+              }
+            },
+            {
+              "block": "steps.add",
+              "inputs": {
+                "time": 1,
+                "speed": -0.5,
+                "angle": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "block": "steps.follow"
+      }
+    ],
+    "functions": []
+  }
+}

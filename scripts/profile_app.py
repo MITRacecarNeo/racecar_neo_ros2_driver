@@ -2,10 +2,10 @@
 """
 Car Profile app on port 8088: the car's own page.
 
-The home page shows the 3D model of the car; a click on a part shows what it
-is, its live rate, its calibration and its place on the car. The sidebar
-leads to the handbook (docs/handbook/, rendered by handbook.py) and the
-setup, calibration and checks pages.
+The home page shows the 3D model of the car; a click on a part shows its live
+readings or a control for it (part_live.py), and its rates, calibration and
+place on the car. The sidebar leads to the setup, calibration and checks
+pages and the handbook (docs/handbook/, rendered by handbook.py).
 
 The model is not in the driver: it is read from models/car/ under the data
 root, so a car without it shows the part list without the 3D view.
@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-import hashlib
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -37,13 +37,16 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import handbook  # noqa: E402, I100  sibling scripts, after the path insert
+import car_model  # noqa: E402, I100  sibling scripts, after the path insert
+import handbook  # noqa: E402
+import part_live  # noqa: E402
 import pty_job  # noqa: E402
 from racecar_neo_ros2_driver import apps, car_profile, frames  # noqa: E402
 from racecar_neo_ros2_driver.check_words import (  # noqa: E402, F401
     check_detail,
     check_row,
     checks_last,
+    STEP_NAMES,
 )
 from racecar_neo_ros2_driver.paths import config_dir  # noqa: E402
 import sysinfo  # noqa: E402
@@ -60,9 +63,9 @@ HEALTH = HERE / 'health.py'
 # Health steps that need a person moving the car: their own buttons, not in Run all.
 GUIDED = ('shake', 'poke')
 CAR_SETUP = HERE / 'car_setup.py'
-MODEL_NAME = 'racecar_neo_v2_high.glb'
 IDLE_SEC = 10.0
 RATE_WINDOW_SEC = 2.0
+RATE_MIN_SPAN_SEC = 0.5  # a burst just after subscribing is not a rate
 ABOUT_TIMEOUT_SEC = 2.0
 
 
@@ -86,17 +89,17 @@ PARTS: dict[str, Part] = {
     'lidar': Part(
         'Lidar',
         'top',
-        'RPLIDAR 2D laser scanner. It measures the distance to walls around the car.',
+        'RPLIDAR 2D laser scanner. Measures distances to objects around the car.',
         ('/scan',),
         ('lidar',),
         'laser_',
     ),
-    'dot_matrix': Part('Dot matrix', 'top', 'LED dot matrix display on the top deck.'),
-    'led_strip': Part('LED strip', 'top', 'Light band around the car, 84 LEDs.'),
+    'dot_matrix': Part('Dot matrix', 'top', '8x24 dot matrix display.'),
+    'led_strip': Part('LED strip', 'top', 'RGB LED strip around the car.'),
     'realsense_camera': Part(
         'RealSense camera',
         'middle',
-        'Intel RealSense D435i: color, depth, and its own IMU.',
+        'Intel RealSense D435i camera. Has color, depth, and IMU sensors.',
         ('/camera/color', '/camera/depth', '/imu/realsense'),
         ('realsense', 'camera'),
         'camera_',
@@ -104,40 +107,47 @@ PARTS: dict[str, Part] = {
     'imu': Part(
         'IMU',
         'middle',
-        'LSM9DS1 board: accelerometer, gyroscope and magnetometer.',
-        ('/imu/lsm9ds1', '/mag'),
+        'LSM9DS1 9-axis IMU, fused with the D435i IMU. Accelerometer, gyroscope, and '
+        'magnetometer.',
+        ('/imu/fused', '/imu/lsm9ds1', '/mag'),
         ('imu', 'mag'),
         'imu_',
     ),
     'raspberry_pi': Part(
-        'Raspberry Pi 5', 'middle', 'The car computer. It runs ROS and every page the car serves.'
+        'Raspberry Pi 5',
+        'middle',
+        'The main computer on the car that runs ROS2 and the dashboard.',
     ),
     'teensy_pcb': Part(
-        'NEO-PIT board',
+        'NEO-PIT PCB',
         'middle',
-        'Teensy board for the motor, steering, IMU and displays.',
+        'The companion computer (Teensy 4.1) that runs the motors, steering, IMU, and displays.',
         ('/encoder/speed', '/battery/voltage', '/battery/current'),
     ),
     'battery': Part(
-        'Battery', 'middle', 'Powers the car.', ('/battery/state',), record=('battery',)
+        'Battery',
+        'middle',
+        'Gens Ace 5000 mAh 2S LiPo battery.',
+        ('/battery/state',),
+        record=('battery',),
     ),
     'power_sensor': Part(
         'Power sensor',
         'middle',
-        'Measures the battery voltage and current.',
+        'INA226. Measures the battery voltage and current.',
         ('/battery/voltage', '/battery/current'),
     ),
     'esc': Part(
         'ESC',
         'bottom',
-        'Electronic speed controller. It drives the motor.',
+        'Hobbywing 10BL60 electronic speed controller that drives the motor.',
         ('/motor',),
         record=('esc_model', 'esc_program', 'esc_calibration_date'),
     ),
     'motor': Part(
         'Motor',
         'bottom',
-        'Brushless drive motor with a wheel encoder.',
+        'LCE019 2845 sensored brushless motor that drives the wheels.',
         ('/encoder/speed',),
         ('odom', 'dynamics'),
         record=('motor', 'pinion', 'spur'),
@@ -145,14 +155,12 @@ PARTS: dict[str, Part] = {
     'steering_servo': Part(
         'Steering servo',
         'bottom',
-        'Servo that turns the front wheels.',
+        'Servo that turns the front two wheels.',
         ('/mux_out',),
         ('steering',),
         record=('servo',),
     ),
-    'wheels': Part(
-        'Wheels', 'bottom', 'Four wheels, Ackermann steering.', ('/odom',), ('odom',)
-    ),
+    'wheels': Part('Wheels', 'bottom', '', ('/odom',), ('odom',)),
 }
 # Wheel nodes open the wheels part.
 ALIASES = {f'wheel_{w}': 'wheels' for w in ('fl', 'fr', 'rl', 'rr')}
@@ -163,35 +171,19 @@ STRUCTURES = {
 }
 # Parts the model does not show.
 NOT_IN_MODEL = (
-    {'id': 'coral', 'label': 'Coral Edge TPU', 'what': 'M.2 accelerator for camera detections.',
-     'topics': ['/edgetpu/inference']},
-    {'id': 'encoder', 'label': 'Wheel encoder', 'what': 'Counts motor turns for the speed.',
-     'topics': ['/encoder/speed']},
-)  # fmt: skip
-
-
-def model_path() -> Path | None:
-    from racecar_neo_ros2_driver import data_root
-
-    path = data_root.data_dir('models/car') / MODEL_NAME
-    return path if path.is_file() else None
-
-
-@dataclass
-class ModelFile:
-    path: Path
-    etag: str
-    size: int
-
-
-def model_file() -> ModelFile | None:
-    """Return the model with an ETag from its size and modification time."""
-    path = model_path()
-    if path is None:
-        return None
-    st = path.stat()
-    tag = hashlib.sha1(f'{st.st_size}:{st.st_mtime_ns}'.encode()).hexdigest()[:16]
-    return ModelFile(path, f'"{tag}"', st.st_size)
+    {
+        'id': 'coral',
+        'label': 'Coral Edge TPU',
+        'what': 'M.2 accelerator that enables advanced state predictions from sensors.',
+        'topics': ['/edgetpu/inference'],
+    },
+    {
+        'id': 'encoder',
+        'label': 'Wheel encoder',
+        'what': 'Counts motor turns and converts them into linear speed.',
+        'topics': ['/encoder/speed'],
+    },
+)
 
 
 # Parts that read the 8080 battery summary (/api/battery).
@@ -235,7 +227,7 @@ def calibration_rows() -> list[dict[str, Any]]:
     for step, (key, state, detail) in zip(
         calibrate.STEPS, calibrate.status_rows(config_dir()), strict=True
     ):
-        rows.append({'key': key, 'label': calibration_label(step.label), 'state': state,
+        rows.append({'key': key, 'label': calibration_label(key), 'state': state,
                      'detail': detail,
                      'values': calibrate.step_values(step)})  # fmt: skip
     return rows
@@ -255,7 +247,7 @@ def car_view(about: dict[str, Any] | None = None) -> dict[str, Any]:
         'record': info.get('record') or {},
         'calibration': calibration_rows(),
         'about': about if about is not None else fetch_about(),
-        'model': model_path() is not None,
+        'model': car_model.model_path() is not None,
     }
 
 
@@ -280,7 +272,9 @@ def part_view(
     part = PARTS.get(node)
     if part is None and node in STRUCTURES:
         label, deck = STRUCTURES[node]
-        part = Part(label, deck, 'Frame and body parts.', frames='*')
+        part = Part(
+            label, deck, 'Frame and body parts.', frames='footprint_' if deck == 'bottom' else ''
+        )
     if part is None:
         extra = next((p for p in NOT_IN_MODEL if p['id'] == node), None)
         if extra is None:
@@ -294,9 +288,7 @@ def part_view(
         'topics': [{'topic': t, 'hz': rates.get(t)} for t in part.topics],
         'calibration': [r for r in car['calibration'] if r['key'] in part.calibration],
         'frames': {
-            k: v
-            for k, v in car['frames'].items()
-            if part.frames == '*' or (part.frames and k.startswith(part.frames))
+            k: v for k, v in car['frames'].items() if part.frames and k.startswith(part.frames)
         },
         'record': {k: car['record'].get(k, '') for k in part.record},
     }
@@ -355,7 +347,7 @@ class Rates:
         with self._lock:
             cutoff = self.now() - RATE_WINDOW_SEC
             stamps = [s for s in self._arrivals.get(topic, ()) if s >= cutoff]
-        if len(stamps) < 2 or stamps[-1] <= stamps[0]:
+        if len(stamps) < 2 or stamps[-1] - stamps[0] < RATE_MIN_SPAN_SEC:
             return None
         return (len(stamps) - 1) / (stamps[-1] - stamps[0])
 
@@ -562,8 +554,19 @@ def field_label(label: str) -> str:
     return re.sub(r' \((board )?label\)$', '', label)
 
 
-def calibration_label(label: str) -> str:
-    return label.replace('accel bias', 'accelerometer bias')
+def calibration_label(key: str) -> str:
+    """Return a calibration step's name on the pages, as the check repairs name it."""
+    name = STEP_NAMES.get(key, key)
+    return name[:1].upper() + name[1:]
+
+
+def step_detail(key: str, detail: str) -> str:
+    """Return a setup step's detail for its tile, short enough for one line."""
+    if key == 'identity':
+        return re.sub(rf', {load_car_setup().HOSTNAME_BASE}-\d+$', '', detail)
+    if key == 'finish' and detail.startswith('/'):
+        return Path(detail).name
+    return detail
 
 
 def setup_view() -> dict[str, Any]:
@@ -572,34 +575,44 @@ def setup_view() -> dict[str, Any]:
     car = cs.Car()
     by_key = {step.key: step for step in cs.STEPS}
     groups = []
-    for title, keys in cs.STEP_GROUPS:
+    found = {step.key: cs.evaluate(car, step) for step in cs.STEPS}
+    for title, icon, keys in cs.STEP_GROUPS:
         steps = []
         for key in keys:
             step = by_key[key]
-            done, by, detail = cs.evaluate(car, step)
+            done, by, detail = found[key]
+            waits = [k for k in cs.NEEDS.get(key, ()) if not found[k][0]]
             fields = [{**f, 'label': field_label(f['label'])} for f in cs.step_fields(car, key)]
             steps.append({
-                'key': key, 'title': step.title, 'done': done, 'by': by, 'detail': detail,
+                'key': key, 'title': step.title, 'done': done, 'by': by,
+                'number': cs.STEP_KEYS.index(key) + 1,
+                'after': cs.STEP_KEYS.index(waits[-1]) + 1 if waits and not done else 0,
+                'note': cs.step_note(car, key),
+                'detail': step_detail(key, detail),
                 'time': cs.STEP_TIME.get(key, ''), 'fields': fields,
             })  # fmt: skip
-        groups.append({'title': title, 'steps': steps})
+        groups.append({'title': title, 'icon': icon, 'steps': steps})
     return {'groups': groups, 'complete': cs.setup_complete(car.info())}
 
 
 def setup_argv(step: str, values: dict[str, Any]) -> list[str]:
     """Return the command that runs one step with the popup's answers."""
     cs = load_car_setup()
-    keys = {k for _, group in cs.STEP_GROUPS for k in group}
-    if step not in keys:
+    if step not in cs.STEP_KEYS:
         raise ValueError(f'no step {step!r}')
+    if step == 'calibration' and values.get('stock') != 'y':
+        raise ValueError('Calibrate on the Calibration page.')
     argv = [sys.executable, str(CAR_SETUP), step]
-    allowed = {f['key'] for f in cs.step_fields(cs.Car(), step)}
+    fields = cs.step_fields(cs.Car(), step)
+    allowed = {f['key'] for f in fields}
+    if any(f['kind'] == 'must' and values.get(f['key']) != 'y' for f in fields):
+        raise ValueError('Confirm the erase first.')
     for key, value in values.items():
         if key not in allowed:
             raise ValueError(f'{step} has no field {key!r}')
         text = str(value)
         if '\n' in text or len(text) > 200:
-            raise ValueError(f'{key}: one short line')
+            raise ValueError('Shorten each answer to 200 characters.')
         argv += ['--set', f'{key}={text}']
     return argv
 
@@ -620,19 +633,109 @@ def progress_path() -> Path:
     return folder / 'racecar-cal-progress.jsonl'
 
 
-def tile_state(state: str, stamp: str, result: dict[str, Any] | None) -> str:
+@dataclass(frozen=True)
+class Calibration:
+    """What the Calibration page says about one step."""
+
+    group: str
+    label: str
+    icon: str
+    what: str
+    space: str = ''
+
+
+CALIBRATIONS = {
+    'imu': Calibration(
+        'Sensors', 'LSM9DS1 IMU', 'axes',
+        'LSM9DS1 accelerometer bias and scale, and gyroscope bias.',
+    ),
+    'realsense': Calibration(
+        'Sensors', 'D435i IMU', 'axes',
+        'RealSense D435i accelerometer bias and scale, and gyroscope bias.',
+    ),
+    'mag': Calibration(
+        'Sensors', 'Magnetometer', 'compass',
+        'LSM9DS1 magnetometer bias from the metal and magnets on the car.',
+        'Room to turn the car, away from large metal structures',
+    ),
+    'lidar': Calibration(
+        'Sensors', 'Lidar', 'radar',
+        'RPLIDAR yaw relative to the direction the car drives.',
+        '2 m straight',
+    ),
+    'camera': Calibration(
+        'Sensors', 'Camera Mount', 'camera',
+        'RealSense D435i pitch, roll, and height above the floor.',
+        '2 m clear ahead, flat floor',
+    ),
+    'odom': Calibration(
+        'Driving', 'Odometry', 'gauge',
+        'Speed and yaw rate scales, measured against the lidar.',
+        '3 by 3 m, with a wall 3 to 5 m away',
+    ),
+    'steering': Calibration(
+        'Driving', 'Steering', 'steering',
+        'Steering servo trim, and the path curvature at each steering command.',
+        '3 by 3 m',
+    ),
+    'dynamics': Calibration(
+        'Optional', 'Vehicle Dynamics', 'pulse',
+        'Speed, stopping, and turning response for the simulator.',
+        '4 m straight, and 2.3 by 1.6 m for circles',
+    ),
+}  # fmt: skip
+
+
+def tile_state(
+    state: str,
+    stamp: str,
+    result: dict[str, Any] | None,
+    values: str = '',
+    check: bool = True,
+) -> str:
     """
     Return a calibration tile's state.
 
-    valid: calibrated and its check passed after the last write; failed: the
-    last check after it failed; unchecked: calibrated with no check since;
-    open: not calibrated on this car.
+    valid: calibrated and its check passed with the stored values; failed: the
+    last check of them failed; unchecked: calibrated or loaded with no check
+    since; stock: the stock values; stock-valid: the stock values, and their
+    check passed or the step has none; open: not calibrated on this car. `values` is the stored
+    values' fingerprint; a result without one is dated by its time.
     """
-    if state != 'calibrated':
+    if state == 'default':
         return 'open'
-    if not result or str(result.get('time', '')) < stamp:
-        return 'unchecked'
-    return 'valid' if result.get('result') in ('PASS', 'WARN') else 'failed'
+    result = result or {}
+    kept = result.get('values')
+    current = kept == values if kept else str(result.get('time', '')) >= stamp
+    if current and result.get('result') == 'FAIL':
+        return 'failed'
+    passed = current and result.get('result') in ('PASS', 'WARN')
+    if state == 'stock':
+        return 'stock-valid' if passed or not check else 'stock'
+    return 'valid' if passed else 'unchecked'
+
+
+def checked_at(check: str, result: dict[str, Any] | None) -> str:
+    """Return when a step was last checked; values set from stock or a file are no check."""
+    if not check or not result or result.get('result') not in ('PASS', 'WARN', 'FAIL'):
+        return ''
+    return str(result.get('time', ''))
+
+
+def check_reasons(result: dict[str, Any] | None, values: str) -> list[dict[str, str]]:
+    """Return what the last check of the stored values warned about or failed on."""
+    if not result or result.get('values') != values:
+        return []
+    return [
+        {
+            'text': f'{r["name"][:1].upper()}{r["name"][1:]}: {r["measured"]}',
+            'limit': str(r.get('limit') or ''),
+            'status': str(r.get('status') or 'WARN'),
+            # The page has a button for what a bare command would do.
+            'advice': '' if str(r.get('advice')).startswith('racecar ') else r.get('advice', ''),
+        }
+        for r in result.get('reasons') or []
+    ]
 
 
 def calibration_view() -> dict[str, Any]:
@@ -643,19 +746,113 @@ def calibration_view() -> dict[str, Any]:
     steps = []
     for step, (key, state, detail) in zip(cal.STEPS, cal.status_rows(config_dir()), strict=True):
         result = results.get(key)
-        # Long lists (the steering table) stay off the tile.
-        values = {
-            k: v
-            for k, v in cal.step_values(step).items()
-            if not isinstance(v, list) or len(v) <= 3
-        }
+        about = CALIBRATIONS[key]
+        now, given = cal.step_values(step), cal.stock.values(key)
         steps.append({
-            'key': key, 'label': calibration_label(step.label),
-            'state': tile_state(state, detail, result),
-            'detail': detail, 'result': result, 'check': bool(step.check),
-            'optional': step.optional, 'position': step.position, 'values': values,
+            'key': key, 'group': about.group, 'label': about.label, 'icon': about.icon,
+            'what': about.what, 'space': about.space,
+            'state': tile_state(state, detail, result, cal.fingerprint(key), bool(step.check)),
+            'time': detail if state != 'default' else '',
+            'checked': checked_at(step.check, result),
+            'reasons': check_reasons(result, cal.fingerprint(key)),
+            'check': bool(step.check), 'stock': bool(given),
+            'values': [{'key': k, 'car': now.get(k), 'stock': given.get(k)}
+                       for k in step.keys if k in now or k in given],
+            'curves': steering_curves(given) if key == 'steering' else None,
         })  # fmt: skip
-    return {'steps': steps}
+    order = list(CALIBRATIONS)
+    steps.sort(key=lambda s: order.index(s['key']))
+    return {'steps': steps, 'teleop': cal.teleop_active()}
+
+
+def load_values_file() -> Any:
+    load_calibrate()
+    import values_file
+
+    return values_file
+
+
+def values_view() -> dict[str, Any]:
+    """Return every stored calibration value beside the stock ones, and the saved files."""
+    vf = load_values_file()
+    now = vf.current()
+    steps = []
+    for key, about in CALIBRATIONS.items():
+        car, given = vf.flat(now.get(key, {})), vf.stock.values(key)
+        steps.append({
+            'key': key, 'label': about.label, 'stock': bool(given),
+            'values': [{'key': k, 'car': car.get(k), 'stock': given.get(k)}
+                       for k in vf.key_files()[key] if k in car or k in given],
+        })  # fmt: skip
+    files = [{'name': p.name,
+              'time': datetime.fromtimestamp(p.stat().st_mtime).strftime('%Y-%m-%d %H:%M')}
+             for p in vf.saved()]  # fmt: skip
+    return {'steps': steps, 'files': files}
+
+
+def saved_values(name: str) -> str:
+    """Return a saved calibration file's text; ValueError when there is none by that name."""
+    for path in load_values_file().saved():
+        if path.name == name:
+            try:
+                return path.read_text()
+            except (OSError, UnicodeDecodeError) as exc:
+                raise ValueError('The file cannot be read.') from exc
+    raise ValueError('No such file.')
+
+
+def file_text(body: dict[str, Any]) -> str:
+    """Return the calibration file a request names (on the car) or carries (from the browser)."""
+    return saved_values(str(body['name'])) if body.get('name') else str(body.get('text', ''))
+
+
+def loaded_view(text: str) -> dict[str, Any]:
+    """Return what a calibration file would change, step by step."""
+    vf = load_values_file()
+    loaded = vf.read(text)
+    now, changed = vf.current(), vf.changed(loaded)
+    other = bool(loaded.car) and loaded.car != vf.car_name()
+    steps = []
+    for key, about in CALIBRATIONS.items():
+        if key not in loaded.steps:
+            continue
+        car = vf.flat(now.get(key, {}))
+        # Sensor offsets differ from chip to chip, so another car's stay off.
+        steps.append({
+            'key': key, 'label': about.label, 'changed': key in changed,
+            'chosen': not (other and not vf.stock.values(key)),
+            'values': [{'key': k, 'file': v, 'car': car.get(k)}
+                       for k, v in vf.flat(loaded.steps[key]).items()],
+            'problems': loaded.problems.get(key, []),
+            'warnings': loaded.warnings.get(key, []),
+        })  # fmt: skip
+    return {'car': loaded.car, 'saved': loaded.saved, 'steps': steps, 'unknown': loaded.unknown}
+
+
+def load_argv(text: str, name: str, steps: list[str]) -> list[str]:
+    """Return the command that loads the chosen steps, once the file proves usable."""
+    vf = load_values_file()
+    loaded = vf.read(text)
+    if not steps or any(s not in loaded.steps or s in loaded.problems for s in steps):
+        raise ValueError('These values cannot be loaded.')
+    safe = re.sub(r'[^A-Za-z0-9._-]+', '-', Path(name).name).lstrip('.-') or 'values.yaml'
+    folder = progress_path().parent / 'racecar-cal-load'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / safe[-80:]
+    path.write_text(text)
+    return [sys.executable, str(CALIBRATE), 'load', str(path), *steps, '--yes']
+
+
+def steering_curves(given: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the steering table in use and the stock one, as plot series."""
+    cal = load_calibrate()
+    car = cal.read_values(car_profile.param_path('steering_table'))
+    x, y = 'steering_table.command', 'steering_table.curvature_per_m'
+    return [
+        {'name': name, 'points': [list(p) for p in zip(table[x], table[y], strict=True)]}
+        for name, table in (('this car', car), ('stock', given))
+        if x in table and y in table
+    ]
 
 
 def calibration_argv(step: str, mode: str) -> list[str]:
@@ -666,6 +863,10 @@ def calibration_argv(step: str, mode: str) -> list[str]:
         if not next(s for s in cal.STEPS if s.key == step).check:
             raise ValueError(f'{step} has no check')
         return [sys.executable, str(CALIBRATE), 'check', step]
+    if mode == 'stock':
+        if not cal.stock.values(step):
+            raise ValueError(f'{step} has no stock values')
+        return [sys.executable, str(CALIBRATE), 'stock', step, '--yes']
     if mode != 'calibrate':
         raise ValueError(f'no mode {mode!r}')
     return [sys.executable, str(CALIBRATE), step, '--verify']
@@ -696,10 +897,71 @@ def load_racecar_check() -> Any:
     return racecar_check
 
 
+# The Checks page: one column per group, (title, icon, checks).
+CHECK_GROUPS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ('Sensors', 'radar', ('calibration', 'imu', 'lidar', 'rates')),
+    ('Drive', 'steering', ('teleop', 'odometry', 'drive')),
+    ('Power and Storage', 'bolt', ('battery', 'power', 'nvme')),
+    ('Connections', 'link', ('link', *GUIDED)),
+)
+# A restart leaves these as they were; a new calibration does not.
+KEPT_OVER_RESTART = ('calibration', 'drive')
+RATES_CALIBRATION = ('calibration', 'imu', 'odometry', 'drive')
+CHECK_TIME = '%Y-%m-%d %H:%M:%S'
+
+
+def guided_rows() -> list[dict[str, Any]]:
+    """Return the last shake and poke results, from their health reports."""
+    from racecar_neo_ros2_driver.data_root import data_dir
+
+    rows: list[dict[str, Any]] = []
+    left = set(GUIDED)
+    for path in sorted(data_dir('health').glob('*/report.json'), reverse=True):
+        if not left:
+            break
+        try:
+            report = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if not sysinfo.own_report(report):
+            continue
+        found = [c for c in report.get('checks') or [] if c.get('group') in left]
+        rows += [{**c, 'time': report.get('time', '')} for c in found]
+        left -= {c['group'] for c in found}
+    return rows
+
+
+def out_of_date(group: str, when: float, booted: float, calibrated: float) -> str:
+    """Return why a check's result no longer describes the car, or ''."""
+    if when < booted and group not in KEPT_OVER_RESTART:
+        return 'The car restarted since.'
+    if when < calibrated and group in RATES_CALIBRATION:
+        return 'A calibration changed since.'
+    return ''
+
+
 def checks_view() -> dict[str, Any]:
+    """Return the checks by group, each with its last rows, their age and whether they stand."""
     rc = load_racecar_check()
-    return {'parked': list(rc.PARKED), 'health': list(rc.HEALTH), 'guided': list(GUIDED),
-            'last': checks_last(rc.read_last())}  # fmt: skip
+    rows = [*((rc.read_last() or {}).get('rows') or []), *guided_rows()]
+    now = time.time()
+    booted, calibrated = now - (sysinfo.read_uptime() or 0.0), rc.calibration_mtime()
+    groups = []
+    for title, icon, names in CHECK_GROUPS:
+        checks = []
+        for name in names:
+            mine = [r for r in rows if (r.get('group') or rc.group_of(r['name'])) == name]
+            check: dict[str, Any] = {'name': name, 'rows': [check_row(r) for r in mine]}
+            try:
+                when = datetime.strptime(str(mine[0].get('time')), CHECK_TIME).timestamp()
+                check['time'] = mine[0]['time'][:16]
+                check['age'] = max(round(now - when), 0)
+                check['stale'] = out_of_date(name, when, booted, calibrated)
+            except (IndexError, ValueError):
+                pass
+            checks.append(check)
+        groups.append({'title': title, 'icon': icon, 'checks': checks})
+    return {'groups': groups}
 
 
 def checks_argv(names: list[str], run_all: bool, guided: str) -> list[str]:
@@ -712,6 +974,8 @@ def checks_argv(names: list[str], run_all: bool, guided: str) -> list[str]:
     unknown = [n for n in names if n not in rc.NAMES]
     if unknown:
         raise ValueError(f'no check {", ".join(unknown)}')
+    if not names and not run_all:
+        raise ValueError('no check named')
     if run_all:
         return [sys.executable, str(RACECAR_CHECK), '--all']
     return [sys.executable, str(RACECAR_CHECK), *names]
@@ -719,6 +983,7 @@ def checks_argv(names: list[str], run_all: bool, guided: str) -> list[str]:
 
 class Handler(webui.AppHandler):
     live: Live | None = None
+    views: part_live.PartLive | None = None
     job = pty_job.PtyJob()
     cache = 'no-store'
 
@@ -731,13 +996,21 @@ class Handler(webui.AppHandler):
         if path in ('/', '/index.html'):
             self.page(PAGE)
         elif path == '/model':
-            self._model()
+            car_model.send(self, car_model.file_of(car_model.model_path()))
+        elif path == '/api/car.glb':
+            car_model.send(self, car_model.file_of(car_model.small_path()))
+        elif path == '/api/live':
+            self._live(q.get('id', ''), q.get('since', '0'))
+        elif path in ('/api/live/color.jpg', '/api/live/depth.jpg'):
+            self._picture(Path(path).stem)
         elif path == '/api/car':
             self.send_json(car_view())
         elif path == '/api/part':
             self._part(q.get('id', ''))
         elif path == '/api/parts':
             self.send_json({'parts': {k: p.label for k, p in PARTS.items()},
+                            'decks': {k: p.deck for k, p in PARTS.items()},
+                            'views': {k: v[0] for k, v in part_live.VIEWS.items()},
                             'aliases': ALIASES,
                             'structures': {k: v[0] for k, v in STRUCTURES.items()},
                             'extra': list(NOT_IN_MODEL)})  # fmt: skip
@@ -749,6 +1022,10 @@ class Handler(webui.AppHandler):
             self.page(CALIBRATION_PAGE)
         elif path == '/api/calibration':
             self.send_json({**calibration_view(), 'job': self.job.state(int(q.get('since', 0)))})
+        elif path == '/api/calibration/values':
+            self.send_json(values_view())
+        elif path == '/api/calibration/file':
+            self._values_file(q.get('name', ''))
         elif path == '/api/calibration/progress':
             self.send_json(read_progress(int(q.get('since', 0))))
         elif path == '/checks':
@@ -777,6 +1054,18 @@ class Handler(webui.AppHandler):
         else:
             self.send(404, b'not found', 'text/plain')
 
+    def _values_file(self, name: str) -> None:
+        """Send a saved calibration file, or this car's values now, as a download."""
+        try:
+            text = saved_values(name) if name else load_values_file().text()
+        except ValueError:
+            self.send(404, b'no such file', 'text/plain')
+            return
+        name = name or load_values_file().file_name()
+        name = re.sub(r'[^A-Za-z0-9._ -]', '_', name)
+        headers = {'Content-Disposition': f'attachment; filename="{name}"'}
+        self.send(200, text.encode(), 'application/yaml', headers=headers)
+
     def do_POST(self) -> None:  # noqa: N802
         path = urlparse(self.path).path
         if not webui.same_origin(self.headers.get('Origin'), self.headers.get('Host')):
@@ -784,12 +1073,35 @@ class Handler(webui.AppHandler):
             return
         try:
             body = self.read_json()
-            if path == '/api/setup/run':
+            if path == '/api/live/control':
+                if self.views is None:
+                    self.send_json({'ok': False}, 503)
+                    return
+                self.views.control(str(body.get('what', '')), body.get('value'))
+                self.send_json({'ok': True})
+            elif path == '/api/setup/run':
                 step = str(body.get('step', ''))
                 argv = setup_argv(step, dict(body.get('values') or {}))
                 if not self.job.start(argv, step):
                     self.send_json({'ok': False, 'message': 'Another step is running.'}, 409)
                     return
+                self.send_json({'ok': True})
+            elif path == '/api/calibration/save':
+                try:
+                    self.send_json({'ok': True, 'name': load_values_file().save().name})
+                except OSError as exc:
+                    self.send_json({'ok': False, 'message': f'Not saved: {exc.strerror}.'}, 500)
+            elif path == '/api/calibration/read':
+                self.send_json({'ok': True, **loaded_view(file_text(body))})
+            elif path == '/api/calibration/load':
+                name = str(body.get('name') or body.get('file') or '')
+                steps = [str(s) for s in body.get('steps') or []]
+                if self.job.running:
+                    self.send_json({'ok': False, 'message': 'Another step is running.'}, 409)
+                    return
+                argv = load_argv(file_text(body), name, steps)
+                progress_path().write_text('')
+                self.job.start(argv, 'load:values')
                 self.send_json({'ok': True})
             elif path == '/api/calibration/run':
                 step, mode = str(body.get('step', '')), str(body.get('mode', 'calibrate'))
@@ -836,18 +1148,6 @@ class Handler(webui.AppHandler):
     def _redirect(self, to: str) -> None:
         self.send(302, b'', 'text/plain', headers={'Location': to})
 
-    def _model(self) -> None:
-        model = model_file()
-        if model is None:
-            self.send(404, b'no model on this car', 'text/plain')
-            return
-        headers = {'ETag': model.etag}
-        if self.headers.get('If-None-Match') == model.etag:
-            self.send(304, b'', 'model/gltf-binary', cache='no-cache', headers=headers)
-            return
-        self.send(200, model.path.read_bytes(), 'model/gltf-binary', cache='no-cache',
-                  headers=headers)  # fmt: skip
-
     def _image(self, name: str) -> None:
         target = (handbook.IMG_DIR / Path(name).name).resolve()
         if target.parent != handbook.IMG_DIR.resolve() or target.suffix != '.png':
@@ -856,6 +1156,25 @@ class Handler(webui.AppHandler):
             self.send(404, b'not found', 'text/plain')
         else:
             self.send(200, target.read_bytes(), 'image/png', cache=webui.CACHE_CONTROL)
+
+    def _live(self, part: str, since: str) -> None:
+        try:
+            start = float(since)
+        except ValueError:
+            start = 0.0
+        if part not in part_live.VIEWS:
+            self.send(404, b'no such view', 'text/plain')
+        elif self.views is None:
+            self.send(503, b'not ready', 'text/plain')
+        else:
+            self.send_json(self.views.state(part, start))
+
+    def _picture(self, name: str) -> None:
+        data = self.views.picture(name) if self.views is not None else None
+        if data is None:
+            self.send(503, b'no frame', 'text/plain')
+        else:
+            self.send(200, data, 'image/jpeg', cache='no-store')
 
     def _part(self, node: str) -> None:
         car = car_view()
@@ -881,10 +1200,17 @@ def main() -> int:
 
     rclpy.init()
     Handler.live = Live()
+    Handler.views = part_live.PartLive(Handler.live.node)
     print(f'profile: http://0.0.0.0:{port()}', flush=True)
-    webui.serve(
-        port(), Handler, spin=webui.ros_spinner(Handler.live.node), cleanup=Handler.live.shutdown
-    )
+
+    # The node goes after serve() has joined the spin thread: a thread still in
+    # the executor when Python exits aborts the process.
+    def cleanup() -> None:
+        Handler.views.shutdown()
+        webui.ros_shutdown()
+
+    webui.serve(port(), Handler, spin=webui.ros_spinner(Handler.live.node), cleanup=cleanup)
+    Handler.live.shutdown()
     return 0
 
 

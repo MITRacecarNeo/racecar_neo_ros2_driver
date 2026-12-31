@@ -4,6 +4,7 @@ import threading
 
 from conftest import load_script
 import pytest
+import yaml
 
 labkit = load_script('labkit')
 
@@ -89,6 +90,22 @@ class TestRewriteNumbers:
         assert labkit.rewrite_numbers('on: 1\n', {'on': True}) == 'on: 1\n'
 
 
+class TestRewriteTexts:
+    def test_sets_the_text_and_keeps_the_comment(self):
+        text = labkit.rewrite_texts('kind: ""   # what\nspeed: 1\n', {'kind': 'stop sign'})
+        assert text == 'kind: "stop sign"   # what\nspeed: 1\n'
+
+    def test_appends_a_key_the_file_lacks(self):
+        assert labkit.rewrite_texts('speed: 1\n', {'kind': 'car'}) == 'speed: 1\nkind: "car"\n'
+
+    def test_a_posted_text_cannot_break_the_file(self, tuning):
+        tuning.text_keys = ('kind',)
+        tuning.params['kind'] = ''
+        assert tuning.update({'kind': 'a"\nspeed: 9\\'}) == ['kind aspeed: 9']
+        tuning.save()
+        assert yaml.safe_load(tuning.path.read_text())['kind'] == 'aspeed: 9'
+
+
 class TestTuning:
     def test_load_puts_the_profile_on_top(self, tuning):
         tuning.path.parent.mkdir(parents=True)
@@ -96,6 +113,21 @@ class TestTuning:
         tuning.load()
         assert tuning.params['kp'] == 3.0 and tuning.params['speed'] == 0.0
         assert [m[1] for m in tuning._marks] == ['Settings loaded']
+
+    def test_reset_gives_the_page_settings_their_shipped_values(self, tuning):
+        tuning.path.parent.mkdir()
+        tuning.path.write_text(SHIPPED.replace('kp: 0.5', 'kp: 2.0').replace('mode: 1', 'mode: 0'))
+        tuning.load()
+        tuning._marks.clear()
+        tuning.reset()
+        # `mode` is chosen in the file, not on the page.
+        assert (tuning.params['kp'], tuning.params['mode']) == (0.5, 0)
+        assert 'kp: 2.0' in tuning.path.read_text()
+        assert [m[1] for m in tuning._marks] == ['Settings reset']
+
+    def test_reset_without_a_change_adds_no_mark(self, tuning):
+        tuning.reset()
+        assert not tuning._marks
 
     def test_first_load_adds_no_mark(self, tuning):
         assert list(tuning._marks) == []

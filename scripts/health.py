@@ -58,6 +58,7 @@ from diagnose import (  # noqa: E402, I100  sibling script, after the path inser
 )
 import health_watch  # noqa: E402
 import sysinfo  # noqa: E402
+import webui  # noqa: E402
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / 'config'
 STEPS = ('power', 'link', 'nvme', 'shake', 'poke')
@@ -454,11 +455,21 @@ def unsafe_row(smart: dict[str, Any] | None, last: dict[str, Any] | None) -> Che
 
 
 def kernel_row(text: str | None) -> Check:
-    """Check this boot's kernel log for NVMe and PCIe errors."""
+    """
+    Check this boot's kernel log for NVMe and PCIe errors.
+
+    A late answer ("completion polled": the drive finished, its interrupt was
+    missed) held a read or write up but lost nothing, so it only warns.
+    """
     if text is None:
         return Check('nvme', 'kernel log', SKIP, 'journalctl unavailable')
-    nvme = [ln for ln in text.splitlines() if NVME_ERROR.search(ln)]
+    found = [ln for ln in text.splitlines() if NVME_ERROR.search(ln)]
+    nvme = [ln for ln in found if health_watch.LATE_ANSWER not in ln]
+    late = len(found) - len(nvme)
     pcie = [ln for ln in text.splitlines() if PCIE_ERROR.search(ln)]
+    if not nvme and not pcie and late:
+        detail = f'answered late {late} time(s) since the car started, no data lost'
+        return Check('nvme', 'kernel log', WARN, detail)
     if not nvme and not pcie:
         return Check('nvme', 'kernel log', OK, 'no NVMe or PCIe errors this boot')
     first = (nvme or pcie)[0].strip()
@@ -569,12 +580,14 @@ def run_motion(
         out(line)
     try:
         health_watch.run_steps(steps, watch.clock, ask, out)
+        time.sleep(health_watch.LAST_REPORT_SEC)
     finally:
         watch.stop()
     # Before the still step the subscriptions are still starting; a gap
     # there is theirs, not the car's.
     found = watch.events + health_watch.rate_drops(steps, watch.scan_times, watch.realsense)
-    events = sorted((e for e in found if e.t >= steps[0].start), key=lambda e: e.t)
+    found = health_watch.join_late_answers(found, watch.write_ends)
+    events = [e for e in found if e.t >= steps[0].start]
     checks = health_watch.step_checks(group, steps, events, watch.ext5v)
     record = [
         {
@@ -657,6 +670,8 @@ def write_report(
     report = {
         'time': stamp,
         'car': car,
+        'board': sysinfo.board_id(),
+        'driver': webui.driver_version(),
         'result': result,
         'checks': [asdict(c) for c in checks],
         **extra,

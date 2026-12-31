@@ -1,8 +1,15 @@
-# What a Planner mission can record (racecar_neo_ros2_driver/mission_data.py).
+# Recording groups (racecar_neo_ros2_driver/mission_data.py): `racecar log
+# start --groups`, Data Capture, and a Planner mission.
 #
-# Recording is off until the Record toggle of a mission is on. Each group is a
-# box in the Planner's Waypoints panel; a mission saves the ids it records.
-# The car profile's params/mission_data.yaml adds groups, or replaces one by id.
+# A Planner mission records only while its Record toggle is on. Each group
+# with `planner` not false is a box in the Planner's Waypoints panel; a mission
+# saves the ids it records. The car profile's params/mission_data.yaml adds
+# groups, or replaces one by id; presets saved from Data Capture or
+# `racecar log preset` go there with `user: true`.
+#
+# Keys per group: `name`; `kind`, the Data Capture section (preset, sensor,
+# actuator); `mbps`, about how fast the group writes, MB/s, for the Data
+# Capture estimate; `planner`; `topics`.
 
 mission_data:
   # Recording stops under this much free space.
@@ -10,6 +17,8 @@ mission_data:
   groups:
     state:
       name: Car state
+      kind: preset
+      mbps: 0.24
       topics:
         - /odom
         - /autonomy/pose
@@ -24,12 +33,18 @@ mission_data:
         - /mux/override_active
     commands:
       name: Commands
+      kind: actuator
+      mbps: 0.01
       topics: [/drive, /motor, /mux_out, /nav/cmd_vel, /joy, /speed_limit]
     lidar:
       name: Lidar
+      kind: sensor
+      mbps: 0.07
       topics: [/scan]
     navigation:
       name: Navigation
+      kind: preset
+      mbps: 0.03
       topics:
         - /plan
         - /local_costmap/costmap
@@ -39,4 +54,82 @@ mission_data:
         - /map
     camera:
       name: Camera
+      kind: sensor
+      mbps: 6.5
       topics: [/camera/color/image_raw/compressed]
+    # How the car moves over a surface: commands against measured motion.
+    terrain:
+      name: Terrain
+      kind: preset
+      mbps: 0.35
+      planner: false
+      topics:
+        - /mux_out
+        - /motor
+        - /encoder/speed
+        - /odom/integrated
+        - /odom
+        - /autonomy/pose
+        - /autonomy/status
+        - /imu/fused
+        - /imu/lsm9ds1/raw
+        - /battery/current
+        - /battery/voltage
+        - /scan
+        - /tf
+        - /tf_static
+        - /map
+    # What a simulator replays of a run (`racecar map start --record`, Sim Link).
+    link:
+      name: Simulator
+      kind: preset
+      mbps: 0.35
+      planner: false
+      topics:
+        - /mux_out
+        - /mux/state
+        - /odom
+        - /odom/integrated
+        - /autonomy/pose
+        - /autonomy/status
+        - /map
+        - /scan
+        - /imu/fused
+        - /encoder/speed
+        - /battery/voltage
+        - /battery/current
+        - /battery/estimate
+        - /pit/firmware
+        - /tf
+        - /tf_static
+        - /racecar/info
+    depth:
+      name: Depth camera
+      kind: sensor
+      mbps: 6.0
+      planner: false
+      topics: [/camera/depth/image_rect_raw/compressedDepth]
+    imu:
+      name: IMU
+      kind: sensor
+      mbps: 0.2
+      planner: false
+      topics: [/imu/fused, /imu/lsm9ds1, /imu/realsense, /mag]
+    odometry:
+      name: Odometry
+      kind: sensor
+      mbps: 0.15
+      planner: false
+      topics: [/odom, /odom/integrated, /encoder/speed]
+    battery:
+      name: Battery
+      kind: sensor
+      mbps: 0.01
+      planner: false
+      topics: [/battery/voltage, /battery/current, /battery/estimate]
+    lights:
+      name: Lights
+      kind: actuator
+      mbps: 0.02
+      planner: false
+      topics: [/led/pixels, /dotmatrix/frame]

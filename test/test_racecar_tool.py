@@ -197,6 +197,16 @@ def test_health_in_help_and_completion():
     assert 'COMPREPLY=( $(compgen -W "all power link nvme shake poke --seconds --help"' in text
 
 
+def test_simlink_dispatches_to_its_script(tmp_path, monkeypatch):
+    stub = tmp_path / 'simlink.py'
+    stub.write_text('import sys; print("simlink", *sys.argv[1:])\n')
+    monkeypatch.setenv('RACECAR_SIMLINK_SCRIPT', str(stub))
+    assert _run('simlink', 'on').stdout.strip() == 'simlink on'
+    text = TOOL.read_text()
+    assert 'simlink <action>' in text
+    assert 'COMPREPLY=( $(compgen -W "on off status --help"' in text
+
+
 class TestService:
     def test_default_action_is_status(self):
         result = _run('service')
@@ -224,6 +234,10 @@ class TestService:
             'racecar-webteleop',
             'racecar-linefollow',
             'racecar-wallfollow',
+            'racecar-markerfollow',
+            'racecar-carfollow',
+            'racecar-instructionfollow',
+            'racecar-modules',
             'racecar-camlabel',
             'racecar-terminal',
             'racecar-battery-guard',
@@ -238,6 +252,10 @@ class TestService:
             ('webteleop', '8081'),
             ('linefollow', '8082'),
             ('wallfollow', '8083'),
+            ('markerfollow', '8096'),
+            ('carfollow', '8094'),
+            ('instructionfollow', '8095'),
+            ('modules', '8097'),
             ('camlabel', '8085'),
         ):
             assert f'{name}({port})' in result.stdout
@@ -280,7 +298,8 @@ class TestService:
 
     def test_top_level_help_lists_three_dashboards(self):
         out = _run('help').stdout
-        assert 'Dashboards: webteleop, linefollow, wallfollow, camlabel' in out
+        assert 'Dashboards: webteleop, linefollow, wallfollow, carfollow,' in out
+        assert '                        markerfollow, instructionfollow, modules, camlabel' in out
         assert "install the lab dashboards' units" in out
         assert 'seven' not in out
 
@@ -312,7 +331,10 @@ class TestSetup:
         assert 'services' in _run('setup').stderr
         text = TOOL.read_text()
         assert 'bash "$pkg_dir/scripts/setup_services.sh" "$@"' in text
-        assert 'compgen -W "all car services networking realsense dashboards browser web"' in text
+        assert (
+            'compgen -W "all car services networking realsense model dashboards browser web"'
+            in text
+        )
 
     def test_networking_help(self):
         result = _run('setup', 'networking', '--help')
@@ -710,6 +732,14 @@ class TestCompletionInstalled:
 
     def test_service_units_include_mapview(self):
         assert 'mapview' in self._complete('racecar', 'service', 'start', '')
+
+    def test_service_units_match_the_registry(self):
+        from racecar_neo_ros2_driver import apps, units
+
+        known = {a['unit'] for a in apps.registry()['apps'] if a.get('unit')}
+        known |= {*units.CORE, 'racecar-autonomy'}
+        words = self._complete('racecar', 'service', 'start', '')
+        assert set(words) == {u.removeprefix('racecar-') for u in known}
 
     def test_service_units_exclude_retired_dashboards(self):
         words = self._complete('racecar', 'service', 'start', '')

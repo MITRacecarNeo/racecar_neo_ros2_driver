@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/ui/rcn.css"><link rel="stylesheet" href="graphics.css">
+<style>
+#art { display: flex; align-items: center; gap: 28px; height: 270px; padding: 8px 36px 0 44px; }
+#head { flex: 0 0 274px; } #head h2 { font-size: 58px; line-height: 62px; }
+#head p { margin: 8px 0 0; font-size: 24px; line-height: 30px; color: var(--rcn-mist); }
+#tiles { flex: 1; display: grid; grid-template-columns: repeat(6, 1fr); }
+.tile { text-align: center; font-weight: 600; font-size: 21px; line-height: 26px; }
+.glyph { display: grid; place-items: center; width: 96px; height: 96px; margin: 0 auto 12px; border-radius: 26px; background: var(--rcn-slate);
+  border: 3px solid var(--rcn-steel); box-sizing: border-box; font-size: 48px; }
+.tile span:last-child { display: block; min-height: 52px; word-spacing: 100vw; }  /* one word a line */
+</style>
+<div id="art"><div id="head"></div><div id="tiles"></div></div>
+<script>
+// Names and icons as on the home page (config/apps.yaml, scripts/dashboard.html).
+const GROUPS = {
+  core: ['Core', 'Set up, connect, and program the car', [['car', 'Car Profile'], ['wifi', 'Connections'], ['notebook', 'JupyterLab'],
+    ['folder', 'Files'], ['alert', 'Safety Override'], ['power', 'Shut Down']]],
+  tools: ['Tools', 'Work on the car, collect, and analyze data', [['terminal', 'Terminal'], ['globe', 'Browser'], ['tag', 'Camera Label'],
+    ['record', 'Data Capture'], ['review', 'Data Review'], ['link', 'Sim Link']]],
+  dashboards: ['Dashboards', 'Practice autonomy with easy-to-use utilities', [['gamepad', 'Web Teleop'], ['queue', 'Instructions'], ['line', 'Line Follow'],
+    ['wall', 'Wall Follow'], ['marker', 'Marker Follow'], ['target', 'Car Follow']]],
+  autonomy: ['Autonomy', 'Advanced systems and capabilities for navigation', [['map', 'Mapper'], ['navigate', 'Planner'], ['modules', 'Modules']]],
+};
+const [name, what, apps] = GROUPS[new URLSearchParams(location.search).get('group')];
+document.getElementById('head').innerHTML = `<h2>${name}</h2><p>${what}</p>`;
+document.getElementById('tiles').innerHTML = apps.map(([icon, app]) => `<div class="tile">
+  <span class="glyph"><svg class="rcn-icon"><use href="/ui/icons.svg#${icon}"/></svg></span><span>${app}</span></div>`).join('');
+</script>

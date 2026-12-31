@@ -324,9 +324,14 @@ def _launch_setup(context: LaunchContext) -> list[Node]:
     ]
 
 
+# foxglove_bridge can ignore SIGINT with a client on. slam_toolbox can hang in its
+# own shutdown; the unit's ExecStop has written the autosave before the SIGINT.
+SLOW_TO_STOP = ('foxglove_bridge', 'slam_toolbox')
+
+
 def _stop_timeouts(spec: dict[str, Any]) -> dict[str, Any]:
-    """Return short stop timeouts for foxglove_bridge; it can ignore SIGINT with a client on."""
-    if spec['name'] != 'foxglove_bridge':
+    """Return short stop timeouts for a program that may not exit on SIGINT."""
+    if spec['name'] not in SLOW_TO_STOP:
         return {}
     return {'sigterm_timeout': '2', 'sigkill_timeout': '2'}
 

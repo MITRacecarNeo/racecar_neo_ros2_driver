@@ -23,9 +23,9 @@ class TestRegistry:
     def test_every_entry_is_complete(self):
         for a in apps.all_apps():
             assert set(REQUIRED) <= set(a), a['id']
-            assert a['group'] in ('core', 'tools', 'autonomy'), a['id']
+            assert a['group'] in ('core', 'tools', 'dashboards', 'autonomy'), a['id']
             assert isinstance(a['exclusive'], bool) and isinstance(a['startable'], bool)
-            assert a['needs'] in (None, 'camera'), a['id']
+            assert a['needs'] in (None, 'camera', 'detections'), a['id']
 
     def test_ids_ports_and_units_are_unique(self):
         listed = apps.all_apps()
@@ -46,6 +46,10 @@ class TestRegistry:
         for a in apps.all_apps():
             assert a['icon'] in symbols, a['id']
 
+    def test_no_two_apps_share_an_icon(self):
+        icons = [a['icon'] for a in apps.all_apps()]
+        assert len(set(icons)) == len(icons)
+
     def test_dashboard_entries_point_at_a_script(self):
         dashboards = [a for a in apps.all_apps() if a.get('dir')]
         assert dashboards
@@ -54,11 +58,27 @@ class TestRegistry:
 
     def test_driving_apps_are_the_exclusive_ones(self):
         ids = [a['id'] for a in apps.driving_apps()]
-        assert ids == ['webteleop', 'linefollow', 'wallfollow', 'planner']
+        assert ids == [
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'markerfollow',
+            'carfollow',
+            'planner',
+            'modules',
+        ]
 
     def test_manual_driving_apps_leave_out_autonomy(self):
         ids = [a['id'] for a in apps.manual_driving_apps()]
-        assert ids == ['webteleop', 'linefollow', 'wallfollow']
+        assert ids == [
+            'webteleop',
+            'instructionfollow',
+            'linefollow',
+            'wallfollow',
+            'markerfollow',
+            'carfollow',
+        ]
 
     def test_callers_get_copies(self):
         apps.all_apps()[0]['name'] = 'changed'
@@ -104,16 +124,27 @@ class TestCli:
         rows = _cli('list', '--where', 'exclusive=true', '--fields', 'unit,port')
         assert rows == [
             'racecar-webteleop\t8081',
+            'racecar-instructionfollow\t8095',
             'racecar-linefollow\t8082',
             'racecar-wallfollow\t8083',
+            'racecar-markerfollow\t8096',
+            'racecar-carfollow\t8094',
             'racecar-planner\t8090',
+            'racecar-modules\t8097',
         ]
 
     def test_apps_beside_the_drivers(self):
         rows = _cli(
             'list', '--where', 'startable=true', '--where', 'exclusive=false', '--fields', 'unit'
         )
-        assert rows == ['racecar-terminal', 'racecar-browser', 'racecar-camlabel']
+        assert rows == [
+            'racecar-terminal',
+            'racecar-browser',
+            'racecar-camlabel',
+            'racecar-capture',
+            'racecar-review',
+            'racecar-simlink',
+        ]
 
     def test_runs_without_the_package_on_the_path(self, tmp_path):
         # The shell scripts call it by path, before the workspace is built.
@@ -151,7 +182,10 @@ class TestNginx:
     def test_headers_and_root(self):
         site = apps.nginx_site()
         headers = (
-            'X-Forwarded-Prefix', 'X-Real-IP $remote_addr', 'Upgrade $http_upgrade', 'Host $host'
+            'X-Forwarded-Prefix',
+            'X-Real-IP $remote_addr',
+            'Upgrade $http_upgrade',
+            'Host $host',
         )
         assert all(h in site for h in headers)
         assert 'listen 80 default_server;' in site

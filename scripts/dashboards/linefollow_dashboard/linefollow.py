@@ -5,7 +5,8 @@ RACECAR Neo line-follow service: HSV threshold and PD tuning, as a web dashboard
 The line follower is a visual-servo controller.
 
 Same pattern as the wallfollow, pursuit, and smartfollow dashboards (stdlib
-HTTP + rclpy) on port 8082. The controller is the one from the oneshot lab's
+HTTP + rclpy) on port 8082. The controller (LineFollower in
+racecar_neo_ros2_driver/behaviors.py) is the one from the oneshot lab's
 hsv-p_tuner.py, with the same pipeline the student library uses:
 
   frame -> resize to process_width -> HSV -> inRange(low, high) -> crop area
@@ -21,6 +22,8 @@ and its center drawn in, and the black-and-white mask of the whole frame so
 the threshold can be judged on everything the camera sees. Every trackbar
 applies live while it is dragged.
 
+The car stops when the camera sends no picture for behaviors.STALE_SEC.
+
 CAUTION: the RACECAR Neo mux gates /drive on the RB bumper and zeroes
 output when /joy or the active source goes stale. The shipped yaml has
 speed at 0.0 so the car cannot drive until the slider is raised.
@@ -35,13 +38,12 @@ from pathlib import Path
 import sys
 import threading
 import time
-from typing import Any
 
 from ackermann_msgs.msg import AckermannDriveStamped
 import cv2
 from nav_msgs.msg import Odometry
 import numpy as np
-from racecar_neo_ros2_driver import apps, imaging
+from racecar_neo_ros2_driver import apps, behaviors, imaging
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -52,19 +54,14 @@ BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
 import labkit  # noqa: E402, I100
+import viewkit  # noqa: E402
 import webui  # noqa: E402
 
-PROCESS_RATE_HZ = 20.0  # frames thresholded per second; the camera runs at 60
 PUBLISH_RATE_HZ = 15.0  # /drive rate, independent of the camera
-MIN_BAND = 0.05  # crop_bottom - crop_top never below this fraction
 # Overlay colors, BGR, matching the dashboard's tokens.
-GOLD = (0, 215, 255)
-RED = (51, 0, 255)
-GRAY = (200, 200, 200)
 
 # Tunable from the dashboard, in the order the trackbars show them.
-HSV_KEYS = ('h_low', 'h_high', 's_low', 's_high', 'v_low', 'v_high')
-HSV_MAX = {'h_low': 179, 'h_high': 179, 's_low': 255, 's_high': 255, 'v_low': 255, 'v_high': 255}
+HSV_KEYS = tuple(behaviors.HSV_MAX)
 FLOAT_KEYS = ('speed', 'angle_kp', 'crop_top', 'crop_bottom', 'speed_kp', 'angle_kd')
 INT_KEYS = HSV_KEYS + ('min_area',)
 TUNE_KEYS = HSV_KEYS + FLOAT_KEYS + ('min_area',)
@@ -83,6 +80,7 @@ _state: dict = {
     'res': [0, 0],
     'proc_res': [0, 0],
     'cam_fps': 0.0,
+    'camera': False,
     'proc_fps': 0.0,
     'enc_speed': 0.0,
     'hist': [],
@@ -90,22 +88,6 @@ _state: dict = {
 }
 _preview_color = b''
 _preview_mask = b''
-
-
-def _clean(p: dict[str, Any]) -> None:
-    """Clamp every tunable into its range. Caller holds _lock."""
-    for k in HSV_KEYS:
-        p[k] = max(0, min(HSV_MAX[k], int(p[k])))
-    p['speed'] = labkit.clamp_speed(p['speed'])
-    p['angle_kp'] = max(0.0, float(p['angle_kp']))
-    p['angle_kd'] = max(0.0, float(p['angle_kd']))
-    p['speed_kp'] = max(0.0, float(p['speed_kp']))
-    p['min_area'] = max(1, int(p['min_area']))
-    # The band keeps its order and a minimum height, so a slider dragged past
-    # its partner pushes the partner along instead of inverting the crop.
-    top = max(0.0, min(1.0 - MIN_BAND, float(p['crop_top'])))
-    bottom = max(top + MIN_BAND, min(1.0, float(p['crop_bottom'])))
-    p['crop_top'], p['crop_bottom'] = round(top, 3), round(bottom, 3)
 
 
 # Shipped defaults in linefollow.yaml; saved tuning in the car profile
@@ -116,54 +98,11 @@ TUNING = labkit.Tuning(
     TUNE_KEYS,
     _lock,
     _marks,
-    clean=_clean,
+    clean=behaviors.clean_line,
     int_keys=INT_KEYS,
 )
 _params = TUNING.params
 LOG = labkit.RunLog('linefollow', 't,error,steer,speed_cmd,speed_ms,lost,cx,area', _marks)
-
-
-def threshold(hsv: np.ndarray, p: dict[str, Any]) -> np.ndarray:
-    """
-    Return the inRange mask of an HSV image.
-
-    A hue low above its high wraps through 0, so red (which straddles hue
-    0/179) is one range rather than two.
-    """
-    lo = np.array([p['h_low'], p['s_low'], p['v_low']], np.uint8)
-    hi = np.array([p['h_high'], p['s_high'], p['v_high']], np.uint8)
-    if p['h_low'] <= p['h_high']:
-        return cv2.inRange(hsv, lo, hi)
-    lo2, hi2 = lo.copy(), hi.copy()
-    lo2[0], hi[0] = 0, 179  # [h_low..179] or [0..h_high]
-    return cv2.bitwise_or(cv2.inRange(hsv, lo, hi), cv2.inRange(hsv, lo2, hi2))
-
-
-def find_line(
-    mask: np.ndarray, top: int, bottom: int, min_area: float
-) -> tuple[np.ndarray, tuple[int, int], float] | None:
-    """
-    Largest contour in mask[top:bottom] with area >= min_area.
-
-    Returns (contour in full-mask coordinates, (cx, cy), area) or None.
-    Same selection the student library's get_largest_contour makes.
-    """
-    band = mask[top:bottom]
-    if band.size == 0:
-        return None
-    contours, _ = cv2.findContours(band, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-    best, best_area = None, 0.0
-    for c in contours:
-        a = cv2.contourArea(c)
-        if a > best_area:
-            best, best_area = c, a
-    if best is None or best_area < min_area:
-        return None
-    m = cv2.moments(best)
-    if m['m00'] == 0:
-        return None
-    best = best + np.array([[[0, top]]], dtype=best.dtype)
-    return best, (int(m['m10'] / m['m00']), int(m['m01'] / m['m00']) + top), best_area
 
 
 class LineFollowNode(Node):
@@ -180,11 +119,7 @@ class LineFollowNode(Node):
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._actuate)
 
         self._enc = 0.0
-        self._last_error = 0.0
-        self._error = 0.0
-        self._steer_cmd = 0.0
-        self._speed_cmd = 0.0
-        self._found = False
+        self.follower = behaviors.LineFollower()
         self._last_seen: float | None = None
         self._res = (0, 0)
         self._last_proc = 0.0
@@ -198,7 +133,7 @@ class LineFollowNode(Node):
         now = time.monotonic()
         self._frame_stamps.append(now)
         self._frame_stamps = [t for t in self._frame_stamps if now - t < 2.0]
-        if now - self._last_proc < 1.0 / PROCESS_RATE_HZ:
+        if now - self._last_proc < 1.0 / behaviors.LINE_RATE_HZ:
             return
         self._last_proc = now
 
@@ -214,89 +149,45 @@ class LineFollowNode(Node):
         with _lock:
             p = dict(_params)
 
-        h, w = frame.shape[:2]
-        pw = int(p['process_width'])
-        img = cv2.resize(frame, (pw, max(1, round(pw * h / w))))
+        line = self.follower
+        sight = line.look(frame, p)
+        img = sight.image
+        cx, cy = sight.center or (None, None)
         H, W = img.shape[:2]
-        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-        mask = threshold(hsv, p)
-        top, bottom = int(p['crop_top'] * H), int(p['crop_bottom'] * H)
-        hit = find_line(mask, top, bottom, p['min_area'])
-
         now = time.monotonic()
-        if hit is not None:
-            contour, (cx, cy), area = hit
-            error = (cx - W / 2) / (W / 2)  # -1 left edge .. +1 right edge
-            cmd = p['angle_kp'] * error + p['angle_kd'] * (error - self._last_error)
-            self._last_error = error
-            self._steer_cmd = max(-1.0, min(1.0, cmd))
-            # Constant throttle by default; speed_kp bleeds it off as the
-            # line drifts from center so a sharp turn is taken slower.
-            self._speed_cmd = labkit.clamp_speed(
-                p['speed'] * max(0.0, 1.0 - p['speed_kp'] * abs(error))
-            )
-            self._error = error
-            self._found = True
+        if line.found:
             self._last_seen = now
-        else:
-            # No line in the band: hold the last command, as the lab script
-            # does, so a gap in a dashed line does not straighten the wheels.
-            contour, cx, cy, area = None, None, None, 0
-            self._found = False
 
         self._proc_stamps.append(now)
         self._proc_stamps = [t for t in self._proc_stamps if now - t < 2.0]
         t = labkit.now()
-        lost = 0 if self._found else 1
+        lost = 0 if line.found else 1
         LOG.rows.append(
-            f'{t},{self._error:.4f},{self._steer_cmd:.4f},{self._speed_cmd:.3f},'
-            f'{self._enc:.3f},{lost},{"" if cx is None else cx},{area:.0f}\n'
+            f'{t},{line.error:.4f},{line.steer:.4f},{line.speed:.3f},'
+            f'{self._enc:.3f},{lost},{"" if cx is None else cx},{sight.area:.0f}\n'
         )
-        LOG.hist.append([t, round(self._error, 4), lost])
+        LOG.hist.append([t, round(line.error, 4), lost])
 
-        # Previews: the color frame carries the band, the contour, and its
-        # center; the mask is the whole frame so the threshold can be judged
-        # on everything in view, with the band outlined.
-        color = (
-            img
-            if int(p['preview_width']) == W
-            else cv2.resize(
-                img, (int(p['preview_width']), max(1, round(int(p['preview_width']) * H / W)))
-            )
-        )
-        sx = color.shape[1] / W
-        shade = cv2.cvtColor(mask, cv2.COLOR_GRAY2BGR)
-        if shade.shape[1] != color.shape[1]:
-            shade = cv2.resize(
-                shade, (color.shape[1], color.shape[0]), interpolation=cv2.INTER_NEAREST
-            )
-        for view in (color, shade):
-            cv2.rectangle(
-                view, (0, int(top * sx)), (view.shape[1] - 1, int(bottom * sx) - 1), GOLD, 1
-            )
-        cv2.line(color, (color.shape[1] // 2, 0), (color.shape[1] // 2, color.shape[0]), GRAY, 1)
-        if contour is not None:
-            cv2.drawContours(color, [(contour * sx).astype(np.int32)], -1, RED, 2)
-            cv2.circle(color, (int(cx * sx), int(cy * sx)), 5, RED, -1)
-            cv2.line(
-                color, (color.shape[1] // 2, int(cy * sx)), (int(cx * sx), int(cy * sx)), RED, 1
-            )
+        width = int(p['preview_width'])
+        color = img if width == W else cv2.resize(img, (width, max(1, round(width * H / W))))
+        viewkit.draw_line(color, color.shape[1] / W, sight)
+        shade = viewkit.mask_picture(sight, color.shape[1])
         quality = [cv2.IMWRITE_JPEG_QUALITY, int(p['preview_quality'])]
         with _lock:
             _preview_color = cv2.imencode('.jpg', color, quality)[1].tobytes()
             _preview_mask = cv2.imencode('.jpg', shade, quality)[1].tobytes()
             _state.update(
                 {
-                    'found': self._found,
-                    'error': round(self._error, 4),
-                    'steer': round(self._steer_cmd, 3),
-                    'speed_cmd': round(self._speed_cmd, 3),
+                    'found': line.found,
+                    'error': round(line.error, 4),
+                    'steer': round(line.steer, 3),
+                    'speed_cmd': round(line.speed, 3),
                     'cx': cx,
                     'cy': cy,
-                    'area': int(area),
+                    'area': int(sight.area),
                     'lost_for': (
                         None
-                        if self._found
+                        if line.found
                         else (round(now - self._last_seen, 1) if self._last_seen else None)
                     ),
                     'res': list(self._res),
@@ -309,10 +200,17 @@ class LineFollowNode(Node):
             )
 
     def _actuate(self) -> None:
-        if self.drive_gate.allow(self._speed_cmd != 0.0):
-            self._pub.publish(labkit.drive_msg(self._speed_cmd, self._steer_cmd))
+        last = self._proc_stamps[-1] if self._proc_stamps else None
+        camera = last is not None and time.monotonic() - last <= behaviors.STALE_SEC
+        if not camera:  # stopped, wheels straight, until the line is seen again
+            self.follower = behaviors.LineFollower()
+        if self.drive_gate.allow(self.follower.speed != 0.0):
+            self._pub.publish(labkit.drive_msg(self.follower.speed, self.follower.steer))
         with _lock:
             _state['enc_speed'] = round(self._enc, 3)
+            _state['camera'] = camera
+            if not camera:
+                _state.update(speed_cmd=0.0, steer=0.0)
 
 
 class Handler(webui.AppHandler):
@@ -346,6 +244,8 @@ class Handler(webui.AppHandler):
             TUNING.save()
         elif self.path == '/load':
             TUNING.load()
+        elif self.path == '/reset':
+            TUNING.reset()
         else:
             self.send_error(404)
             return

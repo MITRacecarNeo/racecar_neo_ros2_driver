@@ -5,7 +5,7 @@
      adds the menu button at the right end of the header and the menu on the
      right side of the page. `current` is the page id (home, handbook, setup,
      calibration, checks); `sub` is the handbook page shown, if any. The
-     handbook pages (api/handbook) are listed under Handbook.
+     handbook's pages (api/handbook) are listed only while it is open.
 
    The menu starts closed on narrow screens and open on wide ones; the choice
    is kept per browser. */
@@ -15,10 +15,10 @@
   const WIDE = '(min-width: 900px)';
   const PAGES = [
     { id: 'home', label: 'Car', href: './', icon: 'car' },
-    { id: 'handbook', label: 'Handbook', href: 'handbook/index', icon: 'book' },
     { id: 'setup', label: 'Setup', href: 'setup', icon: 'check' },
     { id: 'calibration', label: 'Calibration', href: 'calibration', icon: 'target' },
     { id: 'checks', label: 'Checks', href: 'checks', icon: 'pulse' },
+    { id: 'handbook', label: 'Handbook', href: 'handbook/index', icon: 'book' },
   ];
 
   function stored() {
@@ -49,10 +49,12 @@
                    color: var(--rcn-text); text-decoration: none; font-weight: 600; }
       .pnav a:hover { background: var(--rcn-steel); }
       .pnav a.on { background: var(--rcn-accent); color: var(--rcn-on-accent); }
-      .pnav span.off { opacity: 0.45; }
+      .pnav span.off { opacity: 0.7; }
+      @media (max-width: 600px) { .pnav a, .pnav span.off { min-height: 44px; } }
       .pnav .children a { font-weight: 500; padding-left: 44px; }
       @media (min-width: 900px) {
         body.pnav-open { padding-right: 240px; }
+        body.pnav-open > .rcn-footer { right: 240px; }
         body.pnav-open .pnav-close { display: none; }
       }`;
     document.head.append(style);
@@ -70,7 +72,7 @@
       }).join('');
     document.body.append(nav);
 
-    fetch('api/handbook').then((r) => r.json()).then((d) => {
+    if (current === 'handbook') fetch('api/handbook').then((r) => r.json()).then((d) => {
       nav.querySelector('#pnav-handbook').innerHTML = d.pages
         .filter((p) => p.name !== 'index')
         .map((p) => `<a href="handbook/${esc(p.name)}"${p.name === sub ? ' class="on"' : ''}>${esc(p.title)}</a>`)

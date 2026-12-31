@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,8 @@
 <script src="ui/api.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
@@ -63,13 +65,13 @@ td.mono { font-family: var(--rcn-font-mono); }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Connections</span>
+  <h1 class="rcn-title">Connections</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>
   <div id="status" role="status"></div>
   <section id="wifi">
-    <div class="head"><h2>WiFi</h2><label class="switch" title="WiFi on or off"><input type="checkbox" id="wifipower" aria-label="WiFi"><span></span></label></div>
+    <div class="head"><h2>WiFi</h2><label class="switch rcn-touch" title="WiFi on or off"><input type="checkbox" id="wifipower" aria-label="WiFi"><span></span></label></div>
     <div class="now" id="wifinow"></div>
     <div class="head"><h3>Networks</h3><button class="rcn-btn quiet small" id="rescan" aria-label="Scan" title="Scan"></button></div>
     <div class="rows" id="visible"></div>

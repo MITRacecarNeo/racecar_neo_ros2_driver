@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,16 +9,21 @@
 <script src="ui/profile_nav.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
-main { max-width: 1200px; margin: 0 auto; padding: var(--rcn-space-4); }
+main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 #center { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-lg);
           padding: var(--rcn-space-4); margin-bottom: var(--rcn-space-4); }
+#center:not(.pass, .fail, .run) { display: none; }
 #center.pass { border-color: #6fd08c; } #center.fail { border-color: var(--rcn-led-red); }
 #center h2 { font-size: 22px; line-height: 30px; margin: 0; }
 #stage { color: var(--rcn-text-muted); font-weight: 600; margin-top: var(--rcn-space-1); }
+#center .row { margin-top: var(--rcn-space-3); }
+#center .row:has(> #stop[hidden]), #center > div:empty { display: none; }
 #instruction { margin-top: var(--rcn-space-3); white-space: pre-wrap; font-weight: 600; }
 .meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
 .meter .bar { height: 12px; border-radius: 6px; background: var(--rcn-code-bg); overflow: hidden; margin-top: 4px; }
@@ -27,119 +32,290 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 .answers { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); align-items: center; }
 .answers .rcn-input { flex: 1; min-width: 160px; }
 #outcome { margin-top: var(--rcn-space-3); font-weight: 700; font-size: 18px; }
-#outcome.pass { color: #6fd08c; } #outcome.fail { color: var(--rcn-led-red); }
+#outcome.pass { color: #6fd08c; } #outcome.fail { color: var(--rcn-error); }
 table.vals { border-collapse: collapse; width: 100%; margin-top: var(--rcn-space-3); font-size: 14px; }
-table.vals th, table.vals td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--rcn-border); vertical-align: top; }
-td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL { color: var(--rcn-led-red); }
-.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
+table.vals th, table.vals td { text-align: left; line-height: 20px; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--rcn-border); vertical-align: top; }
+table.vals th:last-child, table.vals td:last-child { text-align: right; padding-right: 0; }
+td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL { color: var(--rcn-error); }
+.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
 .plot { background: var(--rcn-code-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2); }
 .plot h3 { font: 600 14px/20px var(--rcn-font-sans); margin: 0 0 4px; }
 .plot svg { width: 100%; height: auto; display: block; }
 .plot .legend { display: flex; flex-wrap: wrap; gap: var(--rcn-space-3); font-size: 12px; }
 details { margin-top: var(--rcn-space-3); }
 details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--rcn-space-3); }
-.tile { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3); }
-.tile.valid { border-color: #6fd08c; } .tile.failed { border-color: var(--rcn-led-red); }
-.tile .top { display: flex; justify-content: space-between; gap: var(--rcn-space-2); align-items: baseline; }
-.tile .name { font-weight: 700; }
-.tile .state { font: 700 13px/18px var(--rcn-font-mono); white-space: nowrap; }
-.state.valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); }
-.tile .detail { color: var(--rcn-text-muted); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
-.tile .row { display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-2); flex-wrap: wrap; }
+.group { font-size: 20px; line-height: 28px; margin: var(--rcn-space-6) 0 0; }
+.group:first-of-type { margin-top: 0; }
+#tiles { position: relative; }
+.corner { position: absolute; top: -4px; right: 0; }
+.apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--rcn-space-5, 20px) var(--rcn-space-4); margin-top: var(--rcn-space-4); }
+.app { display: flex; flex-direction: column; align-items: center; gap: var(--rcn-space-1); color: var(--rcn-text); text-decoration: none; text-align: center; }
+.app .glyph { width: 76px; height: 76px; border-radius: 20px; background: var(--rcn-surface); display: grid; place-items: center; color: var(--rcn-orange); border: 3px solid var(--rcn-steel); }
+.app .glyph > .rcn-icon { width: 36px; height: 36px; }
+.app:hover .glyph, .app:focus-visible .glyph { border-color: var(--rcn-orange); background: var(--rcn-steel); }
+.app.valid .glyph, .app.stock-valid .glyph { border-color: #6fd08c; } .app.failed .glyph, .app.open .glyph { border-color: var(--rcn-led-red); } .app.unchecked .glyph { border-color: var(--rcn-gold); }
+.app .name { font: 600 15px/20px var(--rcn-font-sans); margin-top: var(--rcn-space-1); }
+.state { font: 600 13px/18px var(--rcn-font-sans); }
+.state.valid, .state.stock-valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-error); } .state.unchecked { color: var(--rcn-gold); } .state.stock { color: var(--rcn-text-muted); }
+#back { display: inline-flex; align-items: center; gap: var(--rcn-space-1); font-weight: 600; margin-bottom: var(--rcn-space-3); }
+#values h3 { font-size: 17px; line-height: 24px; margin: var(--rcn-space-5, 20px) 0 0; }
+#values table.vals td { overflow-wrap: anywhere; }
+#values .steering { max-width: 480px; }
+#preview:not(:empty) { background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-4); margin-top: var(--rcn-space-4); }
+#preview label { display: flex; align-items: center; gap: var(--rcn-space-2); font-weight: 700; margin-top: var(--rcn-space-4); }
+#preview input { width: 20px; height: 20px; accent-color: var(--rcn-accent); }
+#files .row { display: flex; gap: var(--rcn-space-2); justify-content: flex-end; }
+#files td { vertical-align: middle; }
+#detail h2, #values h2, #preview h2 { font-size: 22px; line-height: 30px; margin: 0; }
+#detail p { margin: var(--rcn-space-2) 0 0; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-4); }
+.actions .apart { margin-left: auto; }
+#detail .plots { max-width: 560px; }
+[hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Calibration</span>
+  <h1 class="rcn-title">Calibration</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>
+  <a id="back" href="calibration" hidden>&lsaquo; Calibration</a>
   <section id="center">
     <h2 id="ctitle"></h2>
     <div id="stage"></div>
     <div id="instruction"></div>
     <div class="meters" id="meters"></div>
-    <div class="answers" id="answers" hidden>
-      <button class="rcn-btn primary" data-answer="">Enter</button>
-      <button class="rcn-btn quiet" data-answer="s">Skip</button>
-      <button class="rcn-btn quiet" data-answer="b">Back</button>
-      <input class="rcn-input" id="answer" placeholder="Answer" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <button class="rcn-btn quiet" id="send">Send</button>
-    </div>
-    <div class="row"><button class="rcn-btn danger small" id="stop" hidden>Stop</button></div>
     <div id="outcome"></div>
+    <div class="answers" id="answers" hidden></div>
+    <div class="row"><button class="rcn-btn danger small" id="stop" hidden>Stop</button></div>
     <div id="results"></div>
     <div class="plots" id="plots"></div>
     <details><summary>Output</summary><pre class="rcn-code" id="out"></pre></details>
   </section>
-  <div class="tiles" id="tiles"></div>
+  <section id="detail" hidden></section>
+  <section id="values" hidden>
+    <h2>All values</h2>
+    <div class="actions">
+      <button class="rcn-btn quiet" id="save">Save on the car</button>
+      <a class="rcn-btn quiet" href="api/calibration/file" download>Download</a>
+      <button class="rcn-btn quiet" id="pick">Load from this computer</button>
+      <input type="file" id="file" accept=".yaml,.yml" hidden>
+    </div>
+    <p class="state failed" id="fileproblem"></p>
+    <div id="preview"></div>
+    <div id="files"></div>
+    <div id="all"></div>
+  </section>
+  <div id="tiles"></div>
 </main>
 <script>
 'use strict';
 RcnProfileNav.mount('calibration');
 const $ = (id) => document.getElementById(id);
-const { keyLabel, cap } = RcnUi;
+const { keyLabel, keyValue, num: fmt, cap } = RcnUi;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const WORD = { valid: '[ OK ]', failed: '[FAIL]', unchecked: '[ -- ]', open: '[OPEN]' };
-const TIP = { valid: 'Calibrated and checked', failed: 'The last check failed', unchecked: 'Not checked since it was calibrated', open: 'Not calibrated on this car' };
+const WORD = { valid: 'Calibrated', stock: 'Stock values', 'stock-valid': 'Stock values', failed: 'Check failed', unchecked: 'Not checked', open: 'Not calibrated' };
+const icon = (name) => RcnUi.icon(name);
+const query = new URLSearchParams(location.search);
+let chosen = query.get('step');
+const listing = query.get('view') === 'values';
+const onStock = (s) => s.state.startsWith('stock');
 const COLORS = ['#f49a4b', '#5fb3ff', '#6fd08c', '#e3e3eb', '#ff6b8b', '#c9a0ff'];
 // rad/s, spread of the gyro over 0.5 s: a car at rest reads 0.004 to 0.03.
 const STILL_LIMIT = 0.05;
-let view = null, since = 0, psince = 0, timer = null, running = null, events = [];
+let said = '', view = null, since = 0, psince = 0, timer = null, running = null, events = [];
 
 function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     .then((r) => r.json().then((d) => ({ ok: r.ok, ...d })));
 }
-function fmt(v) {
-  if (Array.isArray(v)) return v.map(fmt).join(', ');
-  if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1) : Math.abs(v) < 0.001 && v !== 0 ? v.toExponential(2) : v.toPrecision(4).replace(/\.?0+$/, '');
-  return String(v ?? '-');
-}
 
 function renderTiles() {
-  $('tiles').innerHTML = view.steps.map((s) => {
-    const vals = Object.entries(s.values).map(([k, v]) => `${esc(keyLabel(k))} ${esc(fmt(v))}`).join('<br>');
-    const busy = !!running;
-    return `<div class="tile ${s.state}"><div class="top"><span class="name">${esc(s.label)}</span>
-      <span class="state ${s.state}" title="${TIP[s.state]}">${WORD[s.state]}</span></div>
-      <div class="detail">${s.state === 'open' ? esc(cap(s.detail)) : `Calibrated ${esc(s.detail)}`}${s.result ? `<br>Check ${esc(s.result.result)} ${esc(s.result.time)}` : ''}</div>
-      ${vals ? `<div class="detail">${vals}</div>` : ''}
-      <div class="row"><button class="rcn-btn primary small" data-run="${s.key}" ${busy ? 'disabled' : ''}>Calibrate</button>
-      ${s.check ? `<button class="rcn-btn quiet small" data-check="${s.key}" ${busy ? 'disabled' : ''}>Check</button>` : ''}</div></div>`;
-  }).join('');
-  for (const b of document.querySelectorAll('[data-run]')) b.addEventListener('click', () => start(b.dataset.run, 'calibrate'));
-  for (const b of document.querySelectorAll('[data-check]')) b.addEventListener('click', () => start(b.dataset.check, 'check'));
+  const groups = [...new Set(view.steps.map((s) => s.group))];
+  $('tiles').innerHTML = `<div class="corner"><a class="rcn-btn quiet small" href="calibration?view=values">All values</a></div>` + groups.map((g) => `<h2 class="group">${esc(g)}</h2><div class="apps">${
+    view.steps.filter((s) => s.group === g).map((s) => `<a class="app ${s.state}" href="calibration?step=${s.key}">
+      <span class="glyph">${icon(s.icon)}</span><span class="name">${esc(s.label)}</span>
+      <span class="state ${s.state}">${WORD[s.state]}</span></a>`).join('')}</div>`).join('');
+}
+
+function renderDetail(s) {
+  const show = (k, v) => (v === null || v === undefined ? '-' : esc(keyValue(k, v)));
+  const rows = s.values.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${show(v.key, v.car)}</td>${s.stock ? `<td>${show(v.key, v.stock)}</td>` : ''}</tr>`).join('');
+  const times = [s.time && `${onStock(s) ? 'Set' : 'Calibrated'} ${s.time}`, s.checked && `Checked ${s.checked}`].filter(Boolean);
+  const off = running || !view.teleop ? 'disabled' : '';
+  const curves = s.curves && s.curves.length
+    ? `<div class="plots">${plotSvg({ title: 'Curvature by steering command', x: 'Command', y: 'Curvature (1/m)', series: onStock(s) ? s.curves.slice(-1) : s.curves })}</div>` : '';
+  $('detail').innerHTML = `<h2>${esc(s.label)}</h2><div class="state ${s.state}">${WORD[s.state]}</div>
+    <p>${esc(s.what)}</p>${s.space ? `<p class="rcn-small">Space: ${esc(s.space)}</p>` : ''}
+    ${times.map((t) => `<p class="rcn-small">${esc(t)}</p>`).join('')}
+    ${s.reasons.map((r) => `<p><span class="state ${r.status === 'FAIL' ? 'failed' : 'unchecked'}">${esc(r.text)}</span>${r.limit ? `<br>Limit: ${esc(r.limit)}` : ''}${r.advice ? `<br>${esc(r.advice)}` : ''}</p>`).join('')}
+    <div class="actions"><button class="rcn-btn primary" data-mode="calibrate" ${off}>Calibrate</button>
+      ${s.check ? `<button class="rcn-btn quiet" data-mode="check" ${off || (s.state === 'open' ? 'disabled' : '')}>Check</button>` : ''}
+      ${s.stock ? `<button class="rcn-btn quiet apart" data-mode="stock" ${running || onStock(s) ? 'disabled' : ''}>Use stock values</button>` : ''}</div>
+    ${view.teleop ? '' : '<p class="state failed">Teleop is not running.</p>'}
+    ${rows ? `<table class="vals"><tr><th>Value</th><th>This car</th>${s.stock ? '<th>Stock</th>' : ''}</tr>${rows}</table>` : ''}${curves}`;
+  for (const b of $('detail').querySelectorAll('[data-mode]')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.mode === 'stock' && !confirm(`Use the stock values for ${s.label}?`)) return;
+      start(s.key, b.dataset.mode);
+    });
+  }
+}
+
+function render() {
+  const s = view.steps.find((x) => x.key === (running ? running.split(':')[1] : chosen));
+  $('values').hidden = !listing || !!running;
+  $('tiles').hidden = !!s || !!running || listing;
+  $('detail').hidden = !s || !!running;
+  $('back').hidden = !(s || listing) || !!running;
+  if (listing) { if (!running) renderValues(); return; }
+  if (s) renderDetail(s); else renderTiles();
 }
 
 async function load() {
   view = await fetch('api/calibration').then((r) => r.json());
-  running = view.job.running && view.job.label.includes(':') ? view.job.label : null;
-  renderTiles();
+  running = view.job.running && /^(calibrate|check|stock|load):/.test(view.job.label) ? view.job.label : null;
+  render();
   if (running && !timer) { showStep(running); poll(); }
 }
 
+const DOING = { calibrate: 'Calibrating', check: 'Checking', stock: 'Setting stock values', load: 'Loading' };
 function showStep(label) {
   const [mode, key] = label.split(':');
   const s = view.steps.find((x) => x.key === key);
-  $('ctitle').textContent = `${mode === 'check' ? 'Checking' : 'Calibrating'}: ${s ? s.label : key}`;
-  $('center').className = '';
-  for (const id of ['stage', 'instruction', 'meters', 'outcome', 'results', 'plots', 'out']) $(id).textContent = '';
+  $('ctitle').textContent = `${DOING[mode]}: ${s ? s.label : 'Values'}`;
+  $('center').className = 'run';
+  document.querySelector('#center details').open = false;
+  for (const id of ['stage', 'instruction', 'meters', 'answers', 'outcome', 'results', 'plots', 'out']) $(id).textContent = '';
+  asked = '';
   $('outcome').className = '';
+  said = '';
 }
 
 async function start(key, mode) {
   const r = await post('api/calibration/run', { step: key, mode });
-  if (!r.ok) { alert(r.message || `Could not start the ${mode === 'check' ? 'check' : 'calibration'}.`); return; }
+  if (!r.ok) { alert(r.message || 'Could not start.'); return; }
+  chosen = key;
+  history.replaceState(null, '', `calibration?step=${key}`);
+  follow(`${mode}:${key}`);
+}
+
+function follow(label) {
   since = 0; psince = 0; events = [];
-  running = `${mode}:${key}`;
+  running = label;
   showStep(running);
-  renderTiles();
-  $('center').scrollIntoView({ behavior: 'smooth' });
+  render();
   poll();
 }
+
+// -- all values --
+
+const shown = (k, v) => (v === null || v === undefined ? '-' : esc(keyValue(k, v)));
+const TABLE = 'steering_table.';
+
+// The steering table's lists read as rows, one per command.
+function steeringRows(values, field) {
+  const col = (name) => (values.find((v) => v.key === TABLE + name) || {})[field] || [];
+  const [cmd, fwd, rev] = ['command', 'curvature_per_m', 'curvature_per_m_reverse'].map(col);
+  if (!Array.isArray(cmd) || !cmd.length) return '';
+  return `<table class="vals steering"><tr><th>Steering command</th><th>Curvature forward (1/m)</th><th>Curvature reverse (1/m)</th></tr>${
+    cmd.map((c, i) => `<tr><td>${esc(fmt(c))}</td><td>${esc(fmt(fwd[i]))}</td><td>${esc(fmt(rev[i]))}</td></tr>`).join('')}</table>`;
+}
+
+async function renderValues() {
+  const data = await fetch('api/calibration/values').then((r) => r.json());
+  $('all').innerHTML = data.steps.map((s) => {
+    const rows = s.values.filter((v) => !v.key.startsWith(TABLE));
+    const table = rows.length ? `<table class="vals"><tr><th>Value</th><th>This car</th>${s.stock ? '<th>Stock</th>' : ''}</tr>${
+      rows.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${shown(v.key, v.car)}</td>${s.stock ? `<td>${shown(v.key, v.stock)}</td>` : ''}</tr>`).join('')}</table>`
+      : '<div class="state open">Not calibrated</div>';
+    return `<h3>${esc(s.label)}</h3>${table}${s.key === 'steering' ? steeringRows(s.values, 'car') : ''}`;
+  }).join('');
+  $('files').innerHTML = data.files.length ? `<h3>Saved on the car</h3><table class="vals">${data.files.map((f) => `<tr><td>${esc(f.name)}</td>
+    <td><div class="row"><a class="rcn-btn quiet small" href="api/calibration/file?name=${encodeURIComponent(f.name)}" download>Download</a>
+    <button class="rcn-btn quiet small" data-file="${esc(f.name)}">Load</button></div></td></tr>`).join('')}</table>` : '';
+  for (const b of $('files').querySelectorAll('[data-file]')) b.addEventListener('click', () => preview({ name: b.dataset.file }));
+}
+
+const WHY = (p, word) => `${keyLabel(p.key)}: ${p.limits ? `${word} ${keyValue(p.key, p.limits[0])} to ${keyValue(p.key, p.limits[1])}` : p.why}`;
+
+async function preview(source) {
+  $('fileproblem').textContent = '';
+  $('preview').innerHTML = '';
+  const r = await post('api/calibration/read', source).catch(() => ({ message: 'The file could not be read.' }));
+  if (!r.ok) { $('fileproblem').textContent = r.message; return; }
+  const from = [source.name || source.file, r.car, r.saved].filter(Boolean).join(', ');
+  $('preview').innerHTML = `<h2>Load values</h2><p class="rcn-small">${esc(from)}</p>${r.steps.map((s) => {
+    const bad = s.problems.length;
+    const rows = s.values.filter((v) => !v.key.startsWith(TABLE));
+    return `<label><input type="checkbox" value="${s.key}" ${bad || !s.changed ? 'disabled' : s.chosen ? 'checked' : ''}>${esc(s.label)}</label>
+      ${bad ? s.problems.map((p) => `<div class="state failed">${esc(WHY(p, 'must be'))}</div>`).join('') : s.changed ? '' : '<div class="state stock">No change</div>'}
+      ${s.warnings.map((p) => `<div class="state unchecked">${esc(WHY(p, 'usually'))}</div>`).join('')}
+      ${bad || !s.changed ? '' : `${rows.length ? `<table class="vals"><tr><th>Value</th><th>File</th><th>This car</th></tr>${
+        rows.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${shown(v.key, v.file)}</td><td>${shown(v.key, v.car)}</td></tr>`).join('')}</table>` : ''}
+        ${steeringRows(s.values, 'file')}`}`;
+  }).join('')}
+    ${r.unknown.length ? `<p class="state unchecked">Not calibration values: ${esc(r.unknown.join(', '))}</p>` : ''}
+    <div class="actions"><button class="rcn-btn primary" id="load">Load</button><button class="rcn-btn quiet" id="cancel">Cancel</button></div>`;
+  const picked = () => [...$('preview').querySelectorAll('input:checked')].map((i) => i.value);
+  const ready = () => { $('load').disabled = !picked().length; };
+  $('preview').addEventListener('change', ready);
+  ready();
+  $('cancel').addEventListener('click', () => { $('preview').innerHTML = ''; });
+  $('load').addEventListener('click', async () => {
+    $('load').disabled = true;
+    const done = await post('api/calibration/load', { ...source, steps: picked() });
+    if (!done.ok) { $('fileproblem').textContent = done.message; ready(); return; }
+    $('preview').innerHTML = '';
+    follow('load:values');
+  });
+  $('preview').scrollIntoView({ block: 'nearest' });
+}
+
+$('save').addEventListener('click', async () => {
+  $('save').disabled = true;
+  const r = await post('api/calibration/save').catch(() => ({ message: 'Not saved.' }));
+  $('save').disabled = false;
+  $('fileproblem').textContent = r.ok ? '' : r.message;
+  if (r.ok) renderValues();
+});
+$('pick').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  if (file.size > 32768) { $('preview').innerHTML = ''; $('fileproblem').textContent = 'The file is too large.'; return; }
+  preview({ file: file.name, text: await file.text() });
+});
+
+// The buttons a prompt offers: 'Press Enter to run, s to skip, and q to stop: '.
+// Stop has its own button.
+let asked = '';
+const KEYS = { s: 'Skip', b: 'Back' };
+function renderAnswers(prompt, choice) {
+  const text = prompt ? prompt.text : '';
+  if (text === asked) return;
+  asked = text;
+  let options = [];
+  if (text && choice) options = choice.options;
+  else if (/\[y\/N\]/.test(text)) options = [{ answer: 'y', label: 'Yes' }, { answer: 'n', label: 'No' }];
+  else if (text) {
+    options = [{ answer: '', label: 'Enter' }].concat(Object.keys(KEYS)
+      .filter((k) => new RegExp(`\\b${k} to `).test(text)).map((k) => ({ answer: k, label: KEYS[k] })));
+  }
+  $('answers').hidden = !options.length;
+  $('answers').innerHTML = options.map((o, i) => `<button class="rcn-btn ${i ? 'quiet' : 'primary'}" data-answer="${esc(o.answer)}">${esc(o.label)}</button>`).join('');
+  for (const b of $('answers').children) {
+    b.addEventListener('click', () => {
+      for (const other of $('answers').children) other.disabled = true;
+      post('api/setup/input', { text: b.dataset.answer });
+    });
+  }
+}
+
+const deg = (s) => String(s ?? '').replace(/(\d) deg\b/g, '$1\u00b0');
 
 function meter(label, value, max, cls, text) {
   const pct = Math.max(0, Math.min(100, (100 * value) / max));
@@ -159,28 +335,48 @@ function renderLive(e) {
   $('meters').innerHTML = html;
 }
 
+function openChoice() {
+  const last = events.filter((e) => e.kind === 'choice').pop();
+  return last && last.options.length ? last : null;
+}
+
 function renderResults() {
-  const results = events.filter((e) => e.kind === 'result').flatMap((e) => e.values);
+  // After an answered choice only the repeated part's results show.
+  const from = events.findLastIndex((e) => e.kind === 'choice' && !e.options.length);
+  const fresh = events.slice(from + 1);
+  const results = fresh.filter((e) => e.kind === 'result').flatMap((e) => e.values);
   const outcome = events.filter((e) => e.kind === 'outcome').pop();
+  const choice = openChoice();
+  const rated = outcome || choice;
   let html = '';
   if (results.length) {
     html += '<table class="vals"><tr><th>Value</th><th>Measured</th><th>Expected</th><th>Between runs</th><th></th></tr>'
-      + results.map((r) => `<tr><td>${esc(keyLabel(r.key))}</td><td>${esc(fmt(r.value))}</td>
-        <td>${r.warn ? `${fmt(r.warn[0])} to ${fmt(r.warn[1])}` : '-'}</td><td>${r.spread ? `+/- ${fmt(r.spread)}` : '-'}</td>
+      + results.map((r) => `<tr><td>${esc(keyLabel(r.key))}</td><td>${esc(keyValue(r.key, r.value))}</td>
+        <td>${r.warn ? `${keyValue(r.key, r.warn[0])} to ${keyValue(r.key, r.warn[1])}` : '-'}</td><td>${r.spread ? `+/- ${keyValue(r.key, r.spread)}` : '-'}</td>
         <td class="${r.verdict}">${r.verdict}</td></tr>`).join('') + '</table>';
   }
-  if (outcome && outcome.criteria && outcome.criteria.length) {
+  if (rated && rated.criteria && rated.criteria.length) {
     html += '<table class="vals"><tr><th>Check</th><th>Measured</th><th>Limit</th><th></th></tr>'
-      + outcome.criteria.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.measured)}</td><td>${esc(c.limit)}</td>
+      + rated.criteria.map((c) => `<tr><td>${esc(cap(c.name))}</td><td>${esc(deg(c.measured))}</td><td>${esc(deg(c.limit))}</td>
         <td class="${c.status}">${esc(c.status)}</td></tr>`).join('') + '</table>';
   }
+  if (choice && choice.values.length) {
+    html += '<table class="vals"><tr><th>Value</th><th>New</th><th>Previous</th></tr>'
+      + choice.values.map((v) => `<tr><td>${esc(keyLabel(v.key))}</td><td>${esc(keyValue(v.key, v.new))}</td>
+        <td>${v.previous === null ? '-' : esc(keyValue(v.key, v.previous))}</td></tr>`).join('') + '</table>';
+  }
   $('results').innerHTML = html;
+  if (!outcome) {
+    $('center').className = choice ? 'fail' : 'run';
+    $('outcome').className = choice ? 'fail' : '';
+    $('outcome').textContent = choice ? 'Check failed.' : '';
+  }
   if (outcome) {
     const pass = outcome.result !== 'FAIL';
     $('center').className = pass ? 'pass' : 'fail';
     $('outcome').className = pass ? 'pass' : 'fail';
     // The tile shows a pass; only a failure has words.
-    $('outcome').textContent = pass ? '' : `Calibration failed: ${outcome.reason}.`;
+    $('outcome').textContent = pass ? '' : `${cap(outcome.reason)}.`;
   }
 }
 
@@ -203,11 +399,15 @@ function plotSvg(p) {
   const X = (v) => L + ((v - x0) / (x1 - x0)) * (W - L - R);
   const Y = (v) => H - B - ((v - y0) / (y1 - y0)) * (H - T - B);
   let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(p.title)}">`;
+  const places = (a, b) => Math.max(0, Math.min(6, 2 - Math.floor(Math.log10(b - a))));
+  const tick = (v, n) => v.toFixed(n).replace(/^-(0(\.0*)?)$/, '$1');
+  const yp = places(y0, y1), xp = places(x0, x1);
   for (let i = 0; i <= 4; i++) {
+    const anchor = i === 0 ? 'start' : i === 4 ? 'end' : 'middle';
     const yv = y0 + ((y1 - y0) * i) / 4, xv = x0 + ((x1 - x0) * i) / 4;
     svg += `<line x1="${L}" x2="${W - R}" y1="${Y(yv)}" y2="${Y(yv)}" stroke="#505166" stroke-width="0.5"/>`;
-    svg += `<text x="${L - 4}" y="${Y(yv) + 4}" fill="#e3e3eb" font-size="10" text-anchor="end">${esc(fmt(yv))}</text>`;
-    svg += `<text x="${X(xv)}" y="${H - B + 14}" fill="#e3e3eb" font-size="10" text-anchor="middle">${esc(fmt(xv))}</text>`;
+    svg += `<text x="${L - 4}" y="${Y(yv) + 4}" fill="#e3e3eb" font-size="10" text-anchor="end">${tick(yv, yp)}</text>`;
+    svg += `<text x="${X(xv)}" y="${H - B + 14}" fill="#e3e3eb" font-size="10" text-anchor="${anchor}">${tick(xv, xp)}</text>`;
   }
   svg += `<text x="${(L + W - R) / 2}" y="${H - 4}" fill="#e3e3eb" font-size="11" text-anchor="middle">${esc(p.x)}</text>`;
   svg += `<text x="11" y="${(T + H - B) / 2}" fill="#e3e3eb" font-size="11" text-anchor="middle" transform="rotate(-90 11 ${(T + H - B) / 2})">${esc(p.y)}</text>`;
@@ -224,8 +424,8 @@ function plotSvg(p) {
     }
   });
   svg += '</svg>';
-  const legend = p.series.map((s, i) => `<span style="color:${COLORS[i % COLORS.length]}">&#9679; ${esc(s.name)}</span>`)
-    .concat((p.lines || []).map((l) => `<span style="color:#ffb84a">- - ${esc(l.name)} ${esc(fmt(l.y))}</span>`)).join('');
+  const legend = p.series.map((s, i) => `<span style="color:${COLORS[i % COLORS.length]}">&#9679; ${esc(cap(s.name))}</span>`)
+    .concat((p.lines || []).map((l) => `<span style="color:#ffb84a">- - ${esc(cap(l.name))} ${esc(fmt(l.y))}</span>`)).join('');
   return `<div class="plot"><h3>${esc(p.title)}</h3>${svg}<div class="legend">${legend}</div></div>`;
 }
 
@@ -249,8 +449,8 @@ async function poll() {
   if (job.lines.length) {
     $('out').textContent += job.lines.join('\n') + '\n';
     $('out').scrollTop = $('out').scrollHeight;
-    const lines = $('out').textContent.trim().split('\n').filter((l) => l.trim());
-    $('instruction').textContent = lines.slice(-3).join('\n');
+    const lines = $('out').textContent.trim().split('\n').filter((l) => l.trim().length > 1);  // no echoed answers
+    said = lines.slice(-3).map((l) => l.trim()).join('\n');
   }
   since = job.next;
   if (prog.events.length) {
@@ -263,11 +463,16 @@ async function poll() {
   psince = prog.next;
   const live = events.filter((e) => e.kind === 'collect').pop();
   renderLive(live && Date.now() / 1000 - live.t < 1.5 ? live : null);
-  $('answers').hidden = !job.running || !job.prompt;
-  if (job.prompt) $('answer').type = job.prompt.secret ? 'password' : 'text';
-  $('stop').hidden = !job.running;
+  const choice = openChoice();
+  const ask = job.running && job.prompt;
+  // The buttons say what a choice offers; other prompts are read with the text.
+  $('instruction').textContent = choice || !job.running ? '' : [said, ask && ask.text.trim()].filter(Boolean).join('\n');
+  renderAnswers(ask, choice);
+  $('stop').hidden = !job.running || !!choice;
+  if (choice || !job.running) $('stage').textContent = '';
   if (job.running) { timer = setTimeout(poll, 300); return; }
   timer = null;
+  if (running === 'load:values') $('ctitle').textContent = job.code === 0 ? 'Values loaded' : 'Values not loaded';
   running = null;
   if (!events.some((e) => e.kind === 'outcome')) {
     $('outcome').className = job.code === 0 ? 'pass' : 'fail';
@@ -276,10 +481,6 @@ async function poll() {
   await load();
 }
 
-for (const b of document.querySelectorAll('[data-answer]')) b.addEventListener('click', () => post('api/setup/input', { text: b.dataset.answer }));
-function send() { post('api/setup/input', { text: $('answer').value }); $('answer').value = ''; }
-$('send').addEventListener('click', send);
-$('answer').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });
 $('stop').addEventListener('click', () => post('api/setup/stop'));
 load();
 </script>

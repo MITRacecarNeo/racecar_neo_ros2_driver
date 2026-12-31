@@ -11,20 +11,35 @@
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
-  .rcn-header .host { font: 600 16px/24px var(--rcn-font-sans); color: var(--rcn-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rcn-header { position: relative; }
+  .rcn-header .host { min-width: 0; font: 600 16px/24px var(--rcn-font-sans); color: var(--rcn-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rcn-header .rcn-status { flex: none; }
   .rcn-header .batt { white-space: nowrap; }
-  #clock { position: absolute; left: 50%; transform: translateX(-50%); font: 600 16px/24px var(--rcn-font-sans); white-space: nowrap; }
-  @media (max-width: 900px) { #clock { display: none; } }
+  /* The clock is centered in the space between the two sides; without it the spacer parts them. */
+  #clock { margin: 0 auto; font: 600 16px/24px var(--rcn-font-sans); white-space: nowrap; }
+  .rcn-header .rcn-spacer { display: none; }
   .net { position: relative; }
   #net-pill { cursor: pointer; }
+  #net-pill .nm { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
   #net-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; min-width: 300px; background: var(--rcn-surface); border: 1px solid var(--rcn-steel); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2) var(--rcn-space-3); }
   #net-menu table { border-collapse: collapse; width: 100%; font: 400 14px/20px var(--rcn-font-sans); }
   #net-menu td { padding: 4px 8px 4px 0; white-space: nowrap; }
   #net-menu td.dim { color: var(--rcn-text-muted); }
   #net-configure { margin: var(--rcn-space-2) 0 var(--rcn-space-1); }
   #batt-time { cursor: pointer; }
-  @media (max-width: 480px) { #batt-power { display: none; } }
+  @media (max-width: 1100px) { #batt-power { display: none; } }
+  @media (max-width: 1000px) { #clock { display: none; } .rcn-header .rcn-spacer { display: block; } }
+  /* Phone: name and state, then network and battery, then who drives. */
+  @media (max-width: 700px) {
+    .rcn-header { flex-wrap: wrap; row-gap: 6px; }
+    .rcn-header .host { flex: 1 1 0; }
+    #overall { order: 1; }
+    .rcn-header .rcn-spacer { order: 2; flex: 1 0 100%; margin-top: -6px; }
+    .net, #batt-time { order: 3; }
+    #net-pill, #batt-time { position: relative; }
+    #net-pill::before, #batt-time::before { content: ''; position: absolute; inset: -10px 0; }
+    #net-menu { left: 0; right: auto; box-sizing: border-box; min-width: 0; max-width: calc(100vw - 2 * var(--rcn-space-4)); overflow-x: auto; }
+    #driver { order: 4; }
+  }
   main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-6) var(--rcn-space-4) var(--rcn-space-8); }
 
 
@@ -36,21 +51,25 @@
   a.app { text-decoration: none; }
   .app.locked { opacity: 0.4; cursor: not-allowed; }
   .app.waiting, #features.busy .app { opacity: 0.5; pointer-events: none; }
-  .app.planned { opacity: 0.45; cursor: default; pointer-events: none; }
-  .app.planned .glyph { border-style: dashed; background: none; }
   .setup-note { color: var(--rcn-gold); margin: 0 0 var(--rcn-space-4); }
   .app .name { font: 600 15px/20px var(--rcn-font-sans); text-align: center; }
   .app.on .glyph { border-color: var(--rcn-paper); }
+  /* Actions of the car, not apps: burgundy. */
+  .app.action .glyph { border-color: var(--rcn-crimson); }
   .app.starting .glyph { border-color: var(--rcn-gold); }
   .app.err .glyph { border-color: var(--rcn-crimson); }
   .app:hover .glyph, .app:focus-visible .glyph { border-color: var(--rcn-orange); background: var(--rcn-steel); }
   .app .badge { position: absolute; right: -8px; top: -8px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--rcn-bg); }
   .app .badge .rcn-icon { width: 14px; height: 14px; stroke-width: 3; }
+  /* Clear Apps: red with a cross can be stopped, gray is left alone. */
+  .app.mark .glyph, .app.mark:hover .glyph, .app.mark:focus-visible .glyph { border-color: var(--rcn-led-red); }
+  .app.mark .badge { background: var(--rcn-crimson); color: var(--rcn-paper); }
+  .app.aside, .clearing a.app { opacity: 0.4; cursor: default; pointer-events: none; }
   .app.starting .badge { background: var(--rcn-gold); color: var(--rcn-ink); }
   .app.err .badge { background: var(--rcn-crimson); color: var(--rcn-paper); }
 
   .bar-row { display: flex; align-items: center; justify-content: space-between; gap: var(--rcn-space-3); }
-  .apps-title { font-size: 20px; line-height: 28px; }
+  .apps-title { font-size: 20px; line-height: 28px; flex: 1; }
   .group-row { min-height: 36px; margin-top: var(--rcn-space-4); }
   .app.unavailable { cursor: default; }
   #override[aria-pressed="true"] .glyph { border-color: var(--rcn-crimson); background: var(--rcn-crimson-deep); color: var(--rcn-paper); }
@@ -88,13 +107,14 @@
   .group { margin-top: var(--rcn-space-3); }
   .chips { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin: var(--rcn-space-2) 0; }
   .chip { display: inline-flex; align-items: center; gap: var(--rcn-space-2); padding: 6px 10px; border-radius: var(--rcn-radius-md); background: var(--rcn-surface); border: 2px solid var(--rcn-steel); color: var(--rcn-text); font: 700 15px/20px var(--rcn-font-sans); cursor: default; }
+  @media (max-width: 600px) { .chip { min-height: 44px; } }
   .chip > .rcn-icon { width: 20px; height: 20px; color: var(--rcn-orange); }
   .chip .word { font-weight: 600; color: var(--rcn-text-muted); }
   .chip .unit { font-weight: 600; font-size: 12px; color: var(--rcn-text-muted); margin-left: -4px; }
   .chip .st { width: 16px; height: 16px; }
   .chip.ok { border-color: var(--rcn-success); } .chip.ok .st { color: #4fb3b8; }
   .chip.warn { border-color: var(--rcn-gold); } .chip.warn .st { color: var(--rcn-gold); }
-  .chip.err { border-color: var(--rcn-crimson); } .chip.err .st { color: var(--rcn-led-red); }
+  .chip.err { border-color: var(--rcn-crimson); } .chip.err .st { color: var(--rcn-error); }
   .chip.off .st { color: var(--rcn-mist); }
   .sys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--rcn-space-3); margin: var(--rcn-space-3) 0 var(--rcn-space-6); }
   .sys-card { background: var(--rcn-surface); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3) var(--rcn-space-4); }
@@ -112,10 +132,10 @@
 
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="host" id="host"></span>
+  <h1 class="host" id="host"></h1>
+  <span class="rcn-status ok" id="driver" hidden></span>
   <span id="clock" aria-label="Car time"></span>
   <span class="rcn-spacer"></span>
-  <span class="rcn-status ok" id="driver" hidden></span>
   <span class="net">
     <span class="rcn-status off" id="net-pill" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" hidden></span>
     <div id="net-menu" hidden><table id="net-table"></table><a class="rcn-btn small" id="net-configure" href="connections" target="_blank">Configure</a></div>
@@ -126,24 +146,27 @@
 </header>
 
 <main>
-  <h2 class="apps-title">Apps</h2>
+  <div class="bar-row">
+    <h2 class="apps-title">Apps</h2>
+    <button class="rcn-btn danger small" id="clear-all" hidden>Clear all</button>
+    <button class="rcn-btn quiet small rcn-toggle" id="clear-apps" aria-pressed="false" disabled>Clear Apps</button>
+  </div>
   <p class="setup-note" id="setup-note" hidden></p>
   <div class="bar-row group-row"><div class="rcn-eyebrow">Core</div></div>
   <div class="apps">
     <!-- display: contents keeps the override and Shut Down tiles in the same grid as the core apps. -->
     <div id="apps-core" style="display: contents"></div>
-    <button class="app" id="override" aria-pressed="false" data-tip="Drive without a controller. Press any controller button except LB to stop">
+    <button class="app action" id="override" aria-pressed="false" data-tip="Drive without a controller. Press any controller button except LB to stop">
       <span class="glyph"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#alert"/></svg></span>
       <span class="name">Safety Override</span></button>
-    <button class="app" id="poweroff" data-tip="Shut down the car safely">
+    <button class="app action" id="poweroff" data-tip="Shut down the car safely">
       <span class="glyph"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#power"/></svg></span>
       <span class="name">Shut Down</span></button>
   </div>
-  <div class="bar-row group-row">
-    <div class="rcn-eyebrow">Tools</div>
-    <button class="rcn-btn quiet small" id="clear-apps"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#stop"/></svg>Clear apps</button>
-  </div>
+  <div class="bar-row group-row"><div class="rcn-eyebrow">Tools</div></div>
   <div class="apps" id="apps-tools"></div>
+  <div class="bar-row group-row"><div class="rcn-eyebrow">Dashboards</div></div>
+  <div class="apps" id="apps-dashboards"></div>
   <div class="bar-row group-row"><div class="rcn-eyebrow">Autonomy</div></div>
   <div class="apps" id="apps-autonomy"></div>
   <div class="rcn-small rcn-muted" id="msg"></div>
@@ -248,6 +271,7 @@
 
 <script src="ui/battery.js?v={{asset}}"></script>
 <script src="ui/stall.js?v={{asset}}"></script>
+<script src="ui/recording.js?v={{asset}}"></script>
 <script src="ui/driving.js?v={{asset}}"></script>
 <script src="ui/override.js?v={{asset}}"></script>
 <script>
@@ -267,7 +291,7 @@ function renderSetup(view) {
   const note = $('setup-note');
   note.hidden = setup.complete;
   const n = setup.open.length;
-  note.textContent = setup.complete ? '' : `Finish setup to unlock Tools and Autonomy. ${n} step${n === 1 ? '' : 's'} left.`;
+  note.textContent = setup.complete ? '' : `Finish setup to unlock Tools, Dashboards and Autonomy. ${n} step${n === 1 ? '' : 's'} left.`;
   const profile = apps.find((a) => a.id === 'profile');
   if (!setup.complete && profile) {
     const link = document.createElement('a');
@@ -282,29 +306,42 @@ const APP_STATE = {
   failed: ['err', 'cross', 'Failed'],
   unavailable: ['unavailable', '', 'Not available'],
 };
-// Apps not built yet: dashed, grayed tiles in their place, after the app named.
-const PLANNED = [
-  { group: 'core', after: 'jupyter', name: 'Files', icon: 'folder' },
-];
 // Pages of this server shown as Core tiles, after the app named.
 const PAGE_TILES = [
   { group: 'core', after: 'profile', name: 'Connections', icon: 'wifi', href: 'connections', tip: 'Change WiFi and network settings' },
 ];
 const pageTile = (p) => `<a class="app on" href="${p.href}" target="_blank" data-tip="${esc(p.tip)}">
   <span class="glyph">${icon(p.icon)}</span><span class="name">${esc(p.name)}</span></a>`;
-const plannedTile = (p) => `<div class="app planned" aria-hidden="true">
-  <span class="glyph">${icon(p.icon)}</span><span class="name">${esc(p.name)}</span></div>`;
-function withPlanned(group, tiles) {
+function withPages(group, tiles) {
   const out = [];
   for (const [id, html] of tiles) {
     out.push(html);
     out.push(...PAGE_TILES.filter((p) => p.group === group && p.after === id).map(pageTile));
-    out.push(...PLANNED.filter((p) => p.group === group && p.after === id && !apps.some((a) => a.name === p.name)).map(plannedTile));
   }
   return out.join('');
 }
+// Clear Apps: while `clearing`, a click on a marked app stops it; `stopping` holds those on their way.
+let clearing = false;
+const stopping = new Set();
+const canClear = (a) => a.clearable && live(a);
+function setClearing(on) {
+  clearing = on;
+  $('clear-apps').setAttribute('aria-pressed', String(on));
+  $('clear-all').hidden = !on;
+  document.querySelector('main').classList.toggle('clearing', on);
+  renderApps();
+}
 function renderApps() {
-  for (const group of ['core', 'tools', 'autonomy']) setHtml(`apps-${group}`, withPlanned(group, apps.filter((a) => a.group === group).map((a) => [a.id, (() => {
+  const some = apps.some(canClear);
+  if (clearing && !some && !stopping.size) { setClearing(false); return; }
+  $('clear-apps').disabled = !some && !clearing;
+  for (const group of ['core', 'tools', 'dashboards', 'autonomy']) setHtml(`apps-${group}`, withPages(group, apps.filter((a) => a.group === group).map((a) => [a.id, (() => {
+    if (clearing) {
+      const mark = canClear(a), name = esc(mark ? `Clear ${a.name}` : a.name);
+      return `<button class="app ${stopping.has(a.id) ? 'on waiting' : mark ? 'mark' : `${live(a) ? 'on ' : ''}aside`}" data-id="${a.id}"${mark && !stopping.has(a.id) ? ` data-tip="${name}"` : ' disabled'} aria-label="${name}">
+      <span class="glyph">${icon(a.icon)}${mark && !stopping.has(a.id) ? `<span class="badge">${icon('cross')}</span>` : ''}</span>
+      <span class="name">${esc(a.name)}</span></button>`;
+    }
     const [cls, badge, word] = APP_STATE[a.state] || ['', '', 'Stopped'];
     const tip = lockedApp(a) ? 'Finish setup to unlock' : a.desc;
     return `<button class="app ${cls}${lockedApp(a) ? ' locked' : ''}" data-id="${a.id}" data-tip="${esc(tip)}"
@@ -319,6 +356,7 @@ document.querySelector('main').addEventListener('click', (e) => {
   if (!el || !el.dataset.id) return;
   const app = apps.find((a) => a.id === el.dataset.id);
   if (!app || app.state === 'unavailable') return;
+  if (clearing) { clearApp(app); return; }
   if (lockedApp(app)) return;
   const other = apps.find((a) => a.exclusive && a.id !== app.id && live(a));
   if (app.exclusive && other && !live(app)
@@ -331,16 +369,18 @@ document.querySelector('main').addEventListener('click', (e) => {
       : `Stop localizing and open ${app.name}?`;
     if (!confirm(ask)) return;
   }
-  const needsCamera = app.needs === 'camera' && !live(app) && featureState('camera') === 'inactive';
-  if (needsCamera && !confirm(`Turn on the camera and open ${app.name}?`)) return;
+  const turnOn = !live(app) && app.needs && featureState(app.needs) === 'inactive' ? app.needs : '';
+  const both = turnOn === 'detections' && featureState('camera') !== 'active';
+  if (turnOn && !confirm(`Turn on ${both ? 'detections and the camera' : featureWords(turnOn)} and open ${app.name}?`)) return;
   // Opened from the click so the browser allows the new tab.
   window.open(`launch?app=${encodeURIComponent(app.id)}`, '_blank');
-  if (needsCamera) setFeature({ feature: 'camera', on: true });
+  if (turnOn) setFeature({ feature: turnOn, on: true });
 });
 
 // -- features: camera and detections restart teleop; autonomy is its own service --
 let features = [];
 let featureMessage = '';
+const featureWords = (id) => (id === 'camera' ? 'the camera' : 'detections');
 function featureState(id) { return (features.find((f) => f.id === id) || {}).state; }
 function renderFeatures(view) {
   if (!view) return;
@@ -397,13 +437,15 @@ $('features').addEventListener('click', (e) => {
   if (!f || f.state === 'activating') return;
   if (f.id === 'autonomy') { autonomyClick(f); return; }
   const on = f.state !== 'active';
-  const what = f.id === 'camera' ? 'the camera' : f.name.toLowerCase();
-  let ask = `Turn ${on ? 'on' : 'off'} ${what}?`;
+  let ask = `Turn on ${featureWords(f.id)}?`;
   if (on && f.id === 'detections' && featureState('camera') !== 'active') ask = 'Turn on detections and the camera?';
-  if (!on && f.id === 'camera') {
-    const both = featureState('detections') === 'active' ? 'the camera and detections' : 'the camera';
-    const users = apps.filter((a) => a.needs === 'camera' && live(a)).map((a) => a.name);
-    ask = users.length ? `Turn off ${both} while ${users.join(' and ')} ${users.length > 1 ? 'use' : 'uses'} it?` : `Turn off ${both}?`;
+  if (!on) {
+    // Detections stop with the camera, so its users include theirs.
+    const camera = f.id === 'camera';
+    const both = camera && featureState('detections') === 'active';
+    const what = both ? 'the camera and detections' : featureWords(f.id);
+    const users = apps.filter((a) => (camera ? a.needs : a.needs === f.id) && live(a)).map((a) => a.name);
+    ask = users.length ? `Turn off ${what} while ${users.join(' and ')} ${users.length > 1 ? 'use' : 'uses'} ${both || !camera ? 'them' : 'it'}?` : `Turn off ${what}?`;
   }
   if (confirm(ask)) setFeature({ feature: f.id, on });
 });
@@ -529,7 +571,7 @@ const INDICATORS = [
   ['node', 'realsense', 'camera', 'Camera', 'sensors'],
   ['rate', '/camera/depth', 'depth', 'Depth', 'sensors', 'RealSense depth'],
   ['rate', '/imu/realsense', 'axes', 'Cam-IMU', 'sensors', 'RealSense IMU'],
-  ['node', 'gamepad', 'gamepad', 'Gamepad', 'sensors'],
+  ['node', 'gamepad', 'gamepad', 'Controller', 'sensors'],
   ['node', 'pit', 'board', 'PIT', 'compute'],
   ['node', 'edgetpu', 'pulse', 'Coral', 'compute'],
   ['health', 'data', 'layers', 'Data', 'compute'],
@@ -555,11 +597,17 @@ function chip(key, glyph, word, kind, num, unit, text) {
     + `${num !== null ? `<span class="rcn-num">${esc(num)}</span><span class="unit">${esc(unit)}</span>` : ''}`
     + `${icon(STATUS_ICON[kind], 'rcn-icon st')}</button>`;
 }
+// Rebuilt chips keep the keyboard focus.
+function setChips(id, html) {
+  const at = $(id).contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  setHtml(id, html);
+  if (at && !$(id).contains(document.activeElement)) $(id).querySelector(`[data-key="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+}
 function renderBasic(data) {
   const b = data.battery;
   const bk = !b ? 'off' : (b.stale ? 'warn' : 'ok');
   const stale = b && b.stale ? ' No recent reading.' : '';
-  setHtml('chips-battery', [
+  setChips('chips-battery', [
     chip('volts', 'battery', 'Voltage', bk, b ? b.volts.toFixed(2) : null, 'V', b ? `Battery voltage: ${b.volts.toFixed(2)} V.${stale}` : 'Battery voltage: no reading.'),
     chip('amps', 'battery', 'Current', bk, b ? b.amps.toFixed(2) : null, 'A', b ? `Battery current: ${b.amps.toFixed(2)} A.${stale}` : 'Battery current: no reading.'),
   ].join(''));
@@ -594,7 +642,7 @@ function renderBasic(data) {
       if (a.status) groups[group].push(chip(key, glyph, word, STATUS[a.status] || 'off', null, '', [a.headline, ...(a.lines || [])].join('. ')));
     }
   }
-  for (const [group, chips] of Object.entries(groups)) setHtml(`chips-${group}`, chips.join(''));
+  for (const [group, chips] of Object.entries(groups)) setChips(`chips-${group}`, chips.join(''));
 }
 // Touch screens have no hover: a tap on a chip shows its explanation.
 document.querySelector('#basic').addEventListener('click', (e) => {
@@ -763,7 +811,7 @@ function renderNetwork(rows) {
   if (pill.hidden) return;
   const online = rows.some((r) => r.kind !== 'Access point' && r.state === 'connected');
   pill.className = `rcn-status ${online ? 'ok' : 'off'}`;
-  pill.innerHTML = icon('wifi') + esc(networkLabel(rows));
+  pill.innerHTML = `${icon('wifi')}<span class="nm">${esc(networkLabel(rows))}</span>`;
   const state = (r) => (r.state === 'connected' ? r.network : (r.state === 'unavailable' && r.kind === 'Ethernet' ? 'No cable' : 'Not connected'));
   setHtml('net-table', rows.map((r) => `<tr><td>${esc(r.device)}</td><td class="dim">${esc(r.kind)}</td>`
     + `<td>${esc(state(r))}</td><td class="dim">${esc(r.address.split('/')[0])}</td></tr>`).join(''));
@@ -802,16 +850,35 @@ function update(refresh) {
       $('batt-power').hidden = true;
     });
 }
-$('clear-apps').onclick = async () => {
-  if (!confirm('Stop the running apps?')) return;
-  $('clear-apps').disabled = true;
+async function stopApps(list, path, body) {
+  for (const a of list) stopping.add(a.id);
+  $('msg').textContent = '';
+  renderApps();
   try {
-    const r = await (await post('api/clear-apps')).json();
+    const r = await (await post(path, body)).json();
     $('msg').textContent = r.message;
   } catch (err) { $('msg').textContent = LOST; }
-  $('clear-apps').disabled = false;
-  update(true);
+  await update(true);
+  for (const a of list) stopping.delete(a.id);
+  renderApps();
+}
+async function isDriving(app) {
+  try {
+    const { driver } = await (await fetch('api/driver')).json();
+    return !!driver && driver.moves === app.name;
+  } catch (err) { return false; }
+}
+async function clearApp(app) {
+  if (!canClear(app) || stopping.has(app.id)) return;
+  if (app.id === 'terminal' && !confirm('Close every terminal?')) return;
+  if (await isDriving(app) && !confirm(`Stop ${app.name} while it drives?`)) return;
+  stopApps([app], 'api/clear-app', { app: app.id });
+}
+$('clear-apps').onclick = () => setClearing(!clearing);
+$('clear-all').onclick = () => {
+  if (confirm('Stop the running apps?')) stopApps(apps.filter(canClear), 'api/clear-apps');
 };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && clearing) setClearing(false); });
 $('clear-log').onclick = async () => {
   try { await post('api/clear-log'); } catch (err) { /* shown on the next update */ }
   update(true);

@@ -34,7 +34,6 @@ from typing import Any
 
 from nav_msgs.msg import Odometry
 import numpy as np
-import progress
 from racecar_neo_ros2_driver.frames import laser_mount, load_frames
 from racecar_neo_ros2_driver.geometry import stamp_sec, yaw_of
 from rcl_interfaces.msg import ParameterType
@@ -57,6 +56,7 @@ from calibrate_common import (  # noqa: E402, I100
     stack_config_dir,
     write_local_yaml,
 )
+import progress  # noqa: E402
 from scan_match import (  # noqa: E402, I100
     base_motion,
     compose,
@@ -249,7 +249,12 @@ def consistent(result: MatchResult, expected: Pose) -> bool:
     return gap <= max(CONSISTENT_MIN_M, CONSISTENT_FRACTION * math.hypot(*expected[:2]))
 
 
-def best_match(reference: np.ndarray, scan: np.ndarray, guesses: list[Pose]) -> MatchResult:
+def best_match(
+    reference: np.ndarray,
+    scan: np.ndarray,
+    guesses: list[Pose],
+    offsets_deg: tuple[int, ...] = GUESS_OFFSETS_DEG,
+) -> MatchResult:
     """
     Return the best-quality match over the guesses, each fanned out in heading.
 
@@ -259,7 +264,7 @@ def best_match(reference: np.ndarray, scan: np.ndarray, guesses: list[Pose]) -> 
     expected = guesses[0]
     results = []
     for x, y, th in guesses:
-        for offset in GUESS_OFFSETS_DEG:
+        for offset in offsets_deg:
             result = match_scans(reference, scan, (x, y, th + math.radians(offset)))
             results.append(result)
             good = result.inliers >= 0.95 and result.rms_m <= MATCH_MAX_RMS_M / 3
@@ -272,10 +277,11 @@ def best_match(reference: np.ndarray, scan: np.ndarray, guesses: list[Pose]) -> 
 class OdomCalibrator(CalibratorNode):
     """/odom/integrated, the gyro the odometry uses, and /scan at rest."""
 
-    def __init__(self, check: bool, report: str | None) -> None:
+    def __init__(self, check: bool, report: str | None, only: str = '') -> None:
         super().__init__('odom_calibrator', Odometry, '/odom/integrated')
         self.check = check
         self.report = report
+        self.only = only
         params = node_params(CAL_NAME, NODE)
         self.axis = int(params.get('odometry.yaw_rate_axis', 2))
         self.sign = float(params.get('odometry.yaw_rate_sign', 1.0))
@@ -433,11 +439,18 @@ class OdomCalibrator(CalibratorNode):
             return 1
         if self.check:
             return self._run_check()
-        titles = ('Step 1 of 2: gyro scale', 'Step 2 of 2: speed scale')
+        parts = [
+            (title, run)
+            for name, title, run in (
+                ('spin', 'gyro scale', self._gyro_step),
+                ('drive', 'speed scale', self._speed_step),
+            )
+            if self.only in ('', name)
+        ]
         steps = run_sequence(
-            2,
-            lambda i: log.info(titles[i]),
-            lambda i: self._gyro_step() if i == 0 else self._speed_step(),
+            len(parts),
+            lambda i: log.info(f'Step {i + 1} of {len(parts)}: {parts[i][0]}'),
+            lambda i: parts[i][1](),
         )
         params = dict(steps.values())
 
@@ -570,8 +583,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='Odometry scale calibration against the lidar.')
     parser.add_argument('--check', action='store_true', help='check the scales in use')
     parser.add_argument('--report', help='with --check: write the result as JSON to this file')
+    parser.add_argument(
+        '--only', default='', choices=['spin', 'drive'], help='calibrate one of the two scales'
+    )
     args = parser.parse_args(remove_ros_args(sys.argv)[1:])
-    return run_calibrator(lambda: OdomCalibrator(args.check, args.report))
+    return run_calibrator(lambda: OdomCalibrator(args.check, args.report, args.only))
 
 
 if __name__ == '__main__':

@@ -1,11 +1,16 @@
 """Shared dashboard assets: scripts/webui.py and scripts/web/."""
 
+import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 from xml.etree import ElementTree
 
 from conftest import load_script
 import pytest
+
+WEB = Path(__file__).resolve().parent.parent / 'scripts' / 'web'
 
 
 @pytest.fixture(scope='module')
@@ -72,11 +77,19 @@ SHARED = (
     'override.js',
     'battery.js',
     'stall.js',
+    'recording.js',
     'driving.js',
     'ui.js',
     'api.js',
     'tune.js',
     'logs.js',
+    'details.js',
+    'path_map.js',
+    'step_queue.js',
+    'code_view.js',
+    'lidar.js',
+    'program_files.js',
+    'state_graph.js',
 )
 
 
@@ -91,6 +104,10 @@ def test_pages_link_shared_files_with_the_asset_version(webui):
         scripts / 'dashboards' / 'teleop_dashboard' / 'teleop.html',
         scripts / 'dashboards' / 'linefollow_dashboard' / 'linefollow.html',
         scripts / 'dashboards' / 'wallfollow_dashboard' / 'wallfollow.html',
+        scripts / 'dashboards' / 'markerfollow_dashboard' / 'markerfollow.html',
+        scripts / 'dashboards' / 'carfollow_dashboard' / 'carfollow.html',
+        scripts / 'dashboards' / 'instructionfollow_dashboard' / 'instructionfollow.html',
+        scripts / 'dashboards' / 'modules_dashboard' / 'modules.html',
         scripts / 'dashboards' / 'camlabel_dashboard' / 'camlabel.html',
         scripts / 'terminal.html',
         scripts / 'terminal_login.html',
@@ -109,10 +126,47 @@ def test_lab_pages_show_a_closed_screen():
         'teleop_dashboard/teleop.html',
         'linefollow_dashboard/linefollow.html',
         'wallfollow_dashboard/wallfollow.html',
+        'markerfollow_dashboard/markerfollow.html',
+        'carfollow_dashboard/carfollow.html',
+        'instructionfollow_dashboard/instructionfollow.html',
+        'modules_dashboard/modules.html',
         'camlabel_dashboard/camlabel.html',
     ):
         text = (dashboards / page).read_text()
         assert 'ui/lost.js?v=' in text and 'data-app="' in text, page
+
+
+def test_tool_pages_show_a_closed_screen():
+    # With data-keep the page is not reloaded, so typed settings and a loaded recording stay.
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page, name in (('capture.html', 'Data Capture'), ('review.html', 'Data Review')):
+        text = (scripts / page).read_text()
+        assert f'data-app="{name}" data-keep>' in text and 'ui/lost.js?v=' in text, page
+    assert 'data-app="Sim Link">' in (scripts / 'simlink.html').read_text()
+
+
+def test_pages_that_always_run_show_no_contact():
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page in (
+        'connections.html',
+        'files.html',
+        'profile.html',
+        'profile_setup.html',
+        'profile_calibration.html',
+        'profile_checks.html',
+        'profile_handbook.html',
+    ):
+        text = (scripts / page).read_text()
+        assert '<html lang="en" data-always>' in text and 'ui/lost.js?v=' in text, page
+
+
+def test_every_page_has_one_main_heading():
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page in [*scripts.glob('*.html'), *scripts.glob('dashboards/*/*.html')]:
+        text = page.read_text()
+        # The handbook's heading comes from its Markdown page.
+        if '<header class="rcn-header' in text and page.name != 'profile_handbook.html':
+            assert text.count('<h1') == 1, page.name
 
 
 def test_driving_lab_pages_keep_the_override_alive():
@@ -121,6 +175,10 @@ def test_driving_lab_pages_keep_the_override_alive():
         'teleop_dashboard/teleop.html',
         'linefollow_dashboard/linefollow.html',
         'wallfollow_dashboard/wallfollow.html',
+        'markerfollow_dashboard/markerfollow.html',
+        'carfollow_dashboard/carfollow.html',
+        'instructionfollow_dashboard/instructionfollow.html',
+        'modules_dashboard/modules.html',
     ):
         assert 'ui/override.js?v=' in (dashboards / page).read_text(), page
 
@@ -133,8 +191,15 @@ PAGES = (
     'dashboards/teleop_dashboard/teleop.html',
     'dashboards/linefollow_dashboard/linefollow.html',
     'dashboards/wallfollow_dashboard/wallfollow.html',
+    'dashboards/markerfollow_dashboard/markerfollow.html',
+    'dashboards/carfollow_dashboard/carfollow.html',
+    'dashboards/instructionfollow_dashboard/instructionfollow.html',
+    'dashboards/modules_dashboard/modules.html',
     'dashboards/camlabel_dashboard/camlabel.html',
     'terminal.html',
+    'capture.html',
+    'review.html',
+    'simlink.html',
 )
 
 
@@ -151,6 +216,21 @@ def test_every_page_shows_the_stall_banner():
         assert 'ui/stall.js?v=' in (scripts / page).read_text(), page
 
 
+def test_every_page_shows_the_recording_banner():
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page in (*PAGES, 'terminal_login.html'):
+        text = (scripts / page).read_text()
+        # Under the stall banner: loaded after it, and placed after it.
+        assert text.index('ui/stall.js?v=') < text.index('ui/recording.js?v='), page
+
+
+def test_record_icon_is_a_ring_around_a_dot(webui):
+    root = ElementTree.parse(webui.WEB_DIR / 'icons.svg').getroot()
+    record = next(el for el in root if el.get('id') == 'record')
+    circles = [el for el in record if el.tag.endswith('circle')]
+    assert [c.get('fill') for c in circles] == [None, 'currentColor']
+
+
 def test_driving_pages_show_who_drives():
     scripts = Path(__file__).resolve().parent.parent / 'scripts'
     driving = {
@@ -160,6 +240,10 @@ def test_driving_pages_show_who_drives():
         'dashboards/teleop_dashboard/teleop.html': 'Web Teleop',
         'dashboards/linefollow_dashboard/linefollow.html': 'Line Follow',
         'dashboards/wallfollow_dashboard/wallfollow.html': 'Wall Follow',
+        'dashboards/markerfollow_dashboard/markerfollow.html': 'Marker Follow',
+        'dashboards/carfollow_dashboard/carfollow.html': 'Car Follow',
+        'dashboards/instructionfollow_dashboard/instructionfollow.html': 'Instructions',
+        'dashboards/modules_dashboard/modules.html': 'Modules',
     }
     for page in PAGES:
         text = (scripts / page).read_text()
@@ -181,6 +265,10 @@ def test_override_banner_only_on_8080_and_driving_pages():
         'dashboards/teleop_dashboard/teleop.html',
         'dashboards/linefollow_dashboard/linefollow.html',
         'dashboards/wallfollow_dashboard/wallfollow.html',
+        'dashboards/markerfollow_dashboard/markerfollow.html',
+        'dashboards/carfollow_dashboard/carfollow.html',
+        'dashboards/instructionfollow_dashboard/instructionfollow.html',
+        'dashboards/modules_dashboard/modules.html',
     }
     for page in (*PAGES, 'terminal_login.html'):
         assert ('ui/override.js?v=' in (scripts / page).read_text()) == (page in driving), page
@@ -232,7 +320,7 @@ class TestFill:
         assert 'racecar OS' in text and 'Copyright' not in text
 
     @pytest.mark.parametrize(
-        'name', ['battery.js', 'override.js', 'lost.js', 'stall.js', 'driving.js']
+        'name', ['battery.js', 'override.js', 'lost.js', 'stall.js', 'recording.js', 'driving.js']
     )
     def test_shared_scripts_reach_the_home_page(self, webui, name):
         raw = (webui.WEB_DIR / name).read_text()
@@ -528,6 +616,9 @@ LABS = {
     'teleop': 'teleop_dashboard/teleop',
     'linefollow': 'linefollow_dashboard/linefollow',
     'wallfollow': 'wallfollow_dashboard/wallfollow',
+    'markerfollow': 'markerfollow_dashboard/markerfollow',
+    'carfollow': 'carfollow_dashboard/carfollow',
+    'instructionfollow': 'instructionfollow_dashboard/instructionfollow',
 }
 
 
@@ -541,7 +632,7 @@ class TestPageKit:
     @pytest.mark.parametrize('name', list(LABS))
     def test_labs_use_the_shared_kit(self, name):
         text = _lab_page(name)
-        for script in ('ui.js', 'api.js', 'tune.js', 'logs.js'):
+        for script in ('ui.js', 'api.js', 'tune.js', 'logs.js', 'details.js'):
             assert f'ui/{script}?v=' in text, script
         for gone in (
             'function post(',
@@ -689,6 +780,14 @@ class TestNamePaths:
         assert out.startswith(head)
         assert out.index('<base') < out.index('<title>')
 
+    def test_route_table_changes_its_version(self, webui, monkeypatch):
+        # A browser keeps route.js by its version; a new app must change it.
+        before = webui.routes_version()
+        assert before.startswith(f'{webui.ASSET_VERSION}-')
+        assert f'route.js?v={before}"' in webui.base_tags('/')
+        monkeypatch.setattr(webui, 'routes_json', lambda: '{"new": ["new", 9999, false]}')
+        assert webui.routes_version() != before
+
     def test_base_without_head(self, webui):
         assert webui.with_base('<p>x</p>', '/').startswith('<base href="/">')
 
@@ -737,8 +836,147 @@ class TestNamePaths:
         assert b'{{routes}}' not in body and b'"mapview": ["mapper"' in body
 
 
+@pytest.mark.parametrize(
+    'header,want',
+    [
+        (None, None),
+        ('bytes=0-', (0, 9)),
+        ('bytes=4-', (4, 9)),
+        ('bytes=2-5', (2, 5)),
+        ('bytes=2-50', (2, 9)),
+        ('bytes=-3', (7, 9)),
+        ('bytes=-30', (0, 9)),
+        ('bytes=5-2', None),
+        ('bytes=0-1,4-5', None),
+        ('bytes=-', None),
+        ('lines=1-2', None),
+    ],
+)
+def test_byte_range(webui, header, want):
+    assert webui.byte_range(header, 10) == want
+
+
+@pytest.mark.parametrize('header', ['bytes=10-', 'bytes=99-120', 'bytes=-0'])
+def test_byte_range_past_the_end(webui, header):
+    with pytest.raises(ValueError):
+        webui.byte_range(header, 10)
+
+
+def test_send_file_in_ranges(webui, tmp_path, monkeypatch):
+    import hashlib
+    import http.client
+    from http.server import ThreadingHTTPServer
+    import threading
+
+    data = bytes(range(256)) * 40
+    path = tmp_path / 'a.zip'
+    path.write_bytes(data)
+    sha = webui.file_sha256(path)
+    assert sha == hashlib.sha256(data).hexdigest()
+    monkeypatch.setattr(webui, 'FILE_BLOCK', 1000)
+
+    class Handler(webui.AppHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_file(path, 'application/zip', sha, download='a.zip')
+
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    # One connection throughout: every answer must leave it ready for the next.
+    conn = http.client.HTTPConnection('127.0.0.1', srv.server_address[1], timeout=5)
+
+    def get(**headers):
+        conn.request('GET', '/', headers={k.replace('_', '-'): v for k, v in headers.items()})
+        res = conn.getresponse()
+        return res, res.read()
+
+    try:
+        res, body = get()
+        assert res.status == 200 and body == data
+        assert res.getheader('X-Content-SHA256') == sha
+        assert res.getheader('Accept-Ranges') == 'bytes'
+        res, body = get(Range='bytes=9000-')
+        assert res.status == 206 and body == data[9000:]
+        assert res.getheader('Content-Range') == f'bytes 9000-{len(data) - 1}/{len(data)}'
+        assert res.getheader('X-Content-SHA256') == sha
+        res, body = get(Range=f'bytes={len(data)}-')
+        assert res.status == 416 and body == b''
+        assert res.getheader('Content-Range') == f'bytes */{len(data)}'
+        res, body = get(Range='bytes=9000-', If_Range=f'"{sha}"')
+        assert res.status == 206
+        res, body = get(Range='bytes=9000-', If_Range='"other"')
+        assert res.status == 200 and body == data
+    finally:
+        conn.close()
+        srv.shutdown()
+        srv.server_close()
+
+
 @pytest.mark.parametrize('host', ['10.42.0.1', '192.168.52.200', 'racecar-neo-0.local'])
 def test_port_80_pages_are_same_origin(webui, host):
     # nginx passes Host without a port; the browser's Origin on port 80 has none either.
     assert webui.same_origin(f'http://{host}', host)
     assert not webui.same_origin('http://other.local', host)
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node is not installed')
+def test_file_keys_and_numbers_as_shown():
+    source = (WEB / 'ui.js').read_text()
+    cases = {
+        "keyLabel('steady_speed_mps_rev025')": 'Steady speed at -0.25 (m/s)',
+        "keyLabel('rise_90_s_10')": 'Rise to 90% at 1 (s)',
+        "keyLabel('turn_radius_mm_left')": 'Turn radius left (mm)',
+        "keyLabel('servo_lock_to_lock_s')": 'Servo lock to lock (s)',
+        "keyLabel('laser_yaw_deg')": 'Yaw (\u00b0)',
+        "keyLabel('esc_model')": 'ESC model',
+        "keyLabel('realsense_accel_scale')": 'Accelerometer scale',
+        "keyValue('magnetometer.hard_iron_bias', [-4.794e-05, 1.19e-05])": '-47.9, 11.9',
+        "keyValue('realsense_accel_scale', [1.0014932, 0.0730])": '1.001, 0.073',
+        'num(122)': '122',
+        'num(2400.04)': '2400',
+        'num(0)': '0',
+        'num(null)': '-',
+    }
+    script = (
+        'globalThis.window = {}; globalThis.document = { addEventListener() {} };\n'
+        + source
+        + '\nconst { keyLabel, keyValue, num } = window.RcnUi;\n'
+        + 'console.log(JSON.stringify(['
+        + ', '.join(cases)
+        + ']));'
+    )
+    out = subprocess.run(['node', '-e', script], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == list(cases.values())
+
+
+class TestDetails:
+    @pytest.mark.parametrize('name', [*LABS, 'modules'])
+    def test_a_dashboard_has_the_button_and_what_it_hides(self, name):
+        folder = Path(__file__).resolve().parent.parent / 'scripts' / 'dashboards'
+        text = (folder / f'{name}_dashboard' / f'{name}.html').read_text()
+        head = text.split('</head>')[0]
+        assert '<script src="ui/details.js?v={{asset}}"></script>' in head
+        header = text.split('<header')[1].split('</header>')[0]
+        assert header.count('id="details" aria-pressed="false">Details<') == 1
+        assert header.count('class="rcn-meta"') == 1
+        assert text.count('id="logs"') == 1
+        if 'stopCar()' in header:
+            assert header.index('id="details"') < header.index('stopCar()')
+
+    @pytest.mark.parametrize('name', ['mapview', 'planner'])
+    def test_the_map_apps_have_the_same_button(self, name):
+        text = (Path(__file__).resolve().parent.parent / 'scripts' / f'{name}.html').read_text()
+        assert 'rcn-toggle" id="more" aria-pressed="false">Details<' in text
+        assert "'Hide' : 'Details'" not in text
+
+
+@pytest.mark.parametrize('error,logged', [(ConnectionResetError, False), (ValueError, True)])
+def test_a_closed_connection_is_not_logged(webui, capsys, error, logged):
+    server = webui.Server(('127.0.0.1', 0), webui.BaseHTTPRequestHandler)
+    try:
+        try:
+            raise error('x')
+        except error:
+            server.handle_error(None, ('127.0.0.1', 1))
+    finally:
+        server.server_close()
+    assert (error.__name__ in capsys.readouterr().err) is logged

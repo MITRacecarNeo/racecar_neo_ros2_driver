@@ -1,12 +1,16 @@
 edgetpu_node:
   ros__parameters:
+    # The model at start; the Car Follow page writes its choice to the car
+    # profile (params/edgetpu.yaml), which wins over this file.
     # Paths are resolved against the package share dir if relative.
-    # Compile new .tflite models with `edgetpu_compiler` (x86 only) before use.
-    # EfficientDet-Lite0 320x320, post-training quantized and EdgeTPU
-    # compiled, trained on COCO: 90 classes, from google-coral/test_data.
-    # Alt: models/efficientdet_lite0_generic_edgetpu.tflite + labels.txt (car only).
-    model_path: "models/efficientdet_lite0_320_coco_edgetpu.tflite"
-    labels_path: "models/coco_labels.txt"
+    # Shipped, both EfficientDet-Lite0 at 320x320 for the Edge TPU:
+    #   models/efficientdet_lite0_generic_edgetpu.tflite   one class, car;
+    #                                                      trained for BWSI 2026
+    #   models/efficientdet_lite0_320_coco_edgetpu.tflite  90 COCO classes,
+    #                                                      from google-coral/test_data
+    # An empty labels_path takes the class names from the model.
+    model_path: "models/efficientdet_lite0_generic_edgetpu.tflite"
+    labels_path: ""
 
     # Minimum confidence (0..1) to keep a detection; the Coral examples' default.
     score_threshold: 0.4
@@ -19,7 +23,7 @@ edgetpu_node:
 
     # Inference cap (Hz), independent of the 60 fps camera. 0 = every frame.
     # See docs/troubleshooting.md, "EdgeTPU inference rate and threshold".
-    inference_rate_hz: 15.0
+    inference_rate_hz: 30.0
 
     # Drop the camera subscription while /autonomy/status reports mapping, so
     # slam_toolbox gets the CPU (about half a core); back on any other mode.

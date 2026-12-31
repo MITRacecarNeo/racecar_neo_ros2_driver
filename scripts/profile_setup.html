@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,31 +9,58 @@
 <script src="ui/profile_nav.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
 main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
 main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
-.summary { margin-bottom: var(--rcn-space-4); }
-.group h2 { font-size: 18px; line-height: 26px; margin: var(--rcn-space-6) 0 var(--rcn-space-2); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--rcn-space-3); }
-.tile { text-align: left; background: var(--rcn-surface); border: 2px solid var(--rcn-border); border-radius: var(--rcn-radius-md);
-        padding: var(--rcn-space-3); color: var(--rcn-text); cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: var(--rcn-space-1); }
-.tile:hover { border-color: var(--rcn-accent); }
-.tile .top { display: flex; justify-content: space-between; align-items: center; gap: var(--rcn-space-2); }
-.tile .name { font-weight: 700; }
-.tile .detail { color: var(--rcn-text-muted); font-size: 14px; overflow-wrap: anywhere; }
-.mark { font: 700 13px/18px var(--rcn-font-mono); white-space: nowrap; }
-.mark.done { color: #6fd08c; } .mark.open { color: var(--rcn-led-red); } .mark.run { color: var(--rcn-gold); }
+.progress { display: flex; align-items: center; gap: var(--rcn-space-3); margin-bottom: var(--rcn-space-5, 20px); }
+.progress .bar { flex: 1; height: 14px; border-radius: 7px; background: var(--rcn-surface); overflow: hidden; }
+.progress .bar > i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--rcn-gradient-mark); transition: width 0.4s; }
+#summary { font-weight: 600; white-space: nowrap; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: var(--rcn-space-2) var(--rcn-space-4); }
+.group { background: var(--rcn-surface); border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-3); margin-bottom: var(--rcn-space-2);
+         display: grid; grid-row: span 4; grid-template-rows: subgrid; }
+.head { display: flex; align-items: center; gap: var(--rcn-space-3); width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; pointer-events: none; }
+.glyph { width: 48px; height: 48px; flex: none; border-radius: 14px; display: grid; place-items: center; background: var(--rcn-bg); color: var(--rcn-orange); border: 2px solid var(--rcn-steel); }
+.glyph .rcn-icon { width: 24px; height: 24px; }
+.group.done .glyph { border-color: #6fd08c; }
+.group h2 { font-size: 18px; line-height: 24px; margin: 0; flex: 1; }
+.head .count { color: var(--rcn-text-muted); font-size: 14px; font-weight: 600; }
+/* Rows are shared across the columns, so steps line up; a group has up to three. */
+.group ol { list-style: none; margin: 0; padding: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; }
+.step { display: flex; align-items: flex-start; gap: var(--rcn-space-2); width: 100%; height: 100%; text-align: left; background: var(--rcn-bg); border: 2px solid transparent; border-radius: var(--rcn-radius-md);
+        padding: var(--rcn-space-2); color: var(--rcn-text); cursor: pointer; font: inherit; }
+.step:hover, .step:focus-visible, .step.next { border-color: var(--rcn-accent); }
+.step:disabled { opacity: 0.5; cursor: default; pointer-events: none; }
+.step .num { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 700 13px/1 var(--rcn-font-sans); border: 2px solid var(--rcn-mist); }
+.step.done .num { background: #6fd08c; border-color: #6fd08c; color: var(--rcn-ink); }
+.step.run .num { border-color: var(--rcn-gold); color: var(--rcn-gold); }
+.num .rcn-icon { width: 15px; height: 15px; stroke-width: 3; }
+.step .text { min-width: 0; }
+.step .name { display: block; font-weight: 700; line-height: 24px; }
+.step .detail { display: block; color: var(--rcn-text-muted); font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .progress { flex-wrap: wrap; } .progress .bar { flex-basis: 100%; } #continue { margin-left: auto; }
+  .group, .group ol { grid-row: auto; grid-template-rows: none; gap: var(--rcn-space-2); }
+  .group.done .head { pointer-events: auto; cursor: pointer; }
+  .group.done:not(.shown) ol { display: none; }
+}
+[hidden] { display: none !important; }
 .sheet { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: center; justify-content: center; z-index: 30; padding: var(--rcn-space-3); }
 .sheet.show { display: flex; }
 body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: none; }
 .sheet > div { width: 100%; max-width: 640px; max-height: 90vh; overflow: auto; background: var(--rcn-bg); border: 1px solid var(--rcn-border);
                border-radius: var(--rcn-radius-lg); padding: var(--rcn-space-4); }
+.sheet .rcn-btn[hidden] { display: none; }
 .sheet h2 { font-size: 20px; line-height: 28px; margin: 0 0 var(--rcn-space-1); }
 .sheet .note { margin: var(--rcn-space-2) 0; }
 .sheet label { display: block; margin: var(--rcn-space-2) 0 var(--rcn-space-1); font-weight: 600; }
 .sheet .rcn-input { width: 100%; }
+.sheet .rcn-input:disabled { opacity: 0.45; }
+.row:has(> #stop[hidden]) { display: none; }
 .row { display: flex; gap: var(--rcn-space-2); flex-wrap: wrap; margin-top: var(--rcn-space-3); align-items: center; }
 #out { display: none; margin-top: var(--rcn-space-3); max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 #out.show { display: block; }
@@ -41,18 +68,21 @@ body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: non
 #promptrow.show { display: flex; }
 #promptrow .rcn-input { flex: 1; min-width: 160px; }
 #status { margin-top: var(--rcn-space-2); font-weight: 600; }
+#status:empty { display: none; }
+.sheet input[type="checkbox"] { margin-left: 0; }
+@media (max-width: 480px) { #actions .rcn-btn { font-size: 14px; line-height: 20px; padding: 8px 10px; } }
 </style>
 </head>
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Setup</span>
+  <h1 class="rcn-title">Setup</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>
-  <div class="summary rcn-muted" id="summary"></div>
-  <div id="groups"></div>
-  <p class="rcn-small rcn-muted">Sensor calibration is on the <a href="calibration">Calibration</a> page.</p>
+  <div class="progress"><div class="bar" id="bar" role="progressbar" aria-label="Setup" aria-valuemin="0"><i></i></div>
+    <span id="summary"></span><button class="rcn-btn primary small" id="continue" hidden>Continue</button></div>
+  <div class="columns" id="groups"></div>
 </main>
 <div class="sheet" id="sheet"><div>
   <h2 id="stitle"></h2>
@@ -62,6 +92,7 @@ body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: non
   <div class="row" id="actions">
     <button class="rcn-btn primary" id="run">Run</button>
     <button class="rcn-btn quiet" id="markdone">Mark done</button>
+    <a class="rcn-btn quiet" id="calibrate" href="calibration">Open Calibration</a>
     <a class="rcn-btn quiet" id="guide" target="_blank">Handbook</a>
     <button class="rcn-btn quiet" id="close">Close</button>
   </div>
@@ -69,7 +100,7 @@ body.waiting main, body.waiting .sheet > div { opacity: 0.5; pointer-events: non
   <div class="row" id="promptrow">
     <span id="ptext"></span>
     <input class="rcn-input" id="pinput" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button class="rcn-btn primary small" id="psend">Send</button>
+    <button class="rcn-btn primary" id="psend">Send</button>
   </div>
   <div class="row"><button class="rcn-btn danger small" id="stop" hidden>Stop</button></div>
   <div id="status"></div>
@@ -82,38 +113,61 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // Steps that end the page's connection ask first; the page reloads when the car answers again.
 const DROPS = {
   access_point: "Restart the car's WiFi?",
-  reboot: 'Restart the car?',
+  reboot: 'Reboot the car?',
 };
+// Steps whose detail starts with the car's name.
+const NAMED = new Set(['identity', 'access_point']);
 // Steps whose popup only saves answers.
 const FORMS = new Set(['identity', 'esc', 'measurements', 'record']);
 const NOTES = {
-  hardware: 'Turn the car off before you fit a part. If the gamepad is missing, unplug its receiver and plug it back in.',
+  calibration: 'Calibrate the LSM9DS1 IMU, the magnetometer and the D435i IMU on this car. The other calibrations have stock values.',
+  hardware: 'Turn the car off before you fit a part. If the controller is missing, unplug its receiver and plug it back in.',
   firmware: 'Connect the Teensy USB cable to the Pi.',
   esc: 'Set up the ESC as the handbook shows. Then enter its values.',
-  measurements: 'Keep the stock geometry for a car built to the fleet design. Otherwise enter your measurements in millimeters.',
-  record: 'The fleet parts are filled in. Change any that differ on this car.',
+  measurements: 'Enter your own measurements if the car differs from the stock build.',
+  record: 'Change any part that differs on this car.',
 };
 const GUIDE = { esc: 'handbook/calibration#esc-program-settings' };
 
-let view = null, current = null, since = 0, timer = null, lost = false;
+let finished = false, view = null, current = null, since = 0, timer = null, lost = false;
 
 function post(path, body) {
   return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     .then((r) => r.json().then((d) => ({ ok: r.ok, ...d })));
 }
 
+const all = () => view.groups.flatMap((g) => g.steps);
+const nextStep = () => all().find((s) => !s.done && !s.after);
+const shown = new Set();
+
 function render() {
-  const steps = view.groups.flatMap((g) => g.steps);
-  const open = steps.filter((s) => !s.done).length;
-  $('summary').textContent = open ? `${open} of ${steps.length} steps remaining.` : 'Every step is done.';
+  const steps = all(), done = steps.filter((s) => s.done).length, next = nextStep();
+  $('summary').textContent = done === steps.length ? 'All steps completed.' : `${done} of ${steps.length} steps`;
+  $('bar').setAttribute('aria-valuemax', steps.length);
+  $('bar').setAttribute('aria-valuenow', done);
+  $('bar').firstElementChild.style.width = `${(100 * done) / steps.length}%`;
+  $('continue').hidden = !next;
   const running = view.job.running ? view.job.label : '';
-  $('groups').innerHTML = view.groups.map((g) => `<section class="group"><h2>${esc(g.title)}</h2><div class="tiles">`
-    + g.steps.map((s) => {
-      const [cls, word] = s.key === running ? ['run', '[RUN ]'] : s.done ? ['done', '[DONE]'] : ['open', '[OPEN]'];
-      return `<button class="tile" data-key="${s.key}"><span class="top"><span class="name">${esc(s.title)}</span>`
-        + `<span class="mark ${cls}">${word}</span></span><span class="detail">${esc(s.detail || '')}</span></button>`;
-    }).join('') + '</div></section>').join('');
-  for (const t of document.querySelectorAll('.tile')) t.addEventListener('click', () => openStep(t.dataset.key));
+  $('groups').innerHTML = view.groups.map((g) => {
+    const ready = g.steps.filter((s) => s.done).length, whole = ready === g.steps.length;
+    return `<section class="group ${whole ? 'done' : ''} ${shown.has(g.title) ? 'shown' : ''}">
+      <button class="head" data-group="${esc(g.title)}" ${whole ? '' : 'tabindex="-1"'}><span class="glyph">${RcnUi.icon(g.icon)}</span><h2>${esc(g.title)}</h2>
+      <span class="count">${ready} of ${g.steps.length}</span></button><ol>${g.steps.map((s) => {
+      const cls = s.key === running ? 'run' : s.done ? 'done' : s === next ? 'next' : '';
+      const detail = s.key === running ? 'Running' : s.after ? `After step ${s.after}`
+        : s.done && s.detail && NAMED.has(s.key) ? s.detail : RcnUi.cap(s.detail || (s.done ? 'done' : 'to do'));
+      return `<li><button class="step ${cls}" data-key="${s.key}" ${s.after ? 'disabled' : ''}>
+        <span class="num">${s.done && s.key !== running ? RcnUi.icon('check') : s.number}</span>
+        <span class="text"><span class="name">${esc(s.title)}</span><span class="detail">${esc(detail)}</span></span></button></li>`;
+    }).join('')}</ol></section>`;
+  }).join('');
+  for (const t of document.querySelectorAll('.step')) t.addEventListener('click', () => openStep(t.dataset.key));
+  for (const h of document.querySelectorAll('.head')) {
+    h.addEventListener('click', () => {
+      if (!shown.delete(h.dataset.group)) shown.add(h.dataset.group);
+      h.parentElement.classList.toggle('shown');
+    });
+  }
 }
 
 async function load() {
@@ -122,7 +176,7 @@ async function load() {
   if (view.job.running && !current) openStep(view.job.label);
 }
 
-function step(key) { return view.groups.flatMap((g) => g.steps).find((s) => s.key === key); }
+function step(key) { return all().find((s) => s.key === key); }
 
 function openStep(key) {
   const s = step(key);
@@ -130,17 +184,28 @@ function openStep(key) {
   current = s;
   $('stitle').textContent = s.title;
   $('stime').textContent = s.time ? `Takes ${s.time}.` : '';
-  $('snote').textContent = NOTES[key] || '';
+  $('snote').textContent = [s.note, NOTES[key]].filter(Boolean).join('. ');
+  $('calibrate').hidden = key !== 'calibration';
+  finished = false;
   $('guide').href = GUIDE[key] || `handbook/installation#${key}`;
   $('sform').innerHTML = s.fields.filter((f) => f.kind !== 'hidden').map((f) => {
     const id = `f-${f.key}`;
-    if (f.kind === 'yes-no') {
+    if (f.kind === 'yes-no' || f.kind === 'must') {
       return `<label><input type="checkbox" id="${id}" data-key="${f.key}" ${f.value === 'y' ? 'checked' : ''}> ${esc(f.label)}</label>`;
     }
     return `<label for="${id}">${esc(f.label)}</label><input class="rcn-input" id="${id}" data-key="${f.key}"
       ${f.kind === 'number' ? 'inputmode="decimal"' : ''} value="${esc(f.value)}">`;
   }).join('');
-  $('run').textContent = key === 'reboot' ? 'Reboot' : FORMS.has(key) ? 'Save' : 'Run';
+  // Stock geometry: the measurements apply only with the box off.
+  const stock = $('f-stock');
+  if (stock) {
+    const gray = () => { for (const i of $('sform').querySelectorAll('.rcn-input')) i.disabled = stock.checked; };
+    stock.addEventListener('change', gray);
+    gray();
+  }
+  $('run').textContent = key === 'reboot' ? 'Reboot' : FORMS.has(key) ? 'Save' : key === 'calibration' ? 'Use stock values' : 'Run';
+  for (const f of s.fields) if (f.kind === 'must') $(`f-${f.key}`).addEventListener('change', gate);
+  gate();
   $('out').textContent = '';
   $('out').classList.remove('show');
   $('status').textContent = '';
@@ -149,17 +214,29 @@ function openStep(key) {
   if (view.job.running && view.job.label === key) watch();
 }
 
+// Run waits for a required tick; calibration runs only while stock values are open.
+function gate() {
+  const unticked = current.fields.some((f) => f.kind === 'must' && !$(`f-${f.key}`).checked);
+  $('run').disabled = unticked || (current.key === 'calibration' && !current.fields.length);
+}
+
 function values() {
   const out = {};
   for (const f of current.fields) {
     if (f.kind === 'hidden') { out[f.key] = f.value; continue; }
     const el = document.querySelector(`[data-key="${f.key}"]`);
-    out[f.key] = f.kind === 'yes-no' ? (el.checked ? 'y' : 'n') : el.value.trim();
+    out[f.key] = f.kind === 'yes-no' || f.kind === 'must' ? (el.checked ? 'y' : 'n') : el.value.trim();
   }
   return out;
 }
 
 async function run() {
+  if (finished) {
+    const next = nextStep();
+    if (next) openStep(next.key); else close();
+    return;
+  }
+  if (current.fields.some((f) => f.kind === 'must') && !confirm('Erase everything on this drive?')) return;
   if (DROPS[current.key] && !confirm(DROPS[current.key])) return;
   const r = await post('api/setup/run', { step: current.key, values: values() });
   if (!r.ok) { $('status').textContent = r.message || 'Could not start the step.'; return; }
@@ -205,10 +282,13 @@ async function poll() {
     return;
   }
   $('stop').hidden = true;
-  $('run').disabled = false;
   $('promptrow').classList.remove('show');
   await load();
   const s = step(current.key);
+  current = s;
+  gate();
+  finished = job.code === 0 && s.done;
+  if (finished) { $('run').textContent = nextStep() ? 'Continue' : 'Close'; $('run').disabled = false; }
   // The tile shows a finished step; only a step left open has words.
   $('status').textContent = job.code !== 0 ? 'Could not finish the step.'
     : (s.done ? '' : `Still open${s.detail ? `: ${s.detail}` : ''}.`);
@@ -226,7 +306,9 @@ $('markdone').addEventListener('click', async () => {
   await post('api/setup/done', { step: current.key });
   await load();
 });
-$('close').addEventListener('click', () => { $('sheet').classList.remove('show'); clearTimeout(timer); current = null; load(); });
+function close() { $('sheet').classList.remove('show'); clearTimeout(timer); current = null; load(); }
+$('close').addEventListener('click', close);
+$('continue').addEventListener('click', () => openStep(nextStep().key));
 $('stop').addEventListener('click', () => post('api/setup/stop'));
 $('psend').addEventListener('click', send);
 $('pinput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); send(); } });

@@ -3,6 +3,7 @@
 from datetime import datetime
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
 
 from conftest import load_script
 import pytest
@@ -363,6 +364,17 @@ class TestChangeMode:
         mission.release()
         assert mc.load('room', out=lambda line: None) == 0
 
+    def test_modules_without_a_program_does_not_refuse(self, mc, lease):
+        modules = lease('modules', 'Modules')
+        modules.share = True
+        modules.take()
+        mc.require_parked()
+        modules.share = False
+        modules.refresh()
+        with pytest.raises(mc.MapError):
+            mc.require_parked()
+        modules.release()
+
     def test_resume_refused_while_something_drives(self, mc, root, systemd, lease):
         assert mc.start('hall', out=lambda line: None) == 0
         mc.stop(out=lambda line: None)
@@ -454,6 +466,54 @@ class TestChangeMode:
         with pytest.raises(mc.MapError) as err:
             mc.start('room', out=lambda _: None)
         assert 'Access denied' in str(err.value) and 'polkit' in str(err.value)
+
+    @pytest.fixture
+    def log(self, mc, monkeypatch):
+        calls = SimpleNamespace(args=[], code=0, err='', state=None)
+
+        def run(*args):
+            calls.args.append(args)
+            return subprocess.CompletedProcess(args, calls.code, '', calls.err)
+
+        monkeypatch.setattr(mc, '_racecar_log', run)
+        rl = load_script('racecar_log')
+        monkeypatch.setattr(rl, 'active_state', lambda: calls.state)
+        return calls
+
+    def test_record_starts_with_the_run(self, mc, root, systemd, log):
+        lines: list[str] = []
+        assert mc.start('room', record=True, out=lines.append) == 0
+        session = mc.read_mode_file()['AUTONOMY_SESSION']
+        ((*argv,),) = log.args
+        assert argv[:2] == ['start', 'map_room'] and argv[-1] == session
+        assert argv[argv.index('--groups') + 1] == 'link'
+        assert argv[argv.index('--map') + 1] == 'room' and lines[-1] == 'Recording the run.'
+
+    def test_a_run_goes_on_without_its_recording(self, mc, root, systemd, log):
+        log.code, log.err = 1, 'Recording by Planner.\nstop it first with: racecar log stop\n'
+        lines: list[str] = []
+        assert mc.start('room', record=True, out=lines.append) == 0
+        assert lines[-1] == 'Not recorded: Recording by Planner.'
+
+    def test_nothing_is_recorded_unless_asked(self, mc, root, systemd, log):
+        assert mc.start('room', out=lambda _: None) == 0 and log.args == []
+
+    @pytest.mark.parametrize('session,stops', [('s1', [('stop',)]), ('other', [])])
+    def test_stop_ends_its_own_recording(self, mc, root, systemd, log, session, stops):
+        mc.write_mode_file({'AUTONOMY_MODE': 'mapping', 'AUTONOMY_MAP': 'room',
+                            'AUTONOMY_SESSION': 's1'})  # fmt: skip
+        systemd.states['racecar-autonomy.service'] = 'active'
+        log.state = {'name': 'b', 'mapping_session': session}
+        assert mc.stop(out=lambda _: None) == 0
+        assert log.args == stops
+
+    @pytest.mark.parametrize('unit', ['racecar-autonomy.service', 'app'])
+    def test_if_idle_stops_nothing(self, mc, root, systemd, unit):
+        unit = mc.DRIVING_APPS[0][0] if unit == 'app' else unit
+        systemd.states[unit] = 'active'
+        with pytest.raises(mc.MapError, match='running'):
+            mc.start('room', if_idle=True, out=lambda _: None)
+        assert systemd.actions() == []
 
     def test_stop_reports_unsaved_work(self, mc, root, systemd):
         saved_map(root, 'room', last_change='2026-10-09 12:00:00.000')

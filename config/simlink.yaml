@@ -1,0 +1,17 @@
+# rosbridge_websocket and rosapi for the simulator link (Sim Link app).
+# Clients read the topics listed here and change nothing on the car. An empty
+# or missing list allows everything, so each closed list names something that
+# does not exist. Keep topics_glob empty: rosbridge applies it to publishing too.
+/**:
+  ros__parameters:
+    port: 9090
+    topics_glob: ""
+    topics_sub_glob: "[/racecar/info, /mux/state, /autonomy/*, /map, /map_metadata, /scan, /odom, /odom/integrated, /imu/fused, /mag, /encoder/speed, /battery/*, /mux_out, /diagnostics, /tf, /tf_static]"
+    topics_pub_glob: "[/simlink_closed]"
+    # rosbridge adds /rosapi/* (topic lists and types) to this one.
+    services_glob: "[/simlink_closed]"
+    actions_glob: "[/simlink_closed]"
+    params_glob: "[]"
+    unregister_timeout: 1.0
+    # About half the CPU of the default executor at the car's topic rates.
+    use_events_executor: true

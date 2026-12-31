@@ -12,12 +12,12 @@
 #   unzip /tmp/d400_fw.zip -d /tmp/d400_fw
 #   sudo cp /tmp/d400_fw/D4XX_FW_Image-5.17.0.9.bin /opt/racecar/firmware/
 #
-# Idempotent: skips a camera already at the target version unless --force.
+# Idempotent: skips a camera at the target version or a newer one unless --force.
 #
 # Usage: flash_realsense_offline.sh [--check] [--force] [--version X.Y.Z.W]
 #                                   [--serial SN] [--fw-dir DIR]
 #   --check     report current vs target firmware and exit; never flash
-#   --force     flash even if the camera already reports the target version
+#   --force     flash even if the camera reports the target version or a newer one
 #   --version   target firmware version (default 5.17.0.9 / $RACECAR_RS_FW_VERSION)
 #   --serial    target one camera by serial when several are attached
 #   --fw-dir    directory holding D4XX_FW_Image-<version>.bin
@@ -127,6 +127,12 @@ if [ "$cur_fw" = "$FW_VERSION" ] && [ "$FORCE" -ne 1 ]; then
     exit 0
 fi
 
+newest="$(printf '%s\n' "$cur_fw" "$FW_VERSION" | sort -V | tail -n 1)"
+if [ "$newest" = "$cur_fw" ] && [ "$FORCE" -ne 1 ]; then
+    echo "The camera firmware is newer than the target; nothing to do."
+    exit 0
+fi
+
 if [ "$CHECK_ONLY" -eq 1 ]; then
     echo "Check only: camera is at $cur_fw, target is $FW_VERSION (flash needed)."
     exit 0
@@ -135,8 +141,7 @@ fi
 # --- Firmware file must be staged locally ---
 if [ ! -f "$FW_BIN" ]; then
     echo "ERROR: firmware image not found: $FW_BIN" >&2
-    echo "  Stage it once on a networked machine, then re-clone." >&2
-    echo "  Staging steps: racecar setup realsense --help" >&2
+    echo "  Download steps: racecar setup realsense --help" >&2
     if [ -d "$FW_DIR" ]; then
         echo "  Files present in $FW_DIR:" >&2
         ls -1 "$FW_DIR" 2>/dev/null | sed 's/^/    /' >&2 || true

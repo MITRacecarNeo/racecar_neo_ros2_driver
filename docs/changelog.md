@@ -4,13 +4,331 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-31
+
+Modules, Instructions, Marker Follow and Car Follow, Data Capture and Data Review,
+and Sim Link for the simulator.
+
+### Upgrade
+
+From v0.9.3, as the Handbook's Upgrade page shows:
+
+1. Get the release: `git fetch --tags` and `git checkout v0.9.4` in the
+   driver folder.
+2. Run `bash scripts/setup_all.sh` from the driver folder. It installs the new
+   packages (rosbridge), services, permissions and app addresses, corrects the USB
+   current setting, and rebuilds the driver.
+3. Reboot the car: `sudo reboot`.
+4. Run `racecar setup model`. It downloads the 3D car model for Car Profile.
+5. Run `racecar setup car status`.
+
+### Added
+
+- Modules programs (`.modules.json`): states that follow a line, walls, a marker, a
+  detected object or a drive program, and transitions between them.
+  `scripts/racecar_modules.py` checks and runs one from the terminal
+  (`docs/modules.md`).
+- Modules (Autonomy, port 8097): build such a program on a graph, drive it, and
+  see the running state, the switches and the path. Programs are saved on the car or
+  downloaded.
+- Display on the Modules page: the camera, mask, lidar or steps of the running
+  state, or of the clicked one while it is set up, and a line that names each
+  transition.
+- Code on the Modules page: the program in Python for the student library's
+  `racecar_modules`. Download saves the `.py` file.
+- Waypoint Follow in Modules: the car drives waypoints on the loaded map with Nav2.
+  They are set on the page's map or loaded from a Planner mission. Its transitions
+  On Finish and On Waypoint Unreachable are required.
+- Transitions On Waypoint Reached, On Localization Loss and On Localization Found.
+- Manual Drive in Modules: a state in which the controller drives the car, with a
+  choice of stick, trigger or button for each direction.
+- Map on the Modules page: load a map, set the car's pose, and see the waypoints,
+  the path and the lidar scan on it, and whether the car is localized.
+- Details on the dashboards: one button shows and hides the data line under the title
+  and the Logs section. They are hidden at first. The choice is kept in the browser and
+  counts for all dashboards. The button of the Mapper and the Planner looks the same.
+- Actions in Modules: Dot Matrix and LED Strip while a state runs, Capture Image when it
+  starts or ends (color, depth or lidar, into a Camera Label dataset), and Record
+  Data for the whole run. The recording pauses while RB is released.
+- Data Review and `racecar log analyze` show the paused time of a recording and leave
+  it out of the topic rates.
+- Wall Follow: Mode on the page switches between static and dynamic, and Save
+  keeps it. It was set in the file only.
+- Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or
+  6x6, any or one ID. It uses the camera without the Coral. Steering, speed and
+  stops are the same as in Car Follow (`scripts/followkit.py`).
+- Instructions (Dashboards, port 8095): build a drive program from blocks,
+  each a time, a speed and an angle, with repeats and named functions. The page
+  shows the steps still to run, the ideal path, the real path from odometry, the
+  last three runs, and the deviation of the end point drawn on the map.
+  Releasing RB pauses the program. The car stops for anything close in the
+  direction it drives.
+- Code on the Instructions page: the program in Python, as modblocks
+  converts it. Download saves what is shown: the blocks file or the Python.
+- Drive programs are modblocks files (`.blocks.json`): saved on the car or
+  downloaded, and opened from the car or the computer.
+- Car Follow (Dashboards, port 8094): the car follows an object found by a
+  detection model on the Coral, with a choice of class. It stops at a set
+  target size, for anything close ahead on the lidar, and after the target is
+  lost for a set time. Speed kp slows it as the target gets closer; 0 is
+  constant speed.
+- Detection models on the Car Follow page: a list with classes and time per
+  picture, upload with a check of the file, and a change of model without a
+  restart. The choice is kept in the car profile.
+- `edgetpu_node` reads YOLO26, YOLO11, YOLOv8 and YOLOv9-s models compiled for
+  the Edge TPU, takes class names from the model, and loads another model when
+  `model_path` is set (`racecar_neo_ros2_driver/detection_model.py`).
+- Car Follow: a Detections button, the same feature as the Detections tile on
+  the home page (8080 `/api/features`). Stop size is shown in pixels.
+- Camera Label datasets: named groups of pictures, each with its own labels and
+  classes. A Save to list beside Capture picks the dataset; selected pictures,
+  labeled or not, move between datasets. Pictures from earlier versions are in
+  Unsorted. Datasets are folders in `datasets/camlabel/`.
+- Camera Label: Download dataset (one dataset's labeled pictures, labels and
+  class names as a ZIP file) and a link to the training notebook.
+- `racecar check drive`, and Drive check on the Checks page: one short drive
+  rates the odometry and steering values against the lidar and names the
+  calibration to repeat. Its verdict counts as both calibrations' check.
+- All values on the Calibration page: every calibration value beside the stock
+  ones, saved on the car or downloaded, and loaded from a file on the car or
+  the computer (`racecar calibrate save`, `racecar calibrate load FILE`). A
+  file is checked before anything is written.
+- `racecar calibrate stock [steps]`, and Use stock values on the Calibration
+  page: one table of stock values for every car
+  (`config/calibration_stock.yaml`).
+- After a failed calibration check: repeat only the failed runs, check again,
+  keep the previous values, or use the new ones.
+- One recording at a time: `racecar log`, Planner missions and the steering,
+  lidar and dynamics calibrations take a record lease before they record. A
+  second start is refused with the name of the one recording
+  (`racecar_neo_ros2_driver/record_lease.py`).
+- `racecar log start` runs the recording through `scripts/log_supervisor.py`,
+  which stops it under 2 GB free and at `--stop-size` or `--stop-after`.
+- `racecar log start` options: `--groups` (topic groups, `terrain` added),
+  `--compression lz4`, `--split-size`, `--split-time`, `--notes`, `--surface`.
+- Data Capture has a Floor field, saved as the recording's surface.
+- The Terrain group records `/motor`, the command after the speed cap and trim.
+- `racecar log groups`, `note`, `delete`, `space`, and `list --json`.
+- `recording.json` in each bag: who recorded it, groups, topics, notes,
+  surface, and why it ended.
+- A red Recording banner with the elapsed time on every page while a bag
+  records, from any source (8080 `/api/recording`, `web/recording.js`).
+- Data Capture (Tools, port 8091): start and stop recordings, pick topic
+  groups or single topics, and watch time, size, free space, files, and each
+  topic's messages and rate. A recording outlives the app.
+- Data Review (Tools, port 8092): the recordings in three lists (recordings,
+  missions, calibration), ten to a page; and for one, its path on its map with the mission's
+  waypoints, a message timeline, plot tiles saved as PNG (downloaded, or kept
+  in the recording's `plots/` folder), the mission, trim, split, download as
+  a data package, delete, and a low-storage list of the largest bags. One
+  playback bar moves every view to the same moment.
+- Data Review sensors: color and depth camera frames, the lidar from above,
+  and the car's 3D model moved by the IMU (`scripts/bag_sensors.py`). The
+  car makes a small copy of the Car Profile model for it on first use
+  (`scripts/car_model.py`).
+- Data Review topics and displays lists: the recording's topics, and every
+  view it can show or the topics that view lacks.
+- Data Review expanded view: a tab, plot or sensor fills the window, and a
+  time range is saved as a new recording (all topics or the view's) or as CSV.
+- Data Review plots: speed tracking, speed error, steering response, yaw
+  rate, wheel slip, vibration, tilt, battery, power and energy, localization
+  confidence, path tracking error and obstacle clearance
+  (`scripts/bag_plots.py`). A recording offers only the charts its topics
+  support. A zoomed chart loads the full-rate signals.
+- `racecar log trim --topics --as` keeps some topics and names the new bag;
+  `racecar log csv` writes a plot's values.
+- `racecar log note --map` sets the saved map a recording ran on, for its
+  data package.
+- `racecar log status` lists each topic's messages and rate while recording.
+- `racecar log trim` and `split` write new bags holding time ranges of one,
+  with its event log and notes; `export` writes a data package (`.zip` with
+  `manifest.json`, the bag folder, and the saved map it ran on);
+  `analyze --summary` writes the `summary.json` that Data Review shows
+  (`scripts/bag_review.py`).
+- Recording groups have a kind (preset, sensor, actuator), shown as the
+  Presets, Sensors and Actuators sections of Data Capture; new groups Depth
+  camera, IMU, Odometry, Battery, Lights. Presets of your own are saved from
+  Data Capture or `racecar log preset save|delete`, in the car profile.
+- Sim Link (Tools, port 8093): one switch lets a simulator connect to the car,
+  off by default. The simulator reads the car's topics through rosbridge
+  (port 9090) and cannot publish, call a service, send a goal or set a
+  parameter (`config/simlink.yaml`). `racecar simlink on|off|status`, and a
+  sim link row in `racecar status`. Setup installs `ros-jazzy-rosbridge-suite`.
+- Sim Link logs its connection once a second while a simulator is connected
+  (`dashboards/simlink/`): WiFi signal and rates, unsent and resent data, round
+  trip and processor load.
+- `/api/v1/info` and `/api/v1/state` on port 8084: the car's description and
+  map state for a simulator.
+- Sim Link maps and recordings: while the link is on, a simulator can start,
+  save and stop a map, start and stop a recording, and download saved maps
+  and recordings as data packages (port 8084 `/api/v1`, `scripts/link_api.py`).
+  It is refused while something drives or another map is in use, and the
+  Mapper says when a simulator started something. Downloads resume.
+- `racecar map start NAME --record` records the run; the recording ends when
+  mapping does. New recording group Simulator.
+- Car Profile, Car page: a click on a part shows its live view beside the
+  car: the lidar scan with rays to the closest point and every 45 degrees, the color and depth cameras, the car's attitude with
+  acceleration, rotation and compass, CPU, memory and temperature, battery
+  voltage and current, wheel speed and the ESC command. The LED strip, the
+  dot matrix and the steering servo are controls (`scripts/part_live.py`,
+  `scripts/web/part_views.js`). Every steering command carries speed 0.
+- `/mux/state`: the source being driven from, the bumpers and the speed caps,
+  as JSON on change and twice a second. `/racecar/info`: the car's version,
+  frames, calibration and caps, while Sim Link is on.
+- `racecar setup model` installs the 3D car model that Car Profile and Data Review show.
+  The first setup runs it too.
+
+### Changed
+
+- README: pictures of the car, the setup and the apps, with short tables. The reference
+  text moved to `docs/apps.md`, `docs/navigation.md`, `docs/networking.md` and
+  `docs/advanced-settings.md`.
+- Handbook: a restart after the Ubuntu upgrade, and the measured setup time. The Upgrade
+  page runs `setup_all.sh` in place of single steps.
+- All pages on a phone: buttons and fields are at least 44 px high (not the graph buttons
+  of Modules), nothing is wider than the screen, and Turn off of the safety override stays
+  in view. In the Mapper and the Planner the header takes two lines.
+- "No contact" shows on Connections, Files and Car Profile when the car does not answer.
+  Data Capture and Data Review show the closed screen, and keep what was typed or loaded.
+- "No picture" in place of a broken image while a camera view has no frame.
+- The safety override comes first of the banners, "<app> is driving." below it.
+- Line Follow: State reads Line Found, Line Lost or No Camera Data.
+- Clearer outlines of quiet buttons and fields, lighter faint text, and a larger footer.
+  Page titles are headings for screen readers.
+- Mapper and Planner: the button reads Safety Override, and the scale is beside the open
+  Drive panel instead of under it.
+- Clear Apps on the home page stops single apps: it marks the running ones in red, and a
+  click stops one. Clear all stops them all. The button is at the top right.
+- Safety Override and Shut Down have a burgundy border on the home page, since they are not apps.
+- Home page header: "Driving: <app>" is beside the car's name and shows only while the app
+  drives, not while its page is open. Date and time no longer overlap it, and on a phone
+  every item fits, on two lines or three.
+- The flash of the safety override covers what a program shows on the LED strip.
+  It was the other way around.
+- Camera Label page: datasets, pictures and camera side by side, and a separate
+  editor with the picture as large as the screen allows. A labeled picture
+  opens in the editor and can be labeled again. Save labels opens the next
+  picture at once and saves behind the page. One box color per class. A box
+  needs a class name; a box without one was saved as `unlabeled`.
+- Detections start with the car-only model and run at up to 30 Hz (15 before).
+  `rc.vision.get_detections()` therefore reports only cars (`class_id` is
+  `car`) until another model is chosen. The COCO model with 90 classes is
+  chosen on the Car Follow page.
+- Handbook: every page rewritten with the browser steps first and the result to
+  look for after each step. The ESC throttle calibration uses the released
+  firmware files, and the dynamics calibration after it is optional.
+- The gamepad is called the controller in the apps and tools.
+- Checks page: the checks by category, each with its result and age; a check
+  opens with its last values, how to place the car, and Run. A result from
+  before the last restart or calibration is grayed out.
+- Steering calibration and its check start the car at one side of the clear
+  area. The straight run covers about 2 m, more than the space ahead of a car
+  in the middle.
+- Setup page: a progress bar with one Continue button, and numbered steps in a
+  column per category. A step that needs an earlier one waits for it.
+- `racecar setup car` starts with the hardware and the NVMe drive, and its
+  calibration step offers the stock values first.
+- `racecar disk setup` can erase a drive that holds other data, after its
+  serial is typed or the box on the Setup page is checked; it refused such a
+  drive before. New options `--yes`, `--erase SERIAL`, `--copy`.
+- Calibration tiles on stock values turn green once their check passes, or at
+  once for a step without a check.
+- Calibration page: icon tiles by group, and a page per step with the car's
+  values beside the stock ones.
+- Steering calibration drives 13 runs instead of 17 and analyzes each in about
+  a sixth of the time. Its trim comes from a line through the runs near
+  center, not from one run.
+- Steering check limits follow the measured spread: drift within 5 deg/m (warn
+  to 10), table within 10% (warn to 20%).
+- `racecar library install` and setup install the labs at the tag pinned in
+  `config/student_library.yaml`, not the newest commit on `main`.
+- Car Profile, Car page: parts are picked on the 3D car or from one list by
+  deck, and their descriptions name the exact part. A part's topics,
+  calibration and position are under Details.
+- Car Profile menu: the Handbook is last, and its pages are listed only while
+  it is open.
+- Car Profile: one box width on Setup, Calibration and Checks, buttons level
+  across a row, short step names, and values in columns with their units. The
+  Vehicle dynamics and firmware tables open on a press.
+- `racecar log status` shows who records, the file count, and how many of
+  the asked topics the recorder subscribed to; while a calibration records it
+  says so.
+- The Planner's Recording badge is replaced by the shared banner; "Not
+  recording" stays.
+- 8080 app rows: Tools holds Terminal, Browser, Camera Label, Data
+  Capture, Data Review and Sim Link; Web Teleop, Line Follow and Wall Follow move to a new Dashboards
+  row.
+- `ui/route.js` is versioned by a hash of the app addresses, so a browser
+  fetches it again when an app is added; the 8080 launch page could not
+  open a new app until its cache expired.
+- The recordings list reads each bag's `metadata.yaml` with libyaml and keeps
+  a row until its folder changes: 0.6 s for 168 bags, then about 10 ms.
+- A recording's size and counts follow it on disk within about a second:
+  the recorder's memory cache is about a second of data instead of 100 MiB.
+- Bags are listed by the time they were recorded, not by their folder's last
+  change, and `racecar log analyze` picks the newest the same way.
+- A data package's `created` time is the recording's end, and its files carry
+  the recording's date, so packaging it again gives the same file.
+- A recording started with a map goes on when the Mapper restarts.
+- `racecar log` wording: a refused start names who records, and the mission
+  summary counts retries.
+
 ### Fixed
 
+- Reset on Web Teleop, Line Follow, Wall Follow, Marker Follow and Car Follow puts back the
+  default settings. After a Save it went back to the saved ones, the same as Load.
+- Line Follow stops when the camera sends no picture for 0.5 s. It kept driving with the
+  last speed and angle.
+- Home page: a status reading keeps the keyboard focus when its value changes.
+- Error text is a lighter red that is readable on the dark pages.
+- Wall Follow: the Error chart stayed empty until the first lidar scan.
+- `racecar health nvme` failed until the next restart after one late answer
+  from the drive ("timeout, completion polled"). No data is lost, so it warns
+  now; real drive errors still fail. Shake and Poke warn the same way in a row
+  of their own, and no longer blame the connector of the step it ended in.
+- The setup's health step reads the newest result of each check, so a run of one
+  check alone, or of Shake or Poke, no longer reopens it.
+- NVMe setup: an empty partition table counts as blank, a setup that stopped
+  partway can be run again, the format waits for the new partition, and the
+  first mount is tried three times.
+- NVMe setup: the Reboot step stays open until the car has rebooted, since
+  running services keep writing to the SD card until then.
+- Calibrating the camera no longer marks the lidar as not checked.
+- Steering calibration on a car without measured dynamics backs up the right
+  distance.
+- Car Profile: the empty box on Calibration is gone, the plots fit a phone,
+  Stop leaves Checks when the run ends, the measurements gray out with stock
+  geometry, and the details show in a browser without WebGL.
+- Car Profile: a topic's first rate reading could be thousands of Hz.
+- `racecar log start` with both `--exclude` and topics or groups: the
+  recorder refused the pair and quit. The pattern now filters the topics.
+- `racecar log start` says so, with the recorder's reason, when the recorder
+  quits at once.
+- Stopping a map could take 15 s: slam_toolbox can hang while it shuts down.
+  It now gets 4 s; the autosave is written before that.
 - The Browser stopped starting after Ubuntu's automatic updates replaced
   Mozilla's Firefox with the snap package, which cannot run in the
   Browser's screen. `racecar setup browser` keeps Firefox out of automatic
   updates (`/etc/apt/apt.conf.d/51racecar-firefox`) and installs Mozilla's
   Firefox again. `sudo apt upgrade` still updates it.
+- `config.txt` gets `usb_max_current_enable=1`. The earlier name, `usb_max_power_enable`, is
+  not a setting of the Pi and is removed.
+- The camera setup finds the camera in a fresh terminal.
+- The guided setup and `racecar setup realsense` leave a camera with newer firmware as it is.
+  `--force` installs the target version.
+- Health reports name the board and the driver version. The guided setup and the Checks page
+  ignore reports of another car or of an earlier installation.
+- The ESC step of the guided setup reads "recorded, throttle calibration <date>". It does not
+  check the ESC.
+- The Calibration page lists what the last check warned about or failed on.
+- The steering check rates the straight run in reverse too. A drift in reverse only warns.
+- `racecar status` no longer ends in WARN because the camera or the detections are turned off.
+- Shake and Poke take gaps in the Teensy link from `pit_node`'s own report. Messages lost on
+  the way to the check no longer fail a step.
+- Car Profile stops without an abort, and a closed browser connection leaves no traceback in
+  the log.
+- `racecar service` suggests every service with the Tab key, and its help names all eight
+  core units.
 
 ## [0.9.3] - 2026-11-27
 
@@ -1984,7 +2302,9 @@ Design notes and migration from v1:
 - Parameter YAMLs: `config/gamepad.yaml`, `mux.yaml`, `throttle.yaml`, `pwm.yaml`
 - Project files: `README.md`, `LICENSE` (GPLv3), `.gitignore`, `.gitattributes`
 
-[Unreleased]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/MITRacecarNeo/racecar_neo_ros2_driver/compare/v0.8.3...v0.9.0

@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+from functools import cache
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -76,6 +78,36 @@ def run_cmd(cmd: list[str], timeout: float = 5.0) -> str:
     except (subprocess.TimeoutExpired, OSError):
         return ''
     return r.stdout if r.returncode == 0 else ''
+
+
+@cache
+def board_id(path: Path = Path('/proc/device-tree/serial-number')) -> str:
+    """Return a short hash of the Pi's serial number, or '' when it has none."""
+    try:
+        serial = path.read_text().strip('\0\n ')
+    except OSError:
+        return ''
+    return hashlib.sha256(serial.encode()).hexdigest()[:12] if serial else ''
+
+
+def installed_at(path: Path = Path('/etc/machine-id')) -> str:
+    """Return when the operating system was set up, as a report's time, or ''."""
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M:%S')
+    except OSError:
+        return ''
+
+
+def own_report(report: dict[str, Any]) -> bool:
+    """
+    Return whether a health report was made on this car since its installation.
+
+    The data drive may hold reports of another car or an earlier installation.
+    """
+    board = report.get('board')
+    if board and board != board_id():
+        return False
+    return str(report.get('time', '')) >= installed_at()
 
 
 def parse_unit_state(text: str) -> dict[str, str] | None:

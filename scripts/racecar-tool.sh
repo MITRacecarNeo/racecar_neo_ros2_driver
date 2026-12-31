@@ -218,15 +218,16 @@ actions:
                   Starting a lab dashboard stops the other /drive publishers first.
   stop [name]     Stop racecar-<name>; default = teleop
   restart [name]  Restart racecar-<name>; default = teleop
-  enable [name]   Enable one unit, or with no name the six core units
-  disable [name]  Disable one unit, or with no name the six core units
+  enable [name]   Enable one unit, or with no name the eight core units
+  disable [name]  Disable one unit, or with no name the eight core units
   logs [name]     journalctl -u racecar-<name> -f; default = teleop
   status          active/enabled snapshot, core, autonomy, and dashboards (default)
-core units: teleop, watchdog, dashboard(8080), jupyter(8888), mapview(8084), battery-guard
+core units: teleop, watchdog, dashboard(8080), jupyter(8888), mapview(8084), profile(8088), files(8089), battery-guard
 autonomy: started and stopped by `racecar map` or the map viewer, not at boot
-dashboards: webteleop(8081) linefollow(8082) wallfollow(8083) camlabel(8085)
-webteleop, linefollow and wallfollow publish /drive. Of those, only one runs at a time;
-starting one stops the others. camlabel and terminal(8086) run alongside them.
+dashboards: webteleop(8081) linefollow(8082) wallfollow(8083) carfollow(8094)
+            markerfollow(8096) instructionfollow(8095) modules(8097) camlabel(8085)
+webteleop, linefollow, wallfollow, markerfollow, carfollow, instructionfollow and modules publish /drive. Of those,
+only one runs at a time; starting one stops the others. camlabel and terminal(8086) run alongside them.
 __RC_SVC_HELP__
                     ;;
                 *)
@@ -242,7 +243,7 @@ __RC_SVC_HELP__
             case "$phase" in
                 "")
                     echo "usage: racecar setup <phase>" >&2
-                    echo "  phases: all, car, services, networking, realsense, dashboards, browser, web" >&2
+                    echo "  phases: all, car, services, networking, realsense, model, dashboards, browser, web" >&2
                     return 2
                     ;;
                 all)
@@ -265,7 +266,7 @@ __RC_SVC_HELP__
                     bash "$pkg_dir/scripts/setup_web.sh" "$@"
                     ;;
                 dashboards)
-                    # Installs the four lab dashboards' units, stopped and
+                    # Installs the lab dashboards' units, stopped and
                     # disabled.
                     bash "$pkg_dir/scripts/setup_dashboards.sh" "$@"
                     ;;
@@ -274,6 +275,10 @@ __RC_SVC_HELP__
                     # Reads the staged .bin from /opt/racecar/firmware (no network);
                     # idempotent, skips a camera already at the target version.
                     bash "$pkg_dir/scripts/flash_realsense_offline.sh" "$@"
+                    ;;
+                model)
+                    # The 3D car model of config/car_model.yaml.
+                    python3 "$pkg_dir/scripts/car_model.py" "$@"
                     ;;
                 networking)
                     # Persist any --flag values to ~/.config/racecar/networking.env
@@ -399,7 +404,7 @@ __RC_NET_HELP__
                     ;;
                 *)
                     echo "racecar setup: unknown phase '$phase'" >&2
-                    echo "  phases: all, car, services, networking, realsense, dashboards, browser, web" >&2
+                    echo "  phases: all, car, services, networking, realsense, model, dashboards, browser, web" >&2
                     return 2
                     ;;
             esac
@@ -892,8 +897,8 @@ Actions:
   install [--tag T] [--no-labs]
                      Install the pinned library (config/student_library.yaml)
                      read-only in /opt/racecar-neo/library-<tag>/, link it at
-                     ~/jupyter_ws/racecar-neo/library, and install the labs from
-                     main into ~/jupyter_ws/racecar-neo/labs. A labs folder
+                     ~/jupyter_ws/racecar-neo/library, and install the pinned
+                     labs into ~/jupyter_ws/racecar-neo/labs. A labs folder
                      already there moves to ~/backups first. Needs internet.
   --select <folder>  Point the .pth at ~/jupyter_ws/<folder>/library/.
                      <folder> must contain library/racecar_core.py.
@@ -1136,6 +1141,10 @@ __RC_CLEANUP_HELP__
             python3 "${RACECAR_NAV_SCRIPT:-$pkg_dir/scripts/racecar_nav.py}" "$@"
             ;;
 
+        simlink)
+            # The simulator link; see scripts/racecar_simlink.py.
+            python3 "${RACECAR_SIMLINK_SCRIPT:-$pkg_dir/scripts/racecar_simlink.py}" "$@"
+            ;;
         health)
             # Hardware checks over time with a saved report; see scripts/health.py.
             python3 "${RACECAR_HEALTH_SCRIPT:-$pkg_dir/scripts/health.py}" "$@"
@@ -1231,6 +1240,8 @@ Commands:
                                          /opt/racecar/firmware. Flags:
                                            --check (report only)  --force
                                            --version X.Y.Z.W  --serial SN  --fw-dir DIR
+                          model [FILE or URL]   install the 3D car model
+                                         for Car Profile
     service <action>    systemd service control. Actions:
                           install              enable core units; install dashboard units
                           start [name]         default: teleop (watchdog follows)
@@ -1240,9 +1251,10 @@ Commands:
                           logs [name]          journalctl -f for racecar-<name>
                           status               active/enabled summary (default)
                         Core units: teleop, watchdog, dashboard, jupyter, mapview,
-                          battery-guard
+                          profile, files, battery-guard
                         Apps: camlabel, terminal (port 8086)
-                        Dashboards: webteleop, linefollow, wallfollow, camlabel
+                        Dashboards: webteleop, linefollow, wallfollow, carfollow,
+                        markerfollow, instructionfollow, modules, camlabel
                         Starting a driving dashboard stops the other /drive publishers.
                         Bare enable/disable covers the core units only.
     library <action>    Manage racecar_student.pth in user site-packages.
@@ -1315,6 +1327,12 @@ Commands:
                         on this car, when, and the stored values.
                         `racecar calibrate check [steps]` verifies each
                         calibration against the live sensors.
+                        `racecar calibrate stock [steps]` uses the stock
+                        values.
+                        `racecar calibrate save [file]` writes every value
+                        to one file.
+                        `racecar calibrate load file [steps]` loads values
+                        from a file.
                         To prepare a car: calibrate. Restart teleop. Run the
                         check.
     data [path]         Where the car's data goes (the data root): the NVMe at
@@ -1360,22 +1378,41 @@ Commands:
                                               next start or load
                         Poses are in the map frame: meters, meters, radians.
     nav <action>        Drive to a pose on the loaded map with Nav2 (goal, cancel, status).
+    simlink <action>    Connect a simulator to the car (on, off, status).
     log <action>        Record and analyze ROS 2 bags. Actions:
                           start [name]        record; bag is <timestamp>_<name>
                                                 --topics A B    default: all
+                                                --groups A B    groups from racecar log groups
                                                 --exclude REGEX
-                                                --dir PATH      default: /data,
-                                                                else ~/logs/bags
+                                                --dir PATH      default: bags/ under the data root
                                                 --name NAME     full bag name
                                                 --storage mcap|sqlite3
+                                                --compression none|lz4
+                                                --split-size 500mb, --split-time 5m
+                                                --stop-size 2gb, --stop-after 10m
+                                                --notes TEXT, --surface TEXT
                                                 --force         record anyway when
                                                                 the rate outruns the disk
                           stop                stop recording
-                          status [--json]     size, rate, elapsed, time until full
-                          list                recorded bags, newest first
+                          status [--json]     size, rate, elapsed, files, topics
+                          list [--json]       recorded bags, newest first
+                          groups [--json]     topic groups
+                          preset save NAME T  save topics as a preset; preset delete NAME
+                          note NAME [TEXT]    set notes; --surface TEXT
+                          delete NAME         delete one bag; --yes skips the prompt
+                          space [--json]      free space and the largest bags
+                          trim NAME           new bag of a time range
+                                                --from SEC --to SEC
+                                                --topics A B    these topics only
+                                                --as NAME       name for the new bag
+                          split NAME --at S,S new bags cut at these seconds
+                          csv NAME [PLOT]     a plot's values as CSV; no PLOT lists them
+                                                --from SEC --to SEC, --out FILE
+                          export NAME --to D  data package (.zip) in folder D
                           analyze [bag]       duration, size, per-topic counts and
                                               rates; defaults to the newest bag
                           config              show or set persisted defaults
+                        One recording at a time. Recording stops under 2 GB free.
                         Recording every topic can outrun an SD card.
     help                Show this message.
 
@@ -1399,7 +1436,7 @@ _racecar_complete() {
     local sub="${COMP_WORDS[1]:-}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "build test source cd teleop launch lint udev watchdog service setup eth wifi desktop library log calibrate profile disk data cleanup map status health handbook check nav help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "build test source cd teleop launch lint udev watchdog service setup eth wifi desktop library log calibrate profile disk data cleanup map status health handbook check nav simlink help" -- "$cur") )
         return
     fi
 
@@ -1451,6 +1488,9 @@ _racecar_complete() {
             ;;
         disk)
             COMPREPLY=( $(compgen -W "status setup format check" -- "$cur") )
+            ;;
+        simlink)
+            COMPREPLY=( $(compgen -W "on off status --help" -- "$cur") )
             ;;
         health)
             COMPREPLY=( $(compgen -W "all power link nvme shake poke --seconds --help" -- "$cur") )
@@ -1506,11 +1546,32 @@ _racecar_complete() {
             ;;
         log)
             if [[ $COMP_CWORD -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "start stop status list analyze config help" -- "$cur") )
+                COMPREPLY=( $(compgen -W "start stop status list groups preset note delete space trim split csv export analyze config help" -- "$cur") )
             else
                 case "${COMP_WORDS[2]}" in
                     start)
-                        COMPREPLY=( $(compgen -W "--topics --exclude --dir --name --storage --force --help" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "--topics --groups --exclude --dir --name --storage --compression --split-size --split-time --stop-size --stop-after --notes --surface --force --help" -- "$cur") )
+                        ;;
+                    groups|space)
+                        COMPREPLY=( $(compgen -W "--json --help" -- "$cur") )
+                        ;;
+                    note)
+                        COMPREPLY=( $(compgen -W "--surface --dir --help" -- "$cur") )
+                        ;;
+                    trim)
+                        COMPREPLY=( $(compgen -W "--from --to --topics --as --dir --help" -- "$cur") )
+                        ;;
+                    split)
+                        COMPREPLY=( $(compgen -W "--at --dir --help" -- "$cur") )
+                        ;;
+                    csv)
+                        COMPREPLY=( $(compgen -W "--from --to --out --dir --help" -- "$cur") )
+                        ;;
+                    export)
+                        COMPREPLY=( $(compgen -W "--to --dir --help" -- "$cur") )
+                        ;;
+                    delete)
+                        COMPREPLY=( $(compgen -W "--yes --dir --help" -- "$cur") )
                         ;;
                     stop)
                         COMPREPLY=( $(compgen -W "--timeout --help" -- "$cur") )
@@ -1519,10 +1580,10 @@ _racecar_complete() {
                         COMPREPLY=( $(compgen -W "--json --help" -- "$cur") )
                         ;;
                     config)
-                        COMPREPLY=( $(compgen -W "--topics --dir --storage --reset --help" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "--topics --dir --storage --compression --reset --help" -- "$cur") )
                         ;;
                     list)
-                        COMPREPLY=( $(compgen -W "--dir --help" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "--dir --json --help" -- "$cur") )
                         ;;
                 esac
             fi
@@ -1552,7 +1613,7 @@ _racecar_complete() {
             ;;
         setup)
             if [[ $COMP_CWORD -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "all car services networking realsense dashboards browser web" -- "$cur") )
+                COMPREPLY=( $(compgen -W "all car services networking realsense model dashboards browser web" -- "$cur") )
             elif [[ "${COMP_WORDS[2]}" == "networking" ]]; then
                 COMPREPLY=( $(compgen -W "--ssid= --id= --psk= --channel= --ap-addr= --ap-iface= --eth-static= --eth-mode= --show --reset --help" -- "$cur") )
             elif [[ "${COMP_WORDS[2]}" == "dashboards" ]]; then
@@ -1568,7 +1629,7 @@ _racecar_complete() {
                 local action="${COMP_WORDS[2]}"
                 case "$action" in
                     start|stop|restart|logs|enable|disable)
-                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview autonomy webteleop linefollow wallfollow camlabel" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview profile files battery-guard autonomy terminal browser camlabel capture review simlink webteleop instructionfollow linefollow wallfollow markerfollow carfollow planner modules" -- "$cur") )
                         ;;
                 esac
             fi

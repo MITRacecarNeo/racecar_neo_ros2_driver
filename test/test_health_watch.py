@@ -2,6 +2,7 @@
 
 from conftest import load_script
 import pytest
+from racecar_neo_ros2_driver import pit_link
 import yaml
 
 watch = load_script('health_watch')
@@ -158,6 +159,30 @@ class TestPokeList:
 
 
 class TestMotionReport:
+    def test_a_gap_reported_after_the_last_step_counts(self, monkeypatch, tmp_path):
+        class Late(watch.Watch):
+            link_count = 1
+
+            def start(self):
+                self.link_count = 1
+
+            def stop(self):  # runs after the wait, as the last report would have come
+                self.add('PIT link', '290 ms without a frame', steps[-1].end + slept[-1] - 0.3)
+
+        slept = []
+        monkeypatch.setattr(health.health_watch, 'Watch', Late)
+        monkeypatch.setattr(health.health_watch, 'run_steps', self._run)
+        monkeypatch.setattr(health.time, 'sleep', slept.append)
+        steps = health.shake_steps()
+        checks, _ = health.run_motion('shake', [], steps, tmp_path)
+        assert slept[-1] > pit_link.REPORT_SEC
+        assert [c.status for c in checks] == ['OK'] * (len(steps) - 1) + ['FAIL']
+
+    @staticmethod
+    def _run(steps, clock, ask, out):
+        for i, step in enumerate(steps):
+            step.start, step.end = i * 10.0, i * 10.0 + 5
+
     def test_events_table_in_the_report(self, tmp_path):
         checks = [health.Check('poke', 'lidar USB', 'FAIL', 'min 4.880 V; 1 usb')]
         events = [{'t': 31.2, 'step': 'lidar USB', 'kind': 'usb', 'detail': 'USB disconnect'}]
@@ -194,3 +219,43 @@ class TestLinkEvents:
 
     def test_first_report_has_no_events(self):
         assert watch.link_events({}, {'crc_failures': 9}) == []
+
+    def test_lost_frames_fail_the_step(self):
+        """The same frames as pit_node counts them: 290 ms lost in the second window."""
+        link = pit_link.LinkStats(now=0.0)
+        reports, us = [], 0
+        for second in range(3):
+            for i in range(100):
+                us += 290_000 if (second, i) == (1, 50) else 5_000
+                link.frame(us, True)
+            values = link.report(second + 1.0)['values']
+            reports.append({k: float(v) for k, v in values.items()})
+        found = [watch.link_events(a, b) for a, b in zip(reports, reports[1:], strict=False)]
+        assert found == [['290 ms without a frame'], []]
+        events = [watch.Event(1.0, 'PIT link', found[0][0])]
+        assert watch.step_checks('poke', _steps(), events, [])[0].status == watch.FAIL
+
+    def test_a_whole_link_has_no_events(self):
+        assert watch.link_events({'gap_ms': 5.0}, {'gap_ms': 5.0, 'dropped_frames': 0}) == []
+
+
+LATE = 'nvme nvme0: I/O tag 179 (e0b3) QID 3 timeout, completion polled'
+
+
+def test_a_late_answer_warns_and_blames_no_step():
+    events = [watch.Event(1.5, 'data write', 'took 30.4 s'), watch.Event(32.1, 'nvme', LATE)]
+    joined = watch.join_late_answers(events, {1.5: 31.9})
+    assert joined == [watch.Event(1.5, 'late answer', LATE)]
+    rows = {c.name: c for c in watch.step_checks('poke', _steps(), joined, [])}
+    assert rows.pop('NVMe data drive').status == watch.WARN
+    assert {c.status for c in rows.values()} == {watch.OK}
+
+
+def test_other_drive_trouble_still_fails():
+    slow = watch.Event(1.5, 'data write', 'took 3.0 s')
+    error = watch.Event(2.0, 'nvme', 'nvme nvme0: I/O error')
+    late = watch.Event(40.0, 'nvme', LATE)
+    joined = watch.join_late_answers([slow, error, late], {1.5: 4.5})
+    assert [e.kind for e in joined] == ['data write', 'nvme', 'late answer']
+    checks = watch.step_checks('poke', _steps(), joined, [])
+    assert watch.FAIL in {c.status for c in checks}

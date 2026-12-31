@@ -128,7 +128,7 @@ class TestAccess:
 class TestPages:
     def test_login_and_page(self):
         login = (SCRIPTS / 'browser_login.html').read_text()
-        assert 'action="login"' in login and '<span class="rcn-title">Browser</span>' in login
+        assert 'action="login"' in login and '<h1 class="rcn-title">Browser</h1>' in login
         page = (SCRIPTS / 'browser.html').read_text()
         assert "import RFB from './novnc/core/rfb.js';" in page
         assert "new URL('websockify', document.baseURI)" in page

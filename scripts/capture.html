@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en" data-app="Data Capture" data-keep>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RACECAR Neo Data Capture</title>
+<link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
+<script src="ui/ui.js?v={{asset}}"></script>
+<script src="ui/battery.js?v={{asset}}" defer></script>
+<script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
+<link rel="icon" href="ui/brand/app-icon-32.png">
+<link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
+<style>
+main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-4); }
+main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
+/* Only under a panel that shows: a hidden one leaves no gap, so both columns start level. */
+.rcn-section:not([hidden]) + .rcn-section { margin-top: var(--rcn-space-3); }
+.rcn-section > :first-child { margin-top: 0; }
+.rcn-section > :last-child { margin-bottom: 0; }
+.rcn-section h3 { margin: var(--rcn-space-4) 0 var(--rcn-space-2); }
+.fl { display: block; margin: 0 0 var(--rcn-space-1); font-weight: 600; }
+.rcn-input { width: 100%; box-sizing: border-box; }
+textarea.rcn-input { resize: vertical; min-height: 72px; }
+.boxes { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2) var(--rcn-space-4); }
+.boxes label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+@media (max-width: 600px) { .boxes { row-gap: 0; } .boxes label { min-height: 44px; } }
+.boxes .del { border: 0; background: none; color: var(--rcn-text-muted); cursor: pointer; padding: 0 2px; display: inline-flex; }
+.boxes .del .rcn-icon { width: 16px; height: 16px; }
+details { margin-top: var(--rcn-space-4); border-top: 1px solid var(--rcn-border); padding-top: var(--rcn-space-3); }
+summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: var(--rcn-space-2); font: 600 16px/24px var(--rcn-font-sans); }
+summary::-webkit-details-marker { display: none; }
+summary .rcn-icon { width: 20px; height: 20px; transition: transform 0.15s; }
+details[open] > summary .rcn-icon { transform: rotate(180deg); }
+.topics { display: grid; grid-template-columns: auto 1fr auto; gap: 4px var(--rcn-space-2); margin-top: var(--rcn-space-3); font-size: 14px; align-items: center; }
+.topics label { display: contents; cursor: pointer; }
+.topics .mb { color: var(--rcn-text-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.save { display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
+.save .rcn-input { flex: 1; }
+.opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
+.pair { display: flex; gap: var(--rcn-space-2); }
+.unit { position: relative; flex: 1; }
+.unit .rcn-input { padding-right: 44px; }
+.unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--rcn-text-muted); pointer-events: none; }
+.go { display: flex; align-items: center; gap: var(--rcn-space-3); flex-wrap: wrap; margin-top: var(--rcn-space-4); }
+#estimate { color: var(--rcn-text-muted); font-style: italic; }
+#estimate.fast { color: var(--rcn-orange); }
+.msg { margin-top: var(--rcn-space-2); }
+.msg:empty { display: none; }
+.err { color: var(--rcn-error); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--rcn-space-2); margin: var(--rcn-space-3) 0; }
+.tile { background: var(--rcn-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2) var(--rcn-space-3); }
+.tile small { display: block; color: var(--rcn-text-muted); }
+.tile b { font-size: 20px; font-variant-numeric: tabular-nums; }
+table.counts { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: var(--rcn-space-3); }
+table.counts th { text-align: left; color: var(--rcn-text-muted); font-weight: 600; }
+table.counts td, table.counts th { padding: 4px 6px; border-bottom: 1px solid var(--rcn-border); }
+table.counts td.n, table.counts th.n { text-align: right; font-variant-numeric: tabular-nums; }
+table.counts tr.none td { opacity: 0.45; }
+.live-head { display: flex; align-items: center; gap: var(--rcn-space-3); flex-wrap: wrap; }
+</style>
+<script src="ui/bags.js?v={{asset}}"></script>
+</head>
+<body>
+<header class="rcn-header">
+  <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
+  <h1 class="rcn-title">Data Capture</h1>
+  <span class="rcn-spacer"></span>
+  <span id="free"></span>
+</header>
+<main>
+  <section class="rcn-section" id="setup">
+    <label class="fl" for="name">Name</label>
+    <input class="rcn-input" id="name" maxlength="64" autocomplete="off" spellcheck="false">
+    <h3>Presets</h3>
+    <div class="boxes" id="presets"></div>
+    <h3>Sensors</h3>
+    <div class="boxes" id="sensors"></div>
+    <h3>Actuators</h3>
+    <div class="boxes" id="actuators"></div>
+    <details id="more">
+      <summary>More topics <svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#chevron-down"/></svg></summary>
+      <div class="topics" id="topics"></div>
+      <div class="save">
+        <input class="rcn-input" id="presetname" placeholder="Preset name" maxlength="40" autocomplete="off" aria-label="Preset name">
+        <button class="rcn-btn quiet" id="presetsave">Save preset</button>
+      </div>
+      <div class="msg err" id="preseterror" role="alert"></div>
+    </details>
+    <h3>Floor</h3>
+    <input class="rcn-input" id="floor" list="floors" maxlength="60" placeholder="Such as carpet" autocomplete="off" aria-label="Floor">
+    <datalist id="floors"><option value="carpet"><option value="wood floor"><option value="tile"><option value="concrete"></datalist>
+    <h3>Recording Notes</h3>
+    <textarea class="rcn-input" id="notes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
+    <details id="options">
+      <summary>Options <svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#chevron-down"/></svg></summary>
+      <div class="opts">
+        <div><label class="fl" for="storage">Storage</label>
+          <select class="rcn-input" id="storage"><option value="mcap">MCAP</option><option value="sqlite3">SQLite</option></select></div>
+        <div><label class="fl" for="compression">Compression</label>
+          <select class="rcn-input" id="compression"><option value="none">None</option><option value="lz4">LZ4</option></select></div>
+        <div><label class="fl" for="splitsize">Split every</label>
+          <div class="pair"><div class="unit"><input class="rcn-input" id="splitsize" type="number" min="1" inputmode="decimal" aria-label="Split every, megabytes"><span>MB</span></div>
+            <div class="unit"><input class="rcn-input" id="splittime" type="number" min="1" inputmode="decimal" aria-label="Split every, minutes"><span>min</span></div></div></div>
+        <div><label class="fl" for="stoptime">Stop after</label>
+          <div class="pair"><div class="unit"><input class="rcn-input" id="stoptime" type="number" min="1" inputmode="decimal" aria-label="Stop after, minutes"><span>min</span></div>
+            <div class="unit"><input class="rcn-input" id="stopsize" type="number" min="0.1" step="0.1" inputmode="decimal" aria-label="Stop after, gigabytes"><span>GB</span></div></div></div>
+        <div><label class="fl" for="exclude">Exclude</label>
+          <input class="rcn-input" id="exclude" placeholder="Pattern, such as /camera" autocomplete="off" spellcheck="false"></div>
+      </div>
+    </details>
+    <div class="go">
+      <button class="rcn-btn primary" id="start"></button>
+      <span id="estimate"></span>
+    </div>
+    <div class="msg rcn-muted" id="ended"></div>
+    <div class="msg err" id="error" role="alert"></div>
+  </section>
+  <section class="rcn-section" id="live" hidden>
+    <div class="live-head">
+      <button class="rcn-btn danger" id="stop"></button>
+      <span id="owner"></span>
+      <b id="livename"></b>
+    </div>
+    <div class="tiles" id="tiles"></div>
+    <div id="livenotes">
+      <h3>Floor</h3>
+      <input class="rcn-input" id="lfloor" list="floors" maxlength="60" placeholder="Such as carpet" autocomplete="off" aria-label="Floor">
+      <h3>Recording Notes</h3>
+      <textarea class="rcn-input" id="lnotes" maxlength="500" placeholder="Notes (experiment details, terrain, obstacles, environment, etc.)" aria-label="Recording Notes"></textarea>
+    </div>
+    <table class="counts"><thead><tr><th>Topic</th><th class="n">Messages</th><th class="n">Hz</th></tr></thead><tbody id="counts"></tbody></table>
+    <div class="msg err" id="liveerror" role="alert"></div>
+  </section>
+</main>
+<script>
+'use strict';
+const { $, esc, icon, setHtml, store, pill } = RcnUi;
+const GROUPS_KEY = 'rcn-capture-groups';
+const TOPICS_KEY = 'rcn-capture-topics';
+const SD_MBPS = 30;
+const SECTIONS = { preset: 'presets', sensor: 'sensors', actuator: 'actuators' };
+let view = null;
+let topicList = [];
+const picked = new Set(JSON.parse(store.get(TOPICS_KEY, '[]')));
+const groupsPicked = new Set(JSON.parse(store.get(GROUPS_KEY, '["state","lidar"]')));
+let busy = false;
+let defaultsSet = false;
+
+const { clock, post } = RcnBags;
+const size = (b) => (b === null || b === undefined ? '' : RcnBags.sizeOf(b));
+
+$('start').innerHTML = `${icon('record')}Start`;
+$('stop').innerHTML = `${icon('stop')}Stop`;
+
+const groups = () => (view ? view.groups : []);
+
+function chosenTopics() {
+  const out = [];
+  for (const g of groups()) if (groupsPicked.has(g.id)) for (const t of g.topics) if (!out.includes(t)) out.push(t);
+  for (const t of picked) if (!out.includes(t)) out.push(t);
+  return out;
+}
+
+function estimate() {
+  let mbps = 0;
+  const covered = new Set();
+  for (const g of groups()) if (groupsPicked.has(g.id)) { mbps += g.mbps; g.topics.forEach((t) => covered.add(t)); }
+  for (const t of picked) {
+    if (covered.has(t)) continue;
+    const row = topicList.find((r) => r.name === t);
+    if (row && row.mbps) mbps += row.mbps;
+  }
+  return mbps;
+}
+
+function rate(mbps) {
+  const perMin = mbps * 60;
+  return `~${perMin < 10 ? perMin.toFixed(1) : Math.round(perMin)} MB/min`;
+}
+
+function box(g) {
+  const del = g.user ? `<button class="del" data-del="${esc(g.id)}" aria-label="Delete ${esc(g.name)}" data-tip="Delete preset">${icon('trash')}</button>` : '';
+  return `<span><label data-tip="${esc(g.topics.join(', '))}"><input type="checkbox" data-group="${esc(g.id)}"`
+    + `${groupsPicked.has(g.id) ? ' checked' : ''}>${esc(g.name)}</label>${del}</span>`;
+}
+
+function renderGroups() {
+  for (const [kind, id] of Object.entries(SECTIONS)) {
+    setHtml(id, groups().filter((g) => g.kind === kind).map(box).join(''));
+  }
+}
+
+function renderTopics() {
+  setHtml('topics', topicList.map((t) => `<label data-tip="${esc(t.type)}">`
+    + `<input type="checkbox" data-topic="${esc(t.name)}"${picked.has(t.name) ? ' checked' : ''}>`
+    + `<span>${esc(t.name)}</span><span class="mb">${t.mbps ? `${t.mbps} MB/s` : ''}</span></label>`).join(''));
+  renderSave();
+}
+
+function renderSave() {
+  $('presetsave').disabled = !$('presetname').value.trim() || !chosenTopics().length;
+}
+
+function renderSetup() {
+  const mbps = estimate();
+  const any = chosenTopics().length > 0;
+  const est = $('estimate');
+  est.textContent = any ? rate(mbps) : '';
+  const fast = view.space.sd && mbps > SD_MBPS;
+  est.classList.toggle('fast', fast);
+  if (fast) est.dataset.tip = 'Faster than the SD card writes'; else delete est.dataset.tip;
+  const holder = view.recording;
+  $('start').disabled = busy || !any || !!holder;
+  const wrap = $('start').parentElement;
+  if (holder) wrap.dataset.tip = `Recording by ${holder.owner_name}`; else delete wrap.dataset.tip;
+  const last = view.last;
+  const recent = last && last.ended && Date.now() / 1000 - last.ended < 600;
+  const word = recent ? view.endings[last.reason] : '';
+  $('ended').textContent = word ? word[0].toUpperCase() + word.slice(1) : '';
+  if (!defaultsSet) {
+    $('storage').value = view.defaults.storage;
+    $('compression').value = view.defaults.compression;
+    defaultsSet = true;
+  }
+  renderSave();
+}
+
+const tile = (label, value) => `<div class="tile"><small>${esc(label)}</small><b>${esc(value)}</b></div>`;
+
+function renderLive() {
+  const r = view.recording;
+  $('live').hidden = !r;
+  if (!r) return;
+  $('stop').disabled = busy || !!r.lease_only;
+  const head = $('stop').parentElement;
+  if (r.lease_only) head.dataset.tip = `Recording by ${r.owner_name}`; else delete head.dataset.tip;
+  setHtml('owner', r.owner === 'capture' ? '' : pill('off', r.owner_name));
+  $('livename').textContent = r.name || '';
+  $('livenotes').hidden = !!r.lease_only;
+  if (r.lease_only) { setHtml('tiles', ''); setHtml('counts', ''); return; }
+  const tiles = [['Time', clock(r.elapsed_sec)], ['Size', size(r.size_bytes)],
+    ['Rate', `${size(r.rate_bytes_per_sec)}/s`], ['Free', size(r.free_bytes)]];
+  if (r.seconds_to_floor !== null && r.seconds_to_floor !== undefined) tiles.push(['Left', clock(r.seconds_to_floor)]);
+  tiles.push(['Files', String(r.files)]);
+  if (r.asked) tiles.push(['Topics', `${r.subscribed} of ${r.asked}`]);
+  setHtml('tiles', tiles.map(([k, v]) => tile(k, v)).join(''));
+  setHtml('counts', (r.topic_counts || []).map((c) => `<tr class="${c.messages ? '' : 'none'}"${c.messages ? '' : ' data-tip="No messages"'}>`
+    + `<td>${esc(c.topic)}</td><td class="n">${c.messages}</td>`
+    + `<td class="n">${c.hz === null || c.hz === undefined ? '' : c.hz.toFixed(1)}</td></tr>`).join(''));
+  if (document.activeElement !== $('lnotes')) $('lnotes').value = r.notes || '';
+  if (document.activeElement !== $('lfloor')) $('lfloor').value = r.surface || '';
+}
+
+function render() {
+  if (!view) return;
+  const free = view.space.free_bytes;
+  setHtml('free', free === null ? '' : pill(view.space.low ? 'warn' : 'off', `${size(free)} free`));
+  renderGroups();
+  renderSetup();
+  renderLive();
+  $('setup').hidden = !!view.recording;
+}
+
+async function poll() {
+  try {
+    view = await (await fetch('api/state')).json();
+  } catch (err) {
+    return;
+  }
+  for (const id of [...groupsPicked]) if (!view.groups.some((g) => g.id === id)) groupsPicked.delete(id);
+  render();
+}
+
+async function loadTopics() {
+  try {
+    topicList = (await (await fetch('api/topics')).json()).topics || [];
+  } catch (err) {
+    topicList = [];
+  }
+  renderTopics();
+  if (view) renderSetup();
+}
+
+function onGroups(e) {
+  const del = e.target.closest('[data-del]');
+  if (del && e.type === 'click') {
+    e.preventDefault();
+    const g = groups().find((x) => x.id === del.dataset.del);
+    if (!g || !confirm(`Delete ${g.name}?`)) return;
+    post('api/preset/delete', { id: g.id }).then(poll).catch(() => {});
+    return;
+  }
+  const id = e.target.dataset && e.target.dataset.group;
+  if (!id || e.type !== 'change') return;
+  if (e.target.checked) groupsPicked.add(id); else groupsPicked.delete(id);
+  store.set(GROUPS_KEY, JSON.stringify([...groupsPicked]));
+  renderSetup();
+}
+for (const id of Object.values(SECTIONS)) {
+  $(id).addEventListener('change', onGroups);
+  $(id).addEventListener('click', onGroups);
+}
+$('topics').addEventListener('change', (e) => {
+  const t = e.target.dataset.topic;
+  if (!t) return;
+  if (e.target.checked) picked.add(t); else picked.delete(t);
+  store.set(TOPICS_KEY, JSON.stringify([...picked]));
+  renderSetup();
+});
+$('more').addEventListener('toggle', () => { if ($('more').open) loadTopics(); });
+$('presetname').addEventListener('input', renderSave);
+
+$('presetsave').onclick = async () => {
+  $('preseterror').textContent = '';
+  $('presetsave').disabled = true;
+  try {
+    const res = await post('api/preset', { name: $('presetname').value, topics: chosenTopics() });
+    if (res.ok) {
+      $('presetname').value = '';
+      picked.clear();
+      store.set(TOPICS_KEY, '[]');
+      renderTopics();
+    } else $('preseterror').textContent = res.message;
+  } catch (err) {
+    $('preseterror').textContent = 'Could not save the preset';
+  }
+  await poll();
+};
+
+const num = (id) => { const v = parseFloat($(id).value); return v > 0 ? v : null; };
+
+$('start').onclick = async () => {
+  busy = true;
+  $('error').textContent = '';
+  render();
+  const ids = [...groupsPicked].filter((g) => groups().some((x) => x.id === g));
+  const covered = new Set(groups().filter((g) => groupsPicked.has(g.id)).flatMap((g) => g.topics));
+  const body = {
+    name: $('name').value, groups: ids, topics: [...picked].filter((t) => !covered.has(t)),
+    notes: $('notes').value, surface: $('floor').value,
+    storage: $('storage').value, compression: $('compression').value, exclude: $('exclude').value,
+    split_size: num('splitsize') ? `${num('splitsize')}mb` : '',
+    split_time: num('splittime') ? `${num('splittime')}m` : '',
+    stop_after: num('stoptime') ? `${num('stoptime')}m` : '',
+    stop_size: num('stopsize') ? `${num('stopsize')}gb` : '',
+  };
+  try {
+    const res = await post('api/start', body);
+    // The next recording may be on another floor.
+    if (res.ok) $('floor').value = ''; else $('error').textContent = res.message;
+  } catch (err) {
+    $('error').textContent = 'Could not start';
+  }
+  busy = false;
+  await poll();
+};
+
+$('stop').onclick = async () => {
+  const r = view && view.recording;
+  if (!r) return;
+  if (r.owner !== 'capture') {
+    const ask = r.owner === 'cli' ? 'Stop the command line recording?' : `Stop the ${r.owner_name}'s recording?`;
+    if (!confirm(ask)) return;
+  }
+  busy = true;
+  $('liveerror').textContent = '';
+  render();
+  try {
+    const res = await post('api/stop', {});
+    if (!res.ok) $('liveerror').textContent = res.message;
+  } catch (err) {
+    $('liveerror').textContent = 'Could not stop';
+  }
+  busy = false;
+  await poll();
+};
+
+$('lnotes').addEventListener('change', () => post('api/note', { notes: $('lnotes').value }).catch(() => {}));
+$('lfloor').addEventListener('change', () => post('api/note', { surface: $('lfloor').value }).catch(() => {}));
+
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>

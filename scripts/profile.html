@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,8 +7,15 @@
 <link rel="stylesheet" href="ui/rcn.css?v={{asset}}">
 <script src="ui/ui.js?v={{asset}}"></script>
 <script src="ui/profile_nav.js?v={{asset}}"></script>
+<script src="ui/api.js?v={{asset}}"></script>
+<script src="ui/charts.js?v={{asset}}"></script>
+<script src="ui/lidar.js?v={{asset}}"></script>
+<script src="ui/body3d.js?v={{asset}}"></script>
+<script src="ui/part_views.js?v={{asset}}"></script>
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
+<script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <script type="importmap">
@@ -36,19 +43,57 @@ main > .rcn-override { margin: var(--rcn-space-3) var(--rcn-space-3) 0; flex: no
 #grip { width: 6px; flex: none; cursor: col-resize; background: var(--rcn-border); touch-action: none; }
 #grip:hover, #grip.drag { background: var(--rcn-accent); }
 body.panel-hidden #panel, body.panel-hidden #grip { display: none; }
-#panel h2 { font-size: 20px; line-height: 28px; margin: 0 0 var(--rcn-space-2); }
+#pick { width: 100%; max-width: none; margin-bottom: var(--rcn-space-4); font-weight: 600; }
+#what { margin: 0 0 var(--rcn-space-3); }
+#what:empty { display: none; }
+#more { margin-top: var(--rcn-space-4); border-top: 1px solid var(--rcn-border); padding-top: var(--rcn-space-3); }
+#more > summary { font-weight: 600; }
+/* A part without a live view: its details, with nothing to fold. */
+#more.flat { margin-top: 0; border-top: 0; padding-top: 0; }
+#more.flat > summary { display: none; }
 #panel h3 { font: 600 15px/22px var(--rcn-font-sans); margin: var(--rcn-space-4) 0 var(--rcn-space-1); }
 #panel table { width: 100%; border-collapse: collapse; font-size: 14px; }
 #panel td { padding: 2px 0; vertical-align: top; }
 #panel td:first-child { padding-right: var(--rcn-space-3); }
 #panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #panel td.ok, #panel td.bad { white-space: nowrap; }
-#panel .rcn-btn { margin-top: var(--rcn-space-3); }
-.parts { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-2); }
-.ok { color: #6fd08c; } .bad { color: var(--rcn-led-red); }
+#panel summary { cursor: pointer; font-size: 14px; }
+#panel code { font-size: 13px; overflow-wrap: anywhere; }
+/* Live views (web/part_views.js). */
+#live .rcn-chart { height: 150px; }
+#live figure { margin: 0 0 var(--rcn-space-3); }
+#live figcaption { font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); margin-top: var(--rcn-space-1); }
+#live img.stale { opacity: 0.35; }
+#live .rcn-zoombox { max-width: 420px; margin: 0 auto; }
+#live .pread { display: flex; flex-wrap: wrap; gap: var(--rcn-space-1) var(--rcn-space-4); margin: var(--rcn-space-2) 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+#live .pchecks { display: flex; flex-wrap: wrap; gap: var(--rcn-space-1) var(--rcn-space-4); margin: var(--rcn-space-2) 0; }
+#live .pread small { color: var(--rcn-text-muted); font-size: 14px; font-weight: 500; }
+#live .body3d { position: relative; height: 240px; background: var(--rcn-bg); border-radius: var(--rcn-radius-md); overflow: hidden; cursor: grab; touch-action: none; }
+#live .body3d canvas { width: 100%; height: 100%; display: block; }
+#live .read { position: absolute; left: 8px; bottom: 6px; display: flex; gap: var(--rcn-space-3); font: 600 13px/18px var(--rcn-font-sans); font-variant-numeric: tabular-nums; pointer-events: none; }
+#live .read small { color: var(--rcn-text-muted); font-weight: 500; }
+#live .pseg { display: flex; gap: var(--rcn-space-2); margin: var(--rcn-space-3) 0; }
+#live .pseg .rcn-btn { flex: 1; justify-content: center; }
+#live .compass { display: block; width: 100%; height: 176px; }
+#live .wheels { display: block; width: 100%; height: 130px; }
+#live .steer { appearance: none; width: 100%; height: 36px; margin: 0; background: none; cursor: grab; touch-action: none; }
+#live .steer::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--rcn-steel); }
+#live .steer::-moz-range-track { height: 6px; border-radius: 3px; background: var(--rcn-steel); }
+#live .steer::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; margin-top: -10px; border: 0; border-radius: 50%; background: var(--rcn-accent); }
+#live .steer::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--rcn-accent); }
+#live .pnote { min-height: 26px; color: var(--rcn-gold); font-weight: 600; }
+#live .dots { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; padding: 8px; background: #0e0c0c; border-radius: var(--rcn-radius-sm); max-width: 560px; touch-action: none; user-select: none; }
+#live .dots span { aspect-ratio: 1; border-radius: 50%; background: #3a100e; cursor: pointer; }
+#live .dots span.on { background: #ff3020; }
+#live .leds { display: grid; grid-template-columns: repeat(21, 1fr); gap: 3px; padding: 8px; background: #0e0c0c; border-radius: var(--rcn-radius-sm); max-width: 560px; touch-action: none; user-select: none; }
+#live .leds span { height: 24px; border-radius: 3px; background: #000; box-shadow: inset 0 0 0 1px #444; cursor: pointer; }
+#live .ptext { display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
+#live .ptext .rcn-input { flex: 1; min-width: 0; }
+#live input[type=color] { width: 44px; height: 36px; border: 1px solid var(--rcn-border); border-radius: var(--rcn-radius-sm); background: var(--rcn-bg); padding: 2px; }
+.ok { color: #6fd08c; } .bad { color: var(--rcn-error); }
 @media (max-width: 760px) {
   #work { flex-direction: column-reverse; }
-  #stage { flex: none; height: 55vh; }
+  #stage { flex: none; height: 38vh; }
   #panel { width: auto; max-width: none; flex: 1; border-top: 1px solid var(--rcn-border); }
   #grip { display: none; }
 }
@@ -57,13 +102,18 @@ body.panel-hidden #panel, body.panel-hidden #grip { display: none; }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title" id="title">Car Profile</span>
+  <h1 class="rcn-title" id="title">Car Profile</h1>
   <span class="rcn-spacer"></span>
   <button class="rcn-btn quiet small" id="paneltoggle" aria-label="Show or hide the details" title="Details"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#info"/></svg></button>
 </header>
 <main>
   <div id="work">
-    <aside id="panel"></aside>
+    <aside id="panel">
+      <select id="pick" class="rcn-input" aria-label="Part"></select>
+      <div id="what"></div>
+      <div id="live"></div>
+      <details id="more"><summary>Details</summary><div id="facts"></div></details>
+    </aside>
     <div id="grip" role="separator" aria-label="Resize the details"></div>
     <div id="stage">
       <div id="loading"><div class="bar" role="progressbar" aria-label="Car model"><i id="loadfill"></i></div></div>
@@ -120,55 +170,62 @@ const DECKS = [['deck_top', 'Top'], ['deck_middle', 'Middle'], ['deck_bottom', '
 const HIGHLIGHT = new THREE.Color(0xf49a4b);
 
 let car = {}, names = { parts: {}, aliases: {}, structures: {}, extra: [] };
-let selected = null, timer = null;
+let selected = null, timer = null, view = null;
 const highlighted = [];
 
 function fmt(v) {
-  if (v === null || v === undefined || v === '') return '-';
-  if (Array.isArray(v)) return v.map(fmt).join(', ');
-  if (typeof v === 'number') return Math.abs(v) >= 100 ? v.toFixed(1) : v.toPrecision(4).replace(/\.?0+$/, '');
-  if (typeof v === 'object') return Object.entries(v).map(([k, x]) => `${k} ${fmt(x)}`).join(', ');
-  return String(v);
+  if (v && typeof v === 'object' && !Array.isArray(v)) return Object.entries(v).map(([k, x]) => `${k} ${fmt(x)}`).join(', ');
+  return num(v);
 }
-const { keyLabel, cap: word } = window.RcnUi;
+const { keyLabel, keyValue, num } = window.RcnUi;
+const isMap = (v) => v && typeof v === 'object' && !Array.isArray(v);
 function rows(obj) {
-  return '<table>' + Object.entries(obj).map(([k, v]) => `<tr><td>${esc(keyLabel(k))}</td><td>${esc(fmt(v))}</td></tr>`).join('') + '</table>';
+  return '<table>' + Object.entries(obj).map(([k, v]) =>
+    `<tr><td>${esc(keyLabel(k))}</td><td>${esc(isMap(v) ? fmt(v) : keyValue(k, v))}</td></tr>`).join('') + '</table>';
 }
 
+// A long table opens on a press; the choice stays while the panel refreshes.
+const LONG = 8, opened = new Set();
+function values(name, obj) {
+  const n = Object.keys(obj).length;
+  if (n <= LONG) return rows(obj);
+  return `<details data-list="${esc(name)}"${opened.has(name) ? ' open' : ''}><summary>${n} values</summary>${rows(obj)}</details>`;
+}
+// The firmware's main facts, then every key as the firmware names it.
+const FIRMWARE = { 'fw.version': 'Version', 'fw.label': 'Label', 'fw.git': 'Commit', 'cal.source': 'Speed constants' };
+function firmwareRows(fw) {
+  const main = Object.entries(FIRMWARE).filter(([k]) => fw[k]).map(([k, label]) => [label, fw[k]]);
+  return rows(Object.fromEntries(main)) + `<details data-list="firmware"${opened.has('firmware') ? ' open' : ''}><summary>${Object.keys(fw).length} values</summary><table>`
+    + Object.entries(fw).map(([k, v]) => `<tr><td><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('') + '</table></details>';
+}
+
+const CAL_WORD = { calibrated: 'Calibrated', stock: 'Stock values', default: 'Not calibrated' };
+const CAL_CLASS = { calibrated: 'ok', stock: 'ok', default: 'bad' };
 function carPanel() {
-  const head = car.nickname ? `${car.hostname} (${car.nickname})` : car.hostname;
-  $('title').textContent = head || 'Car Profile';
   const cal = car.calibration.map((r) =>
-    `<tr><td>${esc(r.label)}</td><td class="${r.state === 'calibrated' ? 'ok' : 'bad'}">${esc(word(r.state))}</td></tr>`).join('');
-  const parts = Object.entries(names.parts).map(([id, label]) =>
-    `<button class="rcn-btn quiet small" data-part="${id}">${esc(label)}</button>`).join('')
-    + names.extra.map((p) => `<button class="rcn-btn quiet small" data-part="${p.id}">${esc(p.label)}</button>`).join('');
-  $('panel').innerHTML = `<h2>${esc(car.name || 'This car')}</h2>
-    ${rows({ Hostname: car.hostname, Nickname: car.nickname, 'Car number': car.id,
-             'Access point': car.ap.ssid, 'Car address': car.ap.ip,
+    `<tr><td>${esc(r.label)}</td><td class="${CAL_CLASS[r.state]}">${esc(CAL_WORD[r.state])}</td></tr>`).join('');
+  $('facts').innerHTML = `${rows({ Name: car.name, Hostname: car.hostname, Nickname: car.nickname, 'Car number': car.id,
+             'Access point': car.ap.ssid, 'Access point address': car.ap.ip,
              Driver: car.about.driver, Firmware: car.about.firmware })}
-    <h3>Calibration</h3><table>${cal}</table>
-    <h3>Parts</h3>
-    <div class="parts">${parts}</div>`;
-  for (const b of $('panel').querySelectorAll('[data-part]')) b.addEventListener('click', () => select(b.dataset.part));
+    <h3>Calibration</h3><table>${cal}</table>`;
 }
 
 function partPanel(p) {
-  let html = `<h2>${esc(p.label)}</h2><div>${esc(p.what)}</div>`;
-  if (p.deck) html += `<div class="rcn-small rcn-muted">${esc(p.deck[0].toUpperCase() + p.deck.slice(1))} deck</div>`;
+  $('what').textContent = p.what;
+  let html = '';
   if (p.topics.length) {
     html += '<h3>Data</h3><table>' + p.topics.map((t) =>
       `<tr><td>${esc(t.topic)}${t.type ? `<br><span class="rcn-muted">${esc(t.type)}</span>` : ''}</td>
        <td class="${t.hz ? 'ok' : 'bad'}">${t.hz ? t.hz.toFixed(1) + ' Hz' : 'No reading'}</td></tr>`).join('') + '</table>';
   }
   for (const c of p.calibration) {
-    const said = c.state === 'calibrated' ? `Calibrated ${c.detail}` : word(c.detail || c.state);
-    html += `<h3>${esc(c.label)}</h3><div class="rcn-small ${c.state === 'calibrated' ? 'ok' : 'bad'}">${esc(said)}</div>`;
-    if (Object.keys(c.values).length) html += rows(c.values);
+    const said = c.state === 'default' ? CAL_WORD.default : `${CAL_WORD[c.state]} ${c.detail}`;
+    html += `<h3>${esc(c.label)}</h3><div class="rcn-small ${CAL_CLASS[c.state]}">${esc(said)}</div>`;
+    if (Object.keys(c.values).length) html += values(c.key, c.values);
   }
   if (Object.keys(p.frames).length) html += '<h3>Position on the car</h3>' + rows(p.frames);
   if (Object.keys(p.record).length) html += '<h3>Car record</h3>' + rows(p.record);
-  if (p.firmware && Object.keys(p.firmware).length) html += '<h3>Firmware</h3>' + rows(p.firmware);
+  if (p.firmware && Object.keys(p.firmware).length) html += '<h3>Firmware</h3>' + firmwareRows(p.firmware);
   if (p.power && Object.keys(p.power).length) html += '<h3>Power</h3>' + rows(p.power);
   else if (p.power) html += '<h3>Power</h3><div class="rcn-small rcn-muted">No reading</div>';
   if (p.system) {
@@ -176,42 +233,74 @@ function partPanel(p) {
     html += '<h3>System</h3>' + rows({ 'Chip temperature (\u00b0C)': s.soc_temp_c, 'ARM clock (MHz)': s.arm_mhz,
       'ARM maximum (MHz)': s.arm_max_mhz });
   }
-  html += '<button class="rcn-btn quiet small" id="back">Back to the car</button>';
-  $('panel').innerHTML = html;
-  $('back').addEventListener('click', () => select(null));
+  $('facts').innerHTML = html;
+  for (const d of $('facts').querySelectorAll('details')) {
+    d.addEventListener('toggle', () => { if (d.open) opened.add(d.dataset.list); else opened.delete(d.dataset.list); });
+  }
 }
 
-async function poll() {
-  if (!selected) return;
-  try {
-    const r = await fetch(`api/part?id=${encodeURIComponent(selected)}`);
-    if (r.ok) partPanel(await r.json());
-  } catch (e) { /* the next poll tries again */ }
-  if (selected) timer = setTimeout(poll, 1000);
+// The part's rates are read only while its details are open.
+async function poll(id, once) {
+  clearTimeout(timer);
+  if (id !== selected || !id) return;
+  if ((once || $('more').open) && !document.hidden) {
+    try {
+      const r = await fetch(`api/part?id=${encodeURIComponent(id)}`);
+      if (r.ok && id === selected) partPanel(await r.json());
+    } catch (e) { /* the next poll tries again */ }
+  }
+  if (id === selected) { clearTimeout(timer); timer = setTimeout(() => poll(id, false), 1000); }
+}
+$('more').addEventListener('toggle', () => { if ($('more').open) poll(selected, true); });
+
+// Every part in one list, by deck; the parts the model does not show come last.
+function buildPicker() {
+  const option = ([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`;
+  const group = (label, list) => (list.length ? `<optgroup label="${esc(label)}">${list.map(option).join('')}</optgroup>` : '');
+  $('pick').innerHTML = '<option value="">Car Profile</option>'
+    + DECKS.map(([deck, label]) => group(`${label} deck`, Object.entries(names.parts).filter(([id]) => `deck_${names.decks[id]}` === deck))).join('')
+    + group('Inside', names.extra.map((p) => [p.id, p.label]));
+  $('pick').addEventListener('change', () => select($('pick').value || null));
 }
 
 function select(id) {
+  if (id && id === selected) return;
   clearTimeout(timer);
+  if (view) { view.close(); view = null; }
   selected = id;
   highlight(id);
-  if (id) poll(); else carPanel();
+  $('pick').value = id || '';
+  if ($('pick').selectedIndex < 0) $('pick').value = '';
+  $('panel').scrollTop = 0;
+  $('what').textContent = '';
+  $('facts').innerHTML = '';
+  const kind = id && names.views[id];
+  $('more').open = !kind;
+  $('more').classList.toggle('flat', !kind);
+  if (kind) view = window.RcnPartViews.open($('live'), id, kind);
+  if (id) poll(id, true); else carPanel();
 }
 
 // ---- 3D view ----
 const stage = $('stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// A browser without WebGL shows the details alone.
+let renderer = null;
+try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch (e) { /* start() says so */ }
+const canvas = renderer ? renderer.domElement : document.createElement('canvas');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(getComputedStyle(document.body).getPropertyValue('--rcn-code-bg').trim() || '#232228');
 const camera = new THREE.PerspectiveCamera(40, 1, 0.02, 5);
 camera.position.set(0.55, 0.45, 0.55);
-const controls = new OrbitControls(camera, renderer.domElement);
+const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 controls.minDistance = 0.1;
 controls.maxDistance = 2.5;
-renderer.toneMapping = THREE.NeutralToneMapping;
-// Metal parts reflect their surroundings; with none they render near black.
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+if (renderer) {
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  // Metal parts reflect their surroundings; with none they render near black.
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+}
 scene.add(new THREE.HemisphereLight(0xffffff, 0x444455, 0.8));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(1, 2, 1.5);
@@ -219,6 +308,7 @@ scene.add(sun);
 let root = null;
 
 function resize() {
+  if (!renderer) return;
   const w = stage.clientWidth, h = stage.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / Math.max(h, 1);
@@ -257,15 +347,25 @@ function highlight(id) {
 
 const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();
 let down = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
-renderer.domElement.addEventListener('pointerup', (e) => {
+canvas.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
+canvas.addEventListener('pointerup', (e) => {
   if (!down || !root || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-  const rect = renderer.domElement.getBoundingClientRect();
+  select(partAt(e));
+});
+// The pointer shows which parts open.
+let looked = 0;
+canvas.addEventListener('pointermove', (e) => {
+  if (!root || e.buttons || e.timeStamp - looked < 100) return;
+  looked = e.timeStamp;
+  canvas.style.cursor = partAt(e) ? 'pointer' : '';
+});
+function partAt(e) {
+  const rect = canvas.getBoundingClientRect();
   pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
   ray.setFromCamera(pointer, camera);
-  const hit = ray.intersectObject(root, true).find((h) => h.object.visible && visibleChain(h.object));
-  select(hit ? partOf(hit.object) : null);
-});
+  const hit = ray.intersectObject(root, true).find((h) => visibleChain(h.object));
+  return hit ? partOf(hit.object) : null;
+}
 function visibleChain(o) { for (; o; o = o.parent) if (!o.visible) return false; return true; }
 
 function layerButtons() {
@@ -289,12 +389,18 @@ function frame() {
 
 async function start() {
   [car, names] = await Promise.all([fetch('api/car').then((r) => r.json()), fetch('api/parts').then((r) => r.json())]);
-  carPanel();
+  buildPicker();
+  $('title').textContent = car.nickname ? `${car.hostname} (${car.nickname})` : car.hostname || 'Car Profile';
+  select(null);
   if (!car.model) {
     $('loading').textContent = 'No car model on this car.';
     return;
   }
-  stage.prepend(renderer.domElement);
+  if (!renderer) {
+    $('loading').textContent = 'This browser cannot show the 3D model.';
+    return;
+  }
+  stage.prepend(canvas);
   resize();
   new GLTFLoader().load('model', (gltf) => {
     root = gltf.scene;
@@ -304,6 +410,7 @@ async function start() {
     controls.target.copy(box.getCenter(new THREE.Vector3()));
     $('loading').remove();
     layerButtons();
+    highlight(selected);
     frame();
   }, (p) => {
     if (p.total) $('loadfill').style.width = `${Math.round((100 * p.loaded) / p.total)}%`;

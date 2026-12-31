@@ -589,6 +589,10 @@ class TestDashboardScript:
         'teleop_dashboard': ('racecar-webteleop', '8081'),
         'linefollow_dashboard': ('racecar-linefollow', '8082'),
         'wallfollow_dashboard': ('racecar-wallfollow', '8083'),
+        'markerfollow_dashboard': ('racecar-markerfollow', '8096'),
+        'carfollow_dashboard': ('racecar-carfollow', '8094'),
+        'instructionfollow_dashboard': ('racecar-instructionfollow', '8095'),
+        'modules_dashboard': ('racecar-modules', '8097'),
         'camlabel_dashboard': ('racecar-camlabel', '8085'),
     }
 
@@ -597,7 +601,7 @@ class TestDashboardScript:
         return self.SCRIPT.read_text()
 
     def test_never_enables_or_starts(self, text):
-        # All three publish /drive; enabling them all would put three
+        # Five of them publish /drive; enabling them all would put five
         # publishers on the mux at boot.
         assert 'systemctl enable' not in text
         assert 'systemctl start' not in text
@@ -673,7 +677,16 @@ class TestDashboardScript:
             assert retired in flake8
             assert retired in pep257
             assert pyproject.count(retired) == 3  # black, ruff, mypy
-        for shipped in ('teleop', 'linefollow', 'wallfollow', 'camlabel'):
+        for shipped in (
+            'teleop',
+            'linefollow',
+            'wallfollow',
+            'markerfollow',
+            'carfollow',
+            'instructionfollow',
+            'modules',
+            'camlabel',
+        ):
             assert f'{shipped}_dashboard' not in flake8 + pep257 + pyproject
 
     def _retired(self, tmp_path, installed):
@@ -804,21 +817,21 @@ otg_mode=1
         second = self._call(tmp_path, 'ensure_enable_uart', first)
         assert first == second
 
-    def test_usb_max_power_and_dtparams_once_in_all(self, tmp_path):
+    def test_usb_max_current_and_dtparams_once_in_all(self, tmp_path):
         cfg = tmp_path / 'config.txt'
         cfg.write_text(self.FIXTURE)
         text = self.SCRIPT.read_text()
         helper = text.split('ensure_all_setting() {', 1)[1].split('\n}\n', 1)[0]
         script = (
             f'CONFIG_TXT={cfg}\nSUDO=\nensure_all_setting() {{{helper}\n}}\n'
-            'ensure_all_setting usb_max_power_enable 1\n'
-            'ensure_all_setting usb_max_power_enable 1\n'
+            'ensure_all_setting usb_max_current_enable 1\n'
+            'ensure_all_setting usb_max_current_enable 1\n'
             'ensure_all_setting dtparam=i2c_arm on\n'
         )
         result = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         scope = self._all_scope(cfg.read_text())
-        assert scope.count('usb_max_power_enable=1') == 1
+        assert scope.count('usb_max_current_enable=1') == 1
         assert scope.count('dtparam=i2c_arm=on') == 1
 
     def test_runs_without_raspi_config(self):
@@ -1204,3 +1217,40 @@ class TestRosExec:
         )
         assert r.returncode == 0, r.stderr
         assert r.stdout.split() == [want, 'jazzy']
+
+
+class TestCameraFirmware:
+    @pytest.mark.parametrize(
+        'have,args,says',
+        [
+            ('5.17.0.9', [], 'Already at target'),
+            ('5.17.0.10', [], 'newer than the target'),
+            ('5.17.0.10', ['--check'], 'newer than the target'),
+            ('5.16.0.1', ['--check'], 'flash needed'),
+            ('5.16.0.1', [], 'firmware image not found'),
+            ('5.17.0.10', ['--force'], 'firmware image not found'),
+        ],
+    )
+    def test_flashes_only_an_older_camera(self, tmp_path, have, args, says):
+        tools = tmp_path / 'bin'
+        tools.mkdir()
+        listing = f'Serial Number : 123\nFirmware Version : {have}'
+        for name, body in (
+            ('rs-enumerate-devices', f"echo '{listing}'"),
+            ('rs-fw-update', 'exit 9'),
+        ):
+            (tools / name).write_text(f'#!/bin/bash\n{body}\n')
+            (tools / name).chmod(0o755)
+        script = SCRIPTS_DIR / 'flash_realsense_offline.sh'
+        result = subprocess.run(
+            ['bash', str(script), '--fw-dir', str(tmp_path), *args],
+            capture_output=True,
+            text=True,
+            env={'PATH': f'{tools}:/usr/bin:/bin'},
+        )
+        assert says in result.stdout + result.stderr
+
+    def test_setup_sources_ros_before_it_looks_for_the_camera(self):
+        text = (SCRIPTS_DIR / 'setup_realsense.sh').read_text()
+        source = text.index('\nsource /opt/ros/jazzy/setup.bash')
+        assert source < text.index('rs-enumerate-devices --compact')

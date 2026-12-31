@@ -1,0 +1,24 @@
+[Unit]
+Description=RACECAR Neo Data Capture (port 8091)
+Wants=racecar-data.service
+After=racecar-data.service
+After=network.target
+
+[Service]
+Type=exec
+User=racecar
+Group=racecar
+ExecStart=/home/racecar/ros2_ws/src/racecar_neo_ros2_driver/scripts/ros_exec.sh python3 /home/racecar/ros2_ws/src/racecar_neo_ros2_driver/scripts/capture_app.py
+Restart=on-failure
+RestartSec=5
+# Only the server stops with the unit: a recording it started runs on in its
+# own session until it is stopped.
+KillMode=process
+Environment=HOME=/home/racecar
+# RACECAR_DATA_DIR, from racecar-data.service.
+EnvironmentFile=-/run/racecar/environment
+Environment=ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+WorkingDirectory=/home/racecar/ros2_ws
+
+[Install]
+WantedBy=multi-user.target

@@ -27,6 +27,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 from typing import Any
 
@@ -39,6 +40,9 @@ UNIT = units.service(units.AUTONOMY)
 TELEOP_UNIT = units.service(units.TELEOP)
 MODE_FILE = Path.home() / '.config' / 'racecar' / 'autonomy.conf'
 MODE_FILE_ENV = 'RACECAR_AUTONOMY_CONF'
+RACECAR_LOG = Path(__file__).resolve().parent / 'racecar_log.py'
+# The topic group (config/mission_data.yaml) a mapping run records.
+RECORD_GROUP = 'link'
 KEYS = (
     'AUTONOMY_MODE',
     'AUTONOMY_MAP',
@@ -378,13 +382,61 @@ def stop_driving_apps(out: Out) -> None:
 def require_parked() -> None:
     """Refuse while something drives; the driving apps are stopped first instead."""
     found = drive_lease.holder()
-    if found is not None and found.owner not in [a['id'] for a in apps.manual_driving_apps()]:
+    if found is None or (found.owner == drive_lease.MODULES_OWNER and found.share):
+        return  # Modules shares the car while it runs no program
+    if found.owner not in [a['id'] for a in apps.manual_driving_apps()]:
         raise MapError(drive_lease.refused(found))
+
+
+def require_idle() -> None:
+    """Refuse while autonomy or a driving app runs."""
+    if unit_running():
+        raise MapError('mapping or localization is running.')
+    running = running_driving_apps()
+    if running:
+        raise MapError(f'{running[0]} is running.')
 
 
 def require_teleop() -> None:
     if unit_state(TELEOP_UNIT) != 'active':
         raise MapError('teleop is not running. Start it with `racecar service start teleop`.')
+
+
+# -- a mapping run's recording --
+
+
+def _racecar_log(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(RACECAR_LOG), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        stdin=subprocess.DEVNULL,
+    )
+
+
+def record_run(name: str, session: str, out: Out) -> None:
+    """Record the mapping run `session`; one that cannot start leaves the run going."""
+    done = _racecar_log(
+        'start', f'map_{name}', '--groups', RECORD_GROUP, '--owner', 'mapper',
+        '--map', name, '--mapping-session', session,
+    )  # fmt: skip
+    if done.returncode == 0:
+        out('Recording the run.')
+        return
+    lines = [ln.strip() for ln in (done.stderr or done.stdout).splitlines() if ln.strip()]
+    out(f'Not recorded: {lines[0] if lines else "the recorder did not start"}')
+
+
+def end_recording(session: str, out: Out) -> None:
+    """Stop the recording of the mapping run `session`, if it is still going."""
+    import racecar_log
+
+    state = racecar_log.active_state()
+    if not session or state is None or state.get('mapping_session') != session:
+        return
+    if _racecar_log('stop').returncode == 0:
+        out(f'Recording saved: {state["name"]}.')
 
 
 # -- ROS --
@@ -514,6 +566,8 @@ def _change_mode(
     out: Out,
     now: datetime,
     timeout: float,
+    record: bool = False,
+    if_idle: bool = False,
 ) -> int:
     make_plan()  # usage and map errors before anything stops
     require_teleop()
@@ -521,11 +575,15 @@ def _change_mode(
         problem = data_root.session_problem()
         if problem:
             raise MapError(problem)
+    if if_idle:
+        require_idle()
     require_parked()
     stop_driving_apps(out)
     if unit_running():
         out('Stopping the current autonomy run.')
+        session = read_mode_file().get('AUTONOMY_SESSION', '')
         _control('stop')
+        end_recording(session, out)
     # Planned again: the stop wrote the last pose and the final autosave.
     plan = make_plan()
     name = plan.values['AUTONOMY_MAP']
@@ -539,6 +597,8 @@ def _change_mode(
     code = _wait_ready(plan.values, out, timeout)
     if code == 0 and plan.values['AUTONOMY_MODE'] == 'mapping':
         out(f'Mapping {name}. Drive slowly around the space, then run `racecar map save`.')
+        if record:
+            record_run(name, plan.values['AUTONOMY_SESSION'], out)
     elif code == 0 and plan.values.get('AUTONOMY_POSE') == 'global':
         out(
             f'Localizing on {name}: searching. '
@@ -554,13 +614,21 @@ def start(
     source: str | None = None,
     pose: str | None = None,
     force: bool = False,
+    record: bool = False,
+    if_idle: bool = False,
     out: Out = print,
     timeout: float = READY_TIMEOUT_SEC,
 ) -> int:
     root, now = map_root(), datetime.now()
     session = new_session(now)
     return _change_mode(
-        lambda: plan_start(root, name, session, source, pose, force, now), root, out, now, timeout
+        lambda: plan_start(root, name, session, source, pose, force, now),
+        root,
+        out,
+        now,
+        timeout,
+        record,
+        if_idle,
     )
 
 
@@ -617,6 +685,7 @@ def stop(out: Out = print) -> int:
         return 0
     values = read_mode_file()
     _control('stop')
+    end_recording(values.get('AUTONOMY_SESSION', ''), out)
     name = values.get('AUTONOMY_MAP', '')
     if values.get('AUTONOMY_MODE') != 'mapping' or not valid_name(name):
         out('Stopped.')

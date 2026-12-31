@@ -53,6 +53,7 @@
         const sel = $(id('sel'));
         sel.replaceChildren(...names.map((n) => new Option(n, n)));
         sel.selectedIndex = names.length - 1;
+        sel.disabled = $(id('load')).disabled = !names.length;
         if (loadLatest && names.length) load();
       });
     }
