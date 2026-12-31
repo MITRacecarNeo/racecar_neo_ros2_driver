@@ -144,6 +144,16 @@ class Tuning:
             if before != '{}' and before != json.dumps(self.params, sort_keys=True):
                 self._marks.add('Settings loaded')
 
+    def reset(self) -> None:
+        """Give the page's settings their shipped values. The profile file stays as it is."""
+        shipped = yaml.safe_load(self.defaults.read_text())
+        with self._lock:
+            before = dict(self.params)
+            self.params.update({k: shipped[k] for k in (*self.keys, *self.text_keys)})
+            self._clean(self.params)
+            if before != self.params:
+                self._marks.add('Settings reset')
+
     def save(self) -> None:
         """Write the current values into the profile file, seeded from the shipped one."""
         if not self.path.exists():

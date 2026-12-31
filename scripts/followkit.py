@@ -330,6 +330,8 @@ class FollowHandler(webui.AppHandler):
             self.tuning.save()
         elif self.path == '/load':
             self.tuning.load()
+        elif self.path == '/reset':
+            self.tuning.reset()
         else:
             return False
         self.send(200, b'ok', 'text/plain')

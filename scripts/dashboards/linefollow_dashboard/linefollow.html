@@ -57,7 +57,7 @@
   </div>
   <span class="rcn-spacer"></span>
   <button class="rcn-btn quiet small rcn-toggle" id="details" aria-pressed="false">Details</button>
-  <button class="rcn-btn quiet small" onclick="reset()" title="Reload saved settings">Reset</button>
+  <button class="rcn-btn quiet small" onclick="reset()" title="Back to the default settings">Reset</button>
   <button class="rcn-btn danger small" onclick="stopCar()" title="Set speed to 0">Stop</button>
 </header>
 
@@ -138,7 +138,7 @@ const DUALS = [
 
 function saveTune() { post('save').then(() => RcnUi.toast('Saved.')); }
 function loadTune() { post('load'); }
-function reset() { post('load'); }
+function reset() { post('reset'); }
 function stopCar() { post('params', { speed: 0 }); }
 
 function setFill(d) {

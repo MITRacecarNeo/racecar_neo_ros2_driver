@@ -114,6 +114,21 @@ class TestTuning:
         assert tuning.params['kp'] == 3.0 and tuning.params['speed'] == 0.0
         assert [m[1] for m in tuning._marks] == ['Settings loaded']
 
+    def test_reset_gives_the_page_settings_their_shipped_values(self, tuning):
+        tuning.path.parent.mkdir()
+        tuning.path.write_text(SHIPPED.replace('kp: 0.5', 'kp: 2.0').replace('mode: 1', 'mode: 0'))
+        tuning.load()
+        tuning._marks.clear()
+        tuning.reset()
+        # `mode` is chosen in the file, not on the page.
+        assert (tuning.params['kp'], tuning.params['mode']) == (0.5, 0)
+        assert 'kp: 2.0' in tuning.path.read_text()
+        assert [m[1] for m in tuning._marks] == ['Settings reset']
+
+    def test_reset_without_a_change_adds_no_mark(self, tuning):
+        tuning.reset()
+        assert not tuning._marks
+
     def test_first_load_adds_no_mark(self, tuning):
         assert list(tuning._marks) == []
 

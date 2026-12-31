@@ -31,6 +31,7 @@ Opening Marker Follow from the home page turns on the camera; the commands above
 
 Saved tuning goes to `dashboards/markerfollow.yaml` in the car profile
 (`~/.config/racecar`); the shipped `markerfollow.yaml` keeps the defaults. Internals: `docs/dashboards.md` in the driver.
+Reset puts back the default settings; the saved ones stay until Save.
 
 ## Markers
 

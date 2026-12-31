@@ -151,6 +151,8 @@ class Handler(webui.AppHandler):
             TUNING.save()
         elif self.path == '/load':
             TUNING.load()
+        elif self.path == '/reset':
+            TUNING.reset()
         else:
             self.send_error(404)
             return

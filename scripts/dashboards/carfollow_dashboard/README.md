@@ -32,6 +32,7 @@ Detections are off after every boot. Opening Car Follow from the home page turns
 
 Saved tuning goes to `dashboards/carfollow.yaml` in the car profile
 (`~/.config/racecar`); the shipped `carfollow.yaml` keeps the defaults. Internals: `docs/dashboards.md` in the driver.
+Reset puts back the default settings; the saved ones stay until Save.
 
 ## Pipeline
 

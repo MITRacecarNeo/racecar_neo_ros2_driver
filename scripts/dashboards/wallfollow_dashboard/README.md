@@ -36,7 +36,7 @@ Saved tuning goes to `dashboards/wallfollow.yaml` in the car profile
 - Lidar view: scan points, the averaging windows or search arc in gray, and the measured rays in orange. Scroll or use + and - to zoom.
 - Error chart: the last 30 s of error against the setpoint (cm in static mode, -1 to 1 in dynamic), with dashed lines at parameter changes.
 - Settings: Mode picks static or dynamic; the other settings are sliders that apply while dragging. Static mode shows look_angle; dynamic mode shows width and side_weight.
-- Save and Load write and read wallfollow.yaml on the car. Reset (top bar) re-reads it. Stop (top bar) sets speed to 0.
+- Save and Load write and read wallfollow.yaml on the car. Reset (top bar) puts back the default settings; the saved ones stay until Save. Stop (top bar) sets speed to 0.
 - Details shows the Logs section. Save log snapshots the error chart to LogN.csv. Load log draws a saved one with the error and the measured speed.
 
 ## Modes

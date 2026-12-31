@@ -79,7 +79,8 @@ car's ROS topics:
   (`set_pixels`). Showing now is the last frame on `/led/pixels`.
 - Drive: the pad, or WASD and the arrow keys.
 - Tune: the speed and angle sliders. Save and Load write and read
-  teleop.yaml on the car.
+  teleop.yaml on the car. Reset (top bar) puts back the default settings; the
+  saved ones stay until Save.
 - Logs (shown with **Details**): Save log snapshots the encoder chart to LogN.csv; Load log draws a
   saved one with measured speed, throttle, and steer.
 

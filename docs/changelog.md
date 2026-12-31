@@ -250,6 +250,8 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- Reset on Web Teleop, Line Follow, Wall Follow, Marker Follow and Car Follow puts back the
+  default settings. After a Save it went back to the saved ones, the same as Load.
 - Line Follow stops when the camera sends no picture for 0.5 s. It kept driving with the
   last speed and angle.
 - Home page: a status reading keeps the keyboard focus when its value changes.
