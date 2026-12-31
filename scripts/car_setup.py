@@ -336,7 +336,7 @@ def check_esc(car: Car) -> Result:
     missing = [f for f in ESC_FIELDS if not record.get(f)]
     if missing:
         return Result(False, 'not recorded')
-    return Result(True, f'throttle calibrated {record["esc_calibration_date"]}')
+    return Result(True, f'recorded, throttle calibration {record["esc_calibration_date"]}')
 
 
 def realsense_firmware() -> str:
@@ -346,13 +346,20 @@ def realsense_firmware() -> str:
     return found[-1] if found else ''
 
 
+def older(have: str, want: str) -> bool:
+    """Return whether version `have` is older than `want`; False when either is unknown."""
+    if not have or not want:
+        return False
+    return [int(n) for n in have.split('.')] < [int(n) for n in want.split('.')]
+
+
 def check_extras(car: Car) -> Result:
     problems = []
     if student_library() is None:
         problems.append('student library not installed')
     want = str(pinned().get('realsense', {}).get('version', ''))
     have = realsense_firmware()
-    if have and have != want:
+    if older(have, want):
         problems.append(f'camera firmware {have} installed, {want} needed')
     if problems:
         return Result(False, ', '.join(problems))
@@ -388,12 +395,14 @@ HEALTH_GROUPS = (*HEALTH_NEEDED, 'nvme')
 
 
 def newest_health(root: Path) -> dict[str, tuple[str, bool]]:
-    """Return (time, failed) of each health check from the newest report that holds it."""
+    """Return (time, failed) of each health check from this car's newest report that holds it."""
     found: dict[str, tuple[str, bool]] = {}
     for path in sorted(root.glob('*/report.json'), reverse=True):
         try:
             report = dict(json.loads(path.read_text()))
         except (OSError, ValueError):
+            continue
+        if not sysinfo.own_report(report):
             continue
         for group in HEALTH_GROUPS:
             mine = [c for c in report.get('checks', []) if c.get('group') == group]
@@ -592,9 +601,8 @@ def run_extras(car: Car) -> int:
     code = 0
     if student_library() is None:
         code |= shell('library', 'install')
-    want = pinned().get('realsense', {})
-    have = realsense_firmware()
-    if have and have != str(want.get('version')):
+    want = str(pinned().get('realsense', {}).get('version', ''))
+    if older(realsense_firmware(), want):
         code |= shell('setup', 'realsense')
     if car_model.model_path() is None:
         # The page works without the model, so the step is done without it too.

@@ -121,6 +121,16 @@ class TestVerify:
         assert '180.1' in cal.car_profile.param_path('frames').read_text()
         assert self.state(car_profile_dir)['result'] == 'PASS'
 
+    def test_result_keeps_what_warned(self, cal, car_profile_dir):
+        rows = [
+            cal.Criterion('spin heading', '1.4%', 'within 1%', 'WARN', 'run it again'),
+            cal.Criterion('drive distance', '0.2%', 'within 2%', 'PASS'),
+        ]
+        cal.record_result('lidar', 'WARN', 'checked', criteria=rows)
+        assert [r['name'] for r in self.state(car_profile_dir)['reasons']] == ['spin heading']
+        cal.record_result('lidar', 'PASS', 'checked', criteria=rows[1:])
+        assert 'reasons' not in self.state(car_profile_dir)
+
     @pytest.fixture
     def failed(self, cal, car_profile_dir, monkeypatch):
         """Prepare a calibration whose check fails, on a car with a good earlier one."""
@@ -332,3 +342,22 @@ class TestPage:
         for name in ('calibrate_mag', 'calibrate_lidar', 'calibrate_camera', 'calibrate_odom',
                      'calibrate_steering', 'calibrate_dynamics', 'calibrate_common'):  # fmt: skip
             assert 'progress.plot(' in (tools / f'{name}.py').read_text(), name
+
+
+def test_page_gives_the_reasons_of_the_stored_values_only():
+    pa = load_script('profile_app')
+    row = {'name': 'reverse drift', 'measured': '+7.20 deg/m (left)', 'limit': 'within 5 deg/m',
+           'status': 'WARN', 'advice': 'Run the check again'}  # fmt: skip
+    result = {'values': 'a', 'reasons': [row]}
+    assert pa.check_reasons(result, 'a') == [
+        {
+            'text': 'Reverse drift: +7.20 deg/m (left)',
+            'limit': 'within 5 deg/m',
+            'status': 'WARN',
+            'advice': 'Run the check again',
+        }
+    ]
+    assert pa.check_reasons(result, 'b') == [] and pa.check_reasons(None, 'a') == []
+    assert pa.check_reasons({'values': 'a'}, 'a') == []
+    bare = {'values': 'a', 'reasons': [{**row, 'advice': 'racecar calibrate lidar'}]}
+    assert pa.check_reasons(bare, 'a')[0]['advice'] == ''

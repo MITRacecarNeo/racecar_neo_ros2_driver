@@ -150,6 +150,7 @@ function renderDetail(s) {
   $('detail').innerHTML = `<h2>${esc(s.label)}</h2><div class="state ${s.state}">${WORD[s.state]}</div>
     <p>${esc(s.what)}</p>${s.space ? `<p class="rcn-small">Space: ${esc(s.space)}</p>` : ''}
     ${times.map((t) => `<p class="rcn-small">${esc(t)}</p>`).join('')}
+    ${s.reasons.map((r) => `<p><span class="state ${r.status === 'FAIL' ? 'failed' : 'unchecked'}">${esc(r.text)}</span>${r.limit ? `<br>Limit: ${esc(r.limit)}` : ''}${r.advice ? `<br>${esc(r.advice)}` : ''}</p>`).join('')}
     <div class="actions"><button class="rcn-btn primary" data-mode="calibrate" ${off}>Calibrate</button>
       ${s.check ? `<button class="rcn-btn quiet" data-mode="check" ${off || (s.state === 'open' ? 'disabled' : '')}>Check</button>` : ''}
       ${s.stock ? `<button class="rcn-btn quiet apart" data-mode="stock" ${running || onStock(s) ? 'disabled' : ''}>Use stock values</button>` : ''}</div>

@@ -148,4 +148,6 @@ A late answer from the NVMe data drive only warns, in its own row.
 
 Each run saves a report to `health/<time>/` on the data drive:
 `report.md` to read, `report.json` for tools, and `samples.csv` with every
-5 V reading.
+5 V reading. `report.json` names the driver version and the board it ran on.
+The guided setup and the Checks page use only reports of this car, made since
+its operating system was installed.

@@ -107,13 +107,15 @@ class TestChecks:
         assert cs.check_esc(cs.Car()).detail == 'not recorded'
         full = {key: 'v' for key, _, _ in cs.RECORD_FIELDS}
         write_car(car_profile_dir, {'record': full})
-        assert cs.check_esc(cs.Car()).done and cs.check_record(cs.Car()).done
+        assert cs.check_esc(cs.Car()) == cs.Result(True, 'recorded, throttle calibration v')
+        assert cs.check_record(cs.Car()).done
 
     def test_health_needs_power_and_link(self, cs, car_profile_dir, tmp_path, monkeypatch):
         from racecar_neo_ros2_driver import data_root
 
         health = tmp_path / 'health'
         monkeypatch.setattr(data_root, 'data_dir', lambda sub=None: health)
+        monkeypatch.setattr(cs.sysinfo, 'installed_at', lambda: '')
 
         def report(stamp, *checks):
             run = health / stamp
@@ -435,6 +437,45 @@ def test_extras_installs_a_missing_car_model_and_goes_on_without_it(
     monkeypatch.setattr(cs.car_model, 'model_path', lambda: tmp_path if present else None)
     assert cs.run_extras(FakeCar(cs)) == 0
     assert calls == ([] if present else [('setup', 'model')])
+
+
+@pytest.mark.parametrize(
+    'have,flash',
+    [
+        ('5.16.0.1', True),
+        ('5.9.0.9', True),
+        ('5.17.0.9', False),
+        ('5.17.0.10', False),
+        ('', False),
+    ],
+)
+def test_extras_updates_only_an_older_camera(cs, monkeypatch, tmp_path, have, flash):
+    calls = []
+    monkeypatch.setattr(cs, 'shell', lambda *a: calls.append(a) or 0)
+    monkeypatch.setattr(cs, 'student_library', lambda: tmp_path)
+    monkeypatch.setattr(cs, 'realsense_firmware', lambda: have)
+    monkeypatch.setattr(cs, 'pinned', lambda: {'realsense': {'version': '5.17.0.9'}})
+    monkeypatch.setattr(cs.car_model, 'model_path', lambda: tmp_path)
+    assert cs.check_extras(FakeCar(cs)).done is not flash
+    assert cs.run_extras(FakeCar(cs)) == 0
+    assert calls == ([('setup', 'realsense')] if flash else [])
+
+
+def test_health_ignores_another_cars_and_older_reports(cs, monkeypatch, tmp_path):
+    monkeypatch.setattr(cs.sysinfo, 'board_id', lambda: 'mine')
+    monkeypatch.setattr(cs.sysinfo, 'installed_at', lambda: '2026-12-01 00:00:00')
+    reports = [
+        ('1', {'time': '2026-12-02 00:00:00', 'board': 'mine'}, 'power'),
+        ('2', {'time': '2026-12-03 00:00:00', 'board': 'other'}, 'link'),
+        ('3', {'time': '2026-11-03 00:00:00', 'board': 'mine'}, 'link'),
+        ('4', {'time': '2026-11-04 00:00:00'}, 'link'),
+        ('5', {'time': '2026-12-04 00:00:00'}, 'nvme'),
+    ]
+    for name, head, group in reports:
+        (tmp_path / name).mkdir()
+        body = {**head, 'checks': [{'group': group, 'status': 'OK'}]}
+        (tmp_path / name / 'report.json').write_text(json.dumps(body))
+    assert set(cs.newest_health(tmp_path)) == {'power', 'nvme'}
 
 
 def test_setup_installs_the_flashing_tool():

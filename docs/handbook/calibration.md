@@ -210,7 +210,10 @@ FAIL. Each WARN and FAIL row says what to do.
 | `lidar` | Lidar yaw within 0.5 deg of the stored value |
 | `odom` | Heading within 1% and distance within 2% of the lidar's |
 | `camera` | Pitch and roll within 0.5 deg, and height within 5 mm |
-| `steering` | Drift at steering 0 under 5 deg/m, and steering 0.5 within 10% of the stored table |
+| `steering` | Drift at steering 0 under 5 deg/m forward and in reverse, and steering 0.5 within 10% of the stored table |
+
+The Calibration page of Car Profile lists what the last check warned about or
+failed on. A WARN does not block driving. A drift in reverse only warns.
 
 ### Expected Spread {#expected-spread}
 

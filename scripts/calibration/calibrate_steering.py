@@ -32,9 +32,10 @@ which is not written.
 
 --check drives the pairs at 0 and +/-0.5. Its limits come from repeated runs
 of the reference car after its ESC calibration: heading drift at 0 up to
-DRIFT_PASS passes, up to DRIFT_WARN warns, beyond is a mechanical fault. The
-+/-0.5 legs pass within TABLE_TOLERANCE of the stored table and warn up to
-TABLE_WARN. The trim throttle_node runs with must match the file.
+DRIFT_PASS passes, up to DRIFT_WARN warns, beyond is a mechanical fault. In
+reverse a drift over DRIFT_PASS only warns. The +/-0.5 legs pass within
+TABLE_TOLERANCE of the stored table and warn up to TABLE_WARN. The trim
+throttle_node runs with must match the file.
 
 The measured runs are kept in <data root>/cache/steering_runs.json. --redo
 drives the named commands again and keeps the other runs.
@@ -505,6 +506,17 @@ def drift_criterion(drift: float) -> Criterion:
             else 'beyond servo and linkage play: check the servo horn and the steering '
             'linkage, then racecar calibrate steering'
         ),
+    )
+
+
+def reverse_drift_criterion(drift: float) -> Criterion:
+    """Rate the straight reverse run; it never fails, as the trim comes from the forward runs."""
+    return Criterion(
+        'reverse drift',
+        f'{drift:+.2f} deg/m ({"left" if drift > 0 else "right"})',
+        f'within {DRIFT_PASS:g} deg/m',
+        'PASS' if abs(drift) <= DRIFT_PASS else 'WARN',
+        'Run the check again. If the drift stays, check the servo horn and the steering linkage',
     )
 
 
@@ -1024,6 +1036,7 @@ class SteeringCalibrator:
                 )
             )
             criteria.append(drift_criterion(math.degrees(arc.curvature)))
+            criteria.append(reverse_drift_criterion(math.degrees(straight[1].curvature)))
         criteria += table_criteria(stored, results, self.trim)
         criteria.append(trim_criterion(self.trim, self.live_trim()))
         return finish_check(log, criteria, self.report)

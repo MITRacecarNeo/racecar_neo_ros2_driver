@@ -9,6 +9,35 @@ On a new car, follow the pages in order.
 - After any shutdown, turn off the power switch.
 - Unplug the battery before you fit or remove a part.
 
+## Safety Stop {#safety-stop}
+
+The safety stop stops the car when something is in its path. It uses the
+lidar. It is off by default in every app that has it: Car Follow, Marker
+Follow, Instructions and Modules.
+
+To turn it on:
+
+1. Open the app.
+2. Under **Settings**, set **Safety stop distance (m)** to more than 0.
+3. In Car Follow and Marker Follow, select **Save** to keep the value after a
+   restart. Instructions saves it by itself. In Modules it belongs to the
+   program, so save the program.
+
+To turn it off, set the distance to 0.
+
+| App | Distance measured from |
+| --- | ---------------------- |
+| Car Follow, Marker Follow | The lidar |
+| Instructions | The lidar, or the rear end of the car in reverse |
+| Modules | The front bumper, or the rear bumper in reverse |
+
+The lidar is about 5 cm behind the front bumper. The car needs about 12 cm to
+stop from speed 0.25 and 32 cm from full speed. Set a distance larger than
+both together. Modules adds the stopping distance by itself.
+
+The other driving apps have no safety stop. Keep a hand on the controller:
+release RB to stop the car.
+
 ## Pages
 
 1. [Installation](installation.md): the operating system, the driver, and the

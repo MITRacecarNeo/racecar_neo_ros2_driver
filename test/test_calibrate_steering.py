@@ -106,6 +106,31 @@ class TestCriteria:
         )
         assert 'check the servo horn' in st.drift_criterion(11.0).advice
 
+    @pytest.mark.parametrize('drift,status', [(-4.0, 'PASS'), (5.2, 'WARN'), (16.4, 'WARN')])
+    def test_reverse_drift_never_fails(self, st, drift, status):
+        assert st.reverse_drift_criterion(drift).status == status
+
+    def test_check_rates_both_directions(self, st, monkeypatch):
+        from types import SimpleNamespace
+
+        def leg(drift):
+            return SimpleNamespace(
+                curvature=math.radians(drift), heading_deg=1.0, odom_heading_deg=1.0, match=None
+            )
+
+        cal = st.SteeringCalibrator.__new__(st.SteeringCalibrator)
+        cal.log, cal.report, cal.trim = None, None, 0.0
+        cal.run_pairs = lambda plan: {(0.0, st.DRIVE_SPEED): (leg(1.0), leg(16.4))}
+        cal.live_trim = lambda: 0.0
+        monkeypatch.setattr(st.steering, 'load', lambda: None)
+        monkeypatch.setattr(st, 'table_criteria', lambda *a: [])
+        monkeypatch.setattr(
+            st, 'match_criterion', lambda name, m: st.Criterion(name, '', '', 'PASS')
+        )
+        monkeypatch.setattr(st, 'finish_check', lambda log, criteria, report: criteria)
+        found = {c.name: c.status for c in cal._check()}
+        assert found['straight drift'] == 'PASS' and found['reverse drift'] == 'WARN'
+
     def test_trim_not_loaded_fails(self, st):
         assert st.trim_criterion(-0.045, 0.0).status == 'FAIL'
         assert st.trim_criterion(-0.045, -0.045).status == 'INFO'

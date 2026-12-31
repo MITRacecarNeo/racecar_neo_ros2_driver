@@ -722,6 +722,22 @@ def checked_at(check: str, result: dict[str, Any] | None) -> str:
     return str(result.get('time', ''))
 
 
+def check_reasons(result: dict[str, Any] | None, values: str) -> list[dict[str, str]]:
+    """Return what the last check of the stored values warned about or failed on."""
+    if not result or result.get('values') != values:
+        return []
+    return [
+        {
+            'text': f'{r["name"][:1].upper()}{r["name"][1:]}: {r["measured"]}',
+            'limit': str(r.get('limit') or ''),
+            'status': str(r.get('status') or 'WARN'),
+            # The page has a button for what a bare command would do.
+            'advice': '' if str(r.get('advice')).startswith('racecar ') else r.get('advice', ''),
+        }
+        for r in result.get('reasons') or []
+    ]
+
+
 def calibration_view() -> dict[str, Any]:
     cal = load_calibrate()
     results = (
@@ -738,6 +754,7 @@ def calibration_view() -> dict[str, Any]:
             'state': tile_state(state, detail, result, cal.fingerprint(key), bool(step.check)),
             'time': detail if state != 'default' else '',
             'checked': checked_at(step.check, result),
+            'reasons': check_reasons(result, cal.fingerprint(key)),
             'check': bool(step.check), 'stock': bool(given),
             'values': [{'key': k, 'car': now.get(k), 'stock': given.get(k)}
                        for k in step.keys if k in now or k in given],
@@ -905,6 +922,8 @@ def guided_rows() -> list[dict[str, Any]]:
         try:
             report = json.loads(path.read_text())
         except (OSError, ValueError):
+            continue
+        if not sysinfo.own_report(report):
             continue
         found = [c for c in report.get('checks') or [] if c.get('group') in left]
         rows += [{**c, 'time': report.get('time', '')} for c in found]
@@ -1184,11 +1203,14 @@ def main() -> int:
     Handler.views = part_live.PartLive(Handler.live.node)
     print(f'profile: http://0.0.0.0:{port()}', flush=True)
 
+    # The node goes after serve() has joined the spin thread: a thread still in
+    # the executor when Python exits aborts the process.
     def cleanup() -> None:
         Handler.views.shutdown()
-        Handler.live.shutdown()
+        webui.ros_shutdown()
 
     webui.serve(port(), Handler, spin=webui.ros_spinner(Handler.live.node), cleanup=cleanup)
+    Handler.live.shutdown()
     return 0
 
 

@@ -288,6 +288,19 @@ All notable changes to this project will be documented in this file. The format 
   Browser's screen. `racecar setup browser` keeps Firefox out of automatic
   updates (`/etc/apt/apt.conf.d/51racecar-firefox`) and installs Mozilla's
   Firefox again. `sudo apt upgrade` still updates it.
+- `config.txt` gets `usb_max_current_enable=1`. The earlier name, `usb_max_power_enable`, is
+  not a setting of the Pi and is removed.
+- The camera setup finds the camera in a fresh terminal.
+- The guided setup and `racecar setup realsense` leave a camera with newer firmware as it is.
+  `--force` installs the target version.
+- Health reports name the board and the driver version. The guided setup and the Checks page
+  ignore reports of another car or of an earlier installation.
+- The ESC step of the guided setup reads "recorded, throttle calibration <date>". It does not
+  check the ESC.
+- The Calibration page lists what the last check warned about or failed on.
+- The steering check rates the straight run in reverse too. A drift in reverse only warns.
+- Car Profile stops without an abort, and a closed browser connection leaves no traceback in
+  the log.
 
 ## [0.9.3] - 2026-11-27
 

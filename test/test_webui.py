@@ -967,3 +967,16 @@ class TestDetails:
         text = (Path(__file__).resolve().parent.parent / 'scripts' / f'{name}.html').read_text()
         assert 'rcn-toggle" id="more" aria-pressed="false">Details<' in text
         assert "'Hide' : 'Details'" not in text
+
+
+@pytest.mark.parametrize('error,logged', [(ConnectionResetError, False), (ValueError, True)])
+def test_a_closed_connection_is_not_logged(webui, capsys, error, logged):
+    server = webui.Server(('127.0.0.1', 0), webui.BaseHTTPRequestHandler)
+    try:
+        try:
+            raise error('x')
+        except error:
+            server.handle_error(None, ('127.0.0.1', 1))
+    finally:
+        server.server_close()
+    assert (error.__name__ in capsys.readouterr().err) is logged

@@ -141,7 +141,9 @@ ensure_enable_uart
 
 # Full USB current for the RealSense, lidar and Teensy; the EEPROM's
 # PSU_MAX_CURRENT below tells the firmware the supply can carry it.
-ensure_all_setting usb_max_power_enable 1
+ensure_all_setting usb_max_current_enable 1
+# Not a setting the firmware knows; earlier releases wrote it.
+$SUDO sed -i '/^[[:space:]]*usb_max_power_enable=/d' "$CONFIG_TXT"
 
 RTC_VCHG_UV="${RTC_VCHG_UV:-3000000}"
 apply_rtc_charge

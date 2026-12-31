@@ -31,6 +31,7 @@ from pathlib import Path
 import re
 import signal
 import socket
+import sys
 import threading
 import time
 from types import FrameType
@@ -528,6 +529,16 @@ def ros_shutdown() -> None:
     rclpy.try_shutdown()
 
 
+class Server(ThreadingHTTPServer):
+    """A server that logs no traceback when a browser closes its connection."""
+
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
+
 def serve(
     port: int,
     handler: type[BaseHTTPRequestHandler],
@@ -546,8 +557,7 @@ def serve(
     runs after the server closes (ros_shutdown for a ROS app), then the spin
     thread is joined. ready gets the bound server, for tests and banners.
     """
-    server = ThreadingHTTPServer((bind, port), handler)
-    server.daemon_threads = True
+    server = Server((bind, port), handler)
     spinner = threading.Thread(target=spin, daemon=True) if spin else None
     if spinner is not None:
         spinner.start()

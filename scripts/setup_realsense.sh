@@ -69,10 +69,14 @@ sudo /usr/local/bin/fix-realsense-imu.sh
 
 echo ""
 echo "Verifying RealSense detection..."
-if command -v rs-enumerate-devices &>/dev/null; then
-    rs-enumerate-devices --compact || echo "  WARNING: Camera not detected. Is it plugged in via USB 3.0?"
+# The tool comes with the ROS packages, which a fresh shell has not sourced.
+# shellcheck disable=SC1091
+source /opt/ros/jazzy/setup.bash
+found="$(rs-enumerate-devices --compact 2>&1 || true)"
+if grep -q 'RealSense' <<<"$found"; then
+    sed 's/^/  /' <<<"$found"
 else
-    echo "  rs-enumerate-devices not found; install may need 'source /opt/ros/jazzy/setup.bash'"
+    echo "  WARNING: Camera not detected. Is it plugged in via USB 3.0?"
 fi
 
 echo ""

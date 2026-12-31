@@ -154,7 +154,9 @@ class TestRecorder:
         assert rec.status(0) is None
         rec.start('a', ['/scan', '/odom'], 0)
         (tmp_path / 'out.log').write_text("Subscribed to topic '/scan'\n")
-        rec.state['started'] = rec.mod.time.time() - 60
+        now = rec.mod.time.time()
+        monkeypatch.setattr(rec.mod.time, 'time', lambda: now)
+        rec.state['started'] = now - 60
         (tmp_path / 'a').mkdir()
         (tmp_path / 'a' / 'a_0.mcap').write_bytes(bytes(6 * 1024 * 1024))
         s = rec.status(0)

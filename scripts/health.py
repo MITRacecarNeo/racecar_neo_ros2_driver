@@ -58,6 +58,7 @@ from diagnose import (  # noqa: E402, I100  sibling script, after the path inser
 )
 import health_watch  # noqa: E402
 import sysinfo  # noqa: E402
+import webui  # noqa: E402
 
 CONFIG_DIR = Path(__file__).resolve().parent.parent / 'config'
 STEPS = ('power', 'link', 'nvme', 'shake', 'poke')
@@ -668,6 +669,8 @@ def write_report(
     report = {
         'time': stamp,
         'car': car,
+        'board': sysinfo.board_id(),
+        'driver': webui.driver_version(),
         'result': result,
         'checks': [asdict(c) for c in checks],
         **extra,

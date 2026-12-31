@@ -18,7 +18,8 @@ it, so no rebuild is needed.
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from datetime import datetime
 import hashlib
 import json
@@ -436,7 +437,7 @@ def run_checks(steps: list[Step]) -> int:
                 ]
                 return step, 'FAIL', criteria
             verdict, criteria = parsed
-            record_result(step.key, verdict, 'checked')
+            record_result(step.key, verdict, 'checked', criteria=criteria)
             return step, verdict, criteria
 
         results = [e if len(e) == 3 else (*e, []) for e in walk_steps(steps, header, run)]
@@ -473,21 +474,26 @@ def fingerprint(key: str) -> str:
     return hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()[:12]
 
 
-def record_result(key: str, result: str, detail: str, source: str = '') -> None:
+def record_result(
+    key: str, result: str, detail: str, source: str = '', criteria: Sequence[Criterion] = ()
+) -> None:
     """
     Keep the step's last verified result in car.yaml under `calibration:`.
 
-    `source` is measured or stock; without it the step's own stays.
+    `source` is measured or stock; without it the step's own stays. The
+    criteria that warned or failed are kept with it.
     """
     path = car_profile.profile_dir() / 'car.yaml'
     data = car_profile.read_yaml(path)
     state = dict(data.get(CAL_STATE_KEY) or {})
     source = source or (state.get(key) or {}).get('source', '')
+    reasons = [asdict(c) for c in criteria if c.status in ('WARN', 'FAIL')]
     state[key] = {
         'result': result,
         'time': datetime.now().strftime('%Y-%m-%d %H:%M'),
         'detail': detail,
         **({'source': source} if source else {}),
+        **({'reasons': reasons} if reasons else {}),
         'values': fingerprint(key),
     }
     data[CAL_STATE_KEY] = state
@@ -644,7 +650,7 @@ def calibrate_and_check(step: Step, previous: Previous) -> int:
             print(f'Check {verdict}.')
             rows = [c.__dict__ for c in criteria]
             progress.emit('outcome', result=verdict, reason='checked', criteria=rows)
-            record_result(step.key, verdict, 'checked', 'measured')
+            record_result(step.key, verdict, 'checked', 'measured', criteria)
             return 0
         print('The check failed.')
         answer = choose(step, previous, criteria)
@@ -652,7 +658,8 @@ def calibrate_and_check(step: Step, previous: Previous) -> int:
             answer = choose(step, previous, criteria)
         written = answer == 'r'
         if answer == 'u':
-            record_result(step.key, 'FAIL', 'the check failed, new values in use', 'measured')
+            detail = 'the check failed, new values in use'
+            record_result(step.key, 'FAIL', detail, 'measured', criteria)
             return fail('new values in use', criteria)
         if answer in ('p', 's'):
             previous.restore()

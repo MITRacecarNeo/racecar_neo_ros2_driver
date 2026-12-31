@@ -184,6 +184,7 @@ class TestPage:
         monkeypatch.setattr(data_root, 'data_dir', lambda sub=None: tmp_path / (sub or ''))
         monkeypatch.setattr(rc, 'calibration_mtime', lambda: 0.0)
         monkeypatch.setattr(pa.sysinfo, 'read_uptime', lambda: 60.0)
+        monkeypatch.setattr(pa.sysinfo, 'installed_at', lambda: '')
         then = (datetime.now() - timedelta(minutes=5)).strftime(pa.CHECK_TIME)
         rows = [
             {'name': n, 'group': g, 'status': 'OK', 'detail': '', 'time': then}

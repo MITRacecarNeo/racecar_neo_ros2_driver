@@ -164,6 +164,7 @@ class TestReport:
         health.write_report(tmp_path / 'r', '2026-10-26 16:28:50', 'car1', self._checks(), extra)
         report = json.loads((tmp_path / 'r' / 'report.json').read_text())
         assert report['result'] == 'FAIL' and report['car'] == 'car1'
+        assert report['board'] == health.sysinfo.board_id() and report['driver'][0].isdigit()
         assert report['smart'] == {'unsafe_shutdowns': 3}
         assert report['checks'][1]['name'] == 'kernel log'
         md = (tmp_path / 'r' / 'report.md').read_text()
