@@ -11,13 +11,14 @@
        remove(id, dropped)    dropped: a box dragged into the trash can
        cut(id, row)           a wire's delete button
        grow(id)               "+ Transition" on a box
-       undo()                 the button beside the zoom
+       edit(what)             'duplicate', 'cut', 'paste' or 'undo': the buttons at the lower left
      g.show(program)          draw it; ids 'start' and the states' ids
      g.select(id, row)        outline a box, and the wire of one of its rows
      g.lock(on)               no changes, only pan, zoom and select
      g.run({id, seconds, from, row} | null)   the running state and the wire that led there
      g.center()               fit the whole program; g.reveal(id) only when a box is out of view
-     g.undo(on)               whether there is something to undo
+     g.can({duplicate, cut, paste, undo})   which of these buttons work now
+     g.free(x, y, h)          the first [x, y] from there down where a box h high fits
      g.tall()                 the view is taller than wide
      g.bottom(id)             the y where a box ends
 
@@ -32,8 +33,8 @@
   function create(el, { palette, describe, on }) {
     el.classList.add('rcn-graph');
     el.innerHTML = `<div class="world"><svg aria-hidden="true"></svg><button class="cut" aria-label="Delete transition" title="Delete" hidden>${icon('trash')}</button></div>
-      <div class="trash" aria-hidden="true">${icon('trash')}</div><div class="zoom">
-      <button class="rcn-btn quiet" data-undo aria-label="Undo" title="Undo" disabled>${icon('rotate-left')}</button>
+      <div class="trash" aria-hidden="true">${icon('trash')}</div><div class="zoom edit">
+${[['duplicate', 'copy', 'Duplicate'], ['cut', 'cut', 'Cut'], ['paste', 'paste', 'Paste'], ['undo', 'rotate-left', 'Undo']].map(([k, i, name]) => `      <button class="rcn-btn quiet" data-edit="${k}" aria-label="${name}" title="${name}" disabled>${icon(i)}</button>`).join('\n')}</div><div class="zoom">
       <button class="rcn-btn quiet" data-zoom="0.8" aria-label="Zoom out">${icon('minus')}</button>
       <button class="rcn-btn quiet" data-zoom="1.25" aria-label="Zoom in">${icon('plus')}</button>
       <button class="rcn-btn quiet" data-zoom="0" aria-label="Center" title="Center">${icon('target')}</button></div>`;
@@ -64,9 +65,9 @@
       if (!all.length || !el.clientWidth) return;
       const x0 = Math.min(...all.map((n) => n.offsetLeft)) - 30, x1 = Math.max(...all.map((n) => n.offsetLeft + n.offsetWidth)) + 30;
       const y0 = Math.min(...all.map((n) => n.offsetTop)) - 20, y1 = Math.max(...all.map((n) => n.offsetTop + n.offsetHeight)) + 50;
-      const high = el.clientHeight - (tall() ? 56 : 0);  // free of the buttons on a narrow screen
+      const top = 44, high = el.clientHeight - top - (tall() ? 56 : 0);  // free of the page's line, and of the buttons on a narrow screen
       view.k = Math.max(MIN, Math.min(1, el.clientWidth / (x1 - x0), high / (y1 - y0)));
-      view.x = (el.clientWidth - (x0 + x1) * view.k) / 2; view.y = (high - (y0 + y1) * view.k) / 2;
+      view.x = (el.clientWidth - (x0 + x1) * view.k) / 2; view.y = top + (high - (y0 + y1) * view.k) / 2;
       if (all.length === 1) { view.x = 24 - x0 - 30; view.y = el.clientHeight / 3 - y0; }  // Start alone: room to its right
       apply(); size();
     }
@@ -241,7 +242,8 @@
     el.addEventListener('click', (e) => {
       const z = e.target.closest('[data-zoom]'), grow = e.target.closest('.grow');
       if (z) { if (Number(z.dataset.zoom)) zoom(Number(z.dataset.zoom)); else center(); }
-      if (e.target.closest('[data-undo]')) on.undo();
+      const edit = e.target.closest('[data-edit]');
+      if (edit) on.edit(edit.dataset.edit);
       if (e.target.closest('.cut') && !locked) on.cut(picked, pickedRow);
       if (grow && !locked) on.grow(grow.closest('.node').dataset.id);
     });
@@ -300,7 +302,15 @@
     apply();
     return {
       show, center, reveal, tall,
-      undo(yes) { el.querySelector('[data-undo]').disabled = !yes; },
+      can(what) { for (const b of el.querySelectorAll('[data-edit]')) b.disabled = !what[b.dataset.edit]; },
+      free(x, y, high) {
+        const wide = 204, gap = 24, all = [...world.querySelectorAll('.node')];
+        for (let hit = true; hit;) {
+          hit = all.find((n) => x < n.offsetLeft + n.offsetWidth + gap && x + wide + gap > n.offsetLeft && y < n.offsetTop + n.offsetHeight + gap && y + high + gap > n.offsetTop);
+          if (hit) y = hit.offsetTop + hit.offsetHeight + gap;
+        }
+        return [x, y];
+      },
       bottom(id) { const n = box(id); return n ? n.offsetTop + n.offsetHeight : 0; },
       select(id, row = null) { picked = id; pickedRow = id === 'start' ? 0 : row; mark(); },
       lock(yes) {

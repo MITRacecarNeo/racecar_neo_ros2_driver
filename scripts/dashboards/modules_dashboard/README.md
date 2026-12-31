@@ -43,7 +43,12 @@ Dashboard: `http://<car-ip>:8097`.
 | move a state | drag it |
 | delete a state | drag it onto the trash can, or select it and press Delete |
 | move the graph | drag an empty place; scroll or pinch to zoom |
-| take a change back | Ctrl+Z |
+| duplicate a state | select it, then click **Duplicate** or press Ctrl+D |
+| cut or copy a state | select it, then click **Cut** or press Ctrl+X; Ctrl+C copies |
+| paste it | click **Paste** or press Ctrl+V, in another program too |
+| take a change back | click **Undo** or press Ctrl+Z |
+
+A copy keeps the settings and the transitions. Its wires to other states are not connected.
 
 A filled dot is connected and a ring is not. A state's box shows only the settings that differ from the shipped defaults. The behaviors, the transitions and the rules of a run are in `docs/modules.md` in the driver.
 
@@ -72,7 +77,7 @@ During a run the parameters can be read and not changed.
 | Max speed | scales the speed of every state. Starts at 0.25 |
 | Safety stop distance (m) | in Settings: the gap the car leaves between its bumper and anything in its path; 0 turns it off. Starts at 0 |
 
-Play is gray while the program has a mistake. The line under the graph names it, and a click on the line selects the state.
+Play is gray while the program has a mistake. The line at the upper right of the graph names it, and a click on the line selects the state.
 
 ## Display
 

@@ -40,8 +40,11 @@
   .speed input { flex: 1; min-width: 50px; width: 50px; }
   .speed b { color: var(--rcn-text); font-variant-numeric: tabular-nums; min-width: 4ch; }
   .stage { position: relative; flex: 1; min-height: 0; display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
+  .canvas { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; }
   #graph { flex: 1; min-width: 0; min-height: 0; }
-  #status { flex: none; display: flex; min-height: 32px; margin-top: var(--rcn-space-2); }
+  /* Over the graph and the code. */
+  #status { position: absolute; z-index: 81; top: var(--rcn-space-2); right: var(--rcn-space-2); display: flex; max-width: min(75%, 420px); pointer-events: none; }
+  #status button { pointer-events: auto; }
   .rcn-status.line { min-height: 32px; padding: 4px 14px 4px 10px; border: 0; border-radius: 16px; font-size: 14px; text-align: left; white-space: normal; }
   .rcn-status.line svg { width: 16px; height: 16px; }
   button.rcn-status { cursor: pointer; }
@@ -175,10 +178,9 @@
     </div>
     <div class="stage">
       <div id="palette" role="group" aria-label="States"></div>
-      <div id="graph" role="group" aria-label="Program graph"></div>
+      <div class="canvas"><div id="graph" role="group" aria-label="Program graph"></div><div id="status" role="status"></div></div>
       <pre id="code" tabindex="0" aria-label="Python code" hidden></pre>
     </div>
-    <div id="status" role="status"></div>
   </div>
 
   <div class="rcn-section" id="path">
@@ -449,13 +451,8 @@ const graph = RcnStateGraph.create($('graph'), {
     async add(module, x, y) {
       if (full(program.states, 'states')) return;
       if (!await ready(offer.modules[module].name, module === 'waypoint_follow', module === 'car_follow') || active()) return;
-      const m = offer.modules[module], numbers = program.states.map((s) => Number(s.id.slice(1)) || 0), used = new Set(program.states.map((s) => s.name));
-      let name = m.name;
-      for (let i = 2; used.has(name); i += 1) name = `${m.name} ${i}`;
-      const id = `s${Math.max(0, ...numbers) + 1}`;
-      program.states.push({ id, name, module, at: [x, y], speed: 100, settings: JSON.parse(JSON.stringify(m.saved)), transitions: (offer.required[module] || []).map((when) => ({ when, settings: {}, to: null })) });
-      if (!program.start) program.start = id;
-      changed(); pick(id, null); graph.reveal(id);
+      const m = offer.modules[module];
+      insert({ name: m.name, module, at: [x, y], speed: 100, settings: JSON.parse(JSON.stringify(m.saved)), transitions: (offer.required[module] || []).map((when) => ({ when, settings: {}, to: null })) });
     },
     move(id, x, y) { if (id === 'start') program.start_at = [x, y]; else state(id).at = [x, y]; changed(`move.${id}`); },
     connect(id, row, to) { if (id === 'start') program.start = to; else state(id).transitions[row].to = to; changed(); parameters(); },
@@ -467,10 +464,47 @@ const graph = RcnStateGraph.create($('graph'), {
       else { state(id).transitions.splice(row, 1); openRow = null; }
       changed(); parameters();
     },
-    undo,
+    edit: (what) => EDITS[what](),
     grow: (id) => { pick(id, null); chooseTransition(); },
   },
 });
+// Add a state under a new ID and a free name.
+function insert(s) {
+  const numbers = program.states.map((o) => Number(o.id.slice(1)) || 0), used = new Set(program.states.map((o) => o.name));
+  const base = used.has(s.name) ? s.name.replace(/ \d+$/, '') : s.name;
+  s.id = `s${Math.max(0, ...numbers) + 1}`;
+  for (let i = 2; used.has(s.name); i += 1) s.name = `${base.slice(0, 36)} ${i}`;
+  for (const t of s.transitions) if (t.to === SELF) t.to = s.id;
+  program.states.push(s);
+  if (!program.start) program.start = s.id;
+  changed(); pick(s.id, null); graph.reveal(s.id);
+}
+// ---- duplicate, cut, paste ----
+// A copy keeps its settings and transitions; only a wire back to itself stays connected.
+const SELF = 'self', CLIP = 'modules.clip';
+const copyOf = (s) => ({ ...JSON.parse(JSON.stringify(s)), transitions: s.transitions.map((t) => ({ ...JSON.parse(JSON.stringify(t)), to: t.to === s.id ? SELF : null })) });
+const places = (s) => [...(s.settings.points || []), ...switches(s)];
+const chosen = () => (picked && picked !== 'start' && state(picked)) || null;
+const clip = () => { try { const c = JSON.parse(store.get(CLIP, 'null')); return c && offer.modules[c.state.module] ? c : null; } catch (err) { return null; } };
+function copy() { const s = chosen(); if (s) store.set(CLIP, JSON.stringify({ state: copyOf(s), map: places(s).length ? program.map : '', high: graph.bottom(s.id) - s.at[1] })); }
+const EDITS = {
+  duplicate() {
+    const s = chosen();
+    if (!s || full(program.states, 'states')) return;
+    const low = graph.bottom(s.id);
+    insert({ ...copyOf(s), at: graph.free(s.at[0], low + 24, low - s.at[1]) });
+  },
+  cut() { if (chosen()) { copy(); remove(picked, true); } },
+  paste() {
+    const c = clip();
+    if (!c || full(program.states, 'states')) return;
+    if (c.map && placed().length && program.map !== c.map) { toast(`Its waypoints are on the map ${c.map}.`); return; }
+    if (c.map) program.map = c.map;
+    insert({ ...c.state, at: graph.free(...c.state.at, c.high) });
+  },
+  undo,
+};
+const KEYS = { c: copy, x: EDITS.cut, v: EDITS.paste, d: EDITS.duplicate, z: undo };
 function pick(id, row) {
   endTool();
   if (id !== picked) openPoint = null;
@@ -493,9 +527,11 @@ function full(list, what) {
   return list.length >= most;
 }
 document.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key !== 'z' || document.querySelector('dialog[open]')) return;
+  const key = e.key.toLowerCase(), does = KEYS[key];
+  if (!does || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !program || document.querySelector('dialog[open]')) return;
+  if (key !== 'z' && (code.open || String(getSelection()))) return;   // the browser's own copy
   e.preventDefault();
-  undo();
+  if (!active() && !sending) does();
 });
 function undo() {
   if (active() || sending || !past.length) return;
@@ -796,7 +832,7 @@ $('play').onclick = async () => { sending = started = true; draw(); started = (a
 $('pause').onclick = () => send('pause');
 $('stop').onclick = () => send('stop');
 $('reset').onclick = () => send('reset');
-// The line under the graph: words, their kind (RcnUi.pill), and the state a mistake is in.
+// The pill over the graph: words, their kind (RcnUi.pill), and the state a mistake is in.
 function status() {
   const at = car.running && state(car.running) ? state(car.running).name : '';
   if (car.state === 'waiting') return ['Hold RB or turn on the safety override.', 'info'];
@@ -1088,7 +1124,7 @@ function draw() {
     lock();
   }
   $('mine').hidden = busy || !store.get(MINE, '');
-  graph.undo(!busy && past.length > 0);
+  graph.can({ duplicate: !busy && !!chosen(), cut: !busy && !!chosen(), paste: !busy && !!clip(), undo: !busy && past.length > 0 });
   graph.lock(busy);
   const last = car.switches.at(-1);
   graph.run(active() && car.running ? { id: car.running, seconds: car.held, from: last ? last.from : 'start', row: last ? last.row : 0 } : null);

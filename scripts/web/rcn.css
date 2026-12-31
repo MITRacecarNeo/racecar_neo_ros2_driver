@@ -357,6 +357,8 @@ canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-rad
 .rcn-graph .node.now { box-shadow: 0 0 0 4px var(--rcn-orange); }
 .rcn-graph .node:focus-visible { outline: 2px solid var(--rcn-focus); outline-offset: 5px; }
 .rcn-graph .zoom { position: absolute; right: var(--rcn-space-2); bottom: var(--rcn-space-2); display: flex; gap: var(--rcn-space-1); }
+.rcn-graph .zoom.edit { right: auto; left: var(--rcn-space-2); }
+@media (max-width: 360px) { .rcn-graph .zoom .rcn-btn { width: 36px; } }
 .rcn-graph .trash { position: absolute; right: var(--rcn-space-2); bottom: 56px; display: grid; place-items: center; width: 64px; height: 64px; border-radius: var(--rcn-radius-md); color: #b9b9c8; pointer-events: none; }
 .rcn-graph .trash .rcn-icon { width: 40px; height: 40px; }
 .rcn-graph .trash.over { background: var(--rcn-crimson); color: var(--rcn-paper); }
