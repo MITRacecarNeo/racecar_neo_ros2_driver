@@ -382,7 +382,9 @@ def stop_driving_apps(out: Out) -> None:
 def require_parked() -> None:
     """Refuse while something drives; the driving apps are stopped first instead."""
     found = drive_lease.holder()
-    if found is not None and found.owner not in [a['id'] for a in apps.manual_driving_apps()]:
+    if found is None or (found.owner == drive_lease.MODULES_OWNER and found.share):
+        return  # Modules shares the car while it runs no program
+    if found.owner not in [a['id'] for a in apps.manual_driving_apps()]:
         raise MapError(drive_lease.refused(found))
 
 

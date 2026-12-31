@@ -25,7 +25,7 @@
 <script src="ui/state_graph.js?v={{asset}}"></script>
 <style>
   /* Canvas colors, read by the scripts. */
-  :root { --map-unknown: #232228; --map-outline: #231f20; --map-x: #f63c47; --map-y: #ffb84a; --map-line: #3b3947; --path-ideal: #e3e3eb; --path-driven: #f49a4b; --path-old: #8a8a9c; }
+  :root { --map-free: #423f52; --map-wall: #ffffff; --map-unknown: #232228; --map-outline: #231f20; --map-y: #ffb84a; --map-line: #3b3947; --map-scan: #f63c47; --path-ideal: #e3e3eb; --path-driven: #f49a4b; --path-old: #8a8a9c; --wp-todo: #ffb84a; --wp-done: #6fd08c; }
   .work { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: minmax(0, 13fr) minmax(0, 7fr); gap: var(--rcn-space-4); height: max(760px, calc(100vh - 104px)); }
   .work > .rcn-section { display: flex; flex-direction: column; min-height: 0; padding: var(--rcn-space-3); }
   .rcn-main > .rcn-section { padding: var(--rcn-space-3); }
@@ -41,16 +41,31 @@
   .speed b { color: var(--rcn-text); font-variant-numeric: tabular-nums; min-width: 4ch; }
   .stage { position: relative; flex: 1; min-height: 0; display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
   #graph { flex: 1; min-width: 0; min-height: 0; }
-  #status { position: absolute; z-index: 81; top: var(--rcn-space-2); right: var(--rcn-space-2); max-width: 60%; padding: 6px var(--rcn-space-3); border-radius: var(--rcn-radius-sm); background: var(--rcn-surface); font: 600 16px/24px var(--rcn-font-sans); pointer-events: none; }
-  #status:empty { display: none; }
-  /* Red text is too dim on this background; the edge is red instead. */
-  #status.err { border-left: 4px solid var(--rcn-led-red); }
-  #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 6px; overflow-y: auto; }
+  #status { flex: none; display: flex; min-height: 32px; margin-top: var(--rcn-space-2); }
+  .rcn-status.line { min-height: 32px; padding: 4px 14px 4px 10px; border: 0; border-radius: 16px; font-size: 14px; text-align: left; white-space: normal; }
+  .rcn-status.line svg { width: 16px; height: 16px; }
+  button.rcn-status { cursor: pointer; }
+  #palette { flex: none; width: 128px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
   #palette[inert] { opacity: 0.5; }
-  [data-add] { flex: none; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 6px; background: var(--rcn-crimson); color: var(--rcn-paper); font: 600 14px/20px var(--rcn-font-sans); text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  [data-add] { flex: none; min-height: 30px; padding: 4px 10px; border: 0; border-radius: 6px; background: var(--rcn-crimson); color: var(--rcn-paper); font: 600 14px/20px var(--rcn-font-sans); text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   [data-add].quiet { background: var(--rcn-steel); box-shadow: inset 0 0 0 1px #8a8a9c; }
+  [data-add].manual { background: var(--rcn-success); }
   [data-add].held { position: fixed; z-index: 90; width: 128px; margin: 0; cursor: grabbing; pointer-events: none; }
-  #map { flex: 1; min-height: 0; width: 100%; margin-top: var(--rcn-space-2); border-radius: var(--rcn-radius-sm); touch-action: none; cursor: grab; }
+  .chart { position: relative; flex: 1; min-height: 0; margin-top: var(--rcn-space-2); }
+  #hint { position: absolute; left: 8px; top: 48px; max-width: calc(100% - 16px); padding: 4px 10px; border-radius: 6px; background: var(--rcn-code-bg); font: 600 14px/20px var(--rcn-font-sans); pointer-events: none; }
+  #hint:empty { display: none; }
+  #located { position: absolute; left: 8px; top: 8px; pointer-events: none; }
+  #mapName { width: 170px; min-width: 0; height: 40px; padding-top: 0; padding-bottom: 0; border-color: #8a8a9c; }
+  .points { margin-top: var(--rcn-space-2); }
+  .points .top, .point > div:first-child { display: flex; align-items: center; gap: var(--rcn-space-2); min-height: 44px; }
+  .points .top .rcn-btn { min-height: 36px; padding: 4px 10px; }
+  .point { border-top: 1px solid #5a586e; }
+  .point .number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--wp-todo); color: #232228; font: 700 13px/1 var(--rcn-font-sans); }
+  .point .at { flex: 1; display: flex; align-items: center; gap: var(--rcn-space-2); min-width: 0; min-height: 40px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+  .point .off { width: 36px; height: 36px; min-height: 0; padding: 0; justify-content: center; }
+  .point .off svg { width: 16px; height: 16px; }
+  .point .more { padding-left: 32px; }
+  #map { width: 100%; height: 100%; border-radius: var(--rcn-radius-sm); touch-action: none; cursor: grab; }
   #fields { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); align-items: start; gap: 0 20px; margin: var(--rcn-space-2) 0 0; padding: 0 4px 4px 0; border: 0; overflow-y: auto; font: 600 14px/20px var(--rcn-font-sans); }
   #fields.one { grid-template-columns: minmax(0, 1fr); }
   #parameters h3 { font: 600 14px/20px var(--rcn-font-sans); color: var(--rcn-text-muted); margin: 0; min-height: 28px; }
@@ -112,17 +127,16 @@
     .bar.play .rcn-btn { justify-content: center; gap: 4px; padding: 6px 2px; }
     .bar.play .speed { grid-column: 1 / -1; }
     .stage { flex-direction: column; }
-    /* Between the states and the graph, with its line kept free. */
-    .stage:not(.coding) #status { position: static; order: 1; max-width: none; min-height: 36px; background: var(--rcn-bg); }
-    .stage:not(.coding) #status:empty { display: block; visibility: hidden; }
-    #graph { order: 2; }
-    #palette { width: auto; flex-flow: row wrap; }
+    #palette { width: auto; flex-flow: row wrap; gap: 6px; }
+    [data-add] { min-height: 36px; }
     #fields { grid-template-columns: minmax(0, 1fr); }
     #fields > div + div { margin-top: var(--rcn-space-3); }
     .goes { grid-template-columns: minmax(0, 1fr) 44px 44px; padding: 2px 0 6px; }
     .goes .open { grid-column: 1 / -1; }
     .goes .to { margin-left: 22px; width: calc(100% - 22px); height: 44px; }
-    .goes .rcn-btn { width: 44px; height: 44px; }
+    .goes .rcn-btn, .point .off { width: 44px; height: 44px; }
+    #path .bar { row-gap: var(--rcn-space-2); }
+    #mapName { order: 1; flex: 1 0 100%; height: 44px; }
   }
   @media (max-width: 360px) { .bar.play { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -143,6 +157,7 @@
       <h2>Program</h2><span class="name" id="name"></span>
       <span class="rcn-spacer"></span>
       <div class="tools">
+        <button class="rcn-btn quiet small" id="mine" title="Go back to your own program" hidden>My program</button>
         <button class="rcn-btn quiet small" id="new">New</button>
         <button class="rcn-btn quiet small" id="open">Open</button>
         <button class="rcn-btn quiet small" id="save">Save</button>
@@ -161,14 +176,16 @@
     <div class="stage">
       <div id="palette" role="group" aria-label="States"></div>
       <div id="graph" role="group" aria-label="Program graph"></div>
-      <div id="status" role="status"></div>
       <pre id="code" tabindex="0" aria-label="Python code" hidden></pre>
     </div>
+    <div id="status" role="status"></div>
   </div>
 
   <div class="rcn-section" id="path">
-    <div class="bar"><h2>Map</h2><span class="rcn-spacer"></span><button class="rcn-btn quiet small" id="fit">Center</button></div>
-    <canvas id="map" tabindex="0" role="img" aria-label="Path driven"></canvas>
+    <div class="bar"><h2>Map</h2><span class="rcn-spacer"></span>
+      <select class="rcn-input" id="mapName" aria-label="Loaded map"></select>
+      <button class="rcn-btn quiet small" id="setPose" aria-pressed="false" disabled>Set pose</button><button class="rcn-btn quiet small" id="fit">Center</button></div>
+    <div class="chart"><canvas id="map" tabindex="0" role="img" aria-label="Path driven"></canvas><div id="located" role="status"></div><div id="hint" role="status"></div></div>
   </div>
 
   <div class="rcn-section" id="parameters">
@@ -195,8 +212,8 @@
 </div>
 
 <div class="rcn-section"><h2>Settings</h2><div id="settings" style="max-width: 420px">
-  <label class="rcn-slider" title="Wait for anything closer in the car's path. 0: off">Safety stop distance (m) <b id="stopValue"></b>
-    <input type="range" id="stopDistance" min="0" max="2" step="0.05"></label></div></div>
+  <label class="rcn-slider" title="Gap left to anything in the car's path. 0: off">Safety stop distance (m) <b id="stopValue"></b>
+    <input type="range" id="stopDistance" min="0" max="1" step="0.05"></label></div></div>
 <div class="rcn-section" id="logs"><h2>Logs</h2></div>
 </main>
 
@@ -204,6 +221,28 @@
   <h2>Add Transition</h2>
   <div id="kinds"></div>
   <div class="rcn-tools"><button class="rcn-btn quiet small" id="addCancel">Cancel</button></div>
+</dialog>
+<dialog class="rcn-sheet" id="mapSheet">
+  <form method="dialog">
+    <h2>Load Map</h2>
+    <div id="mapWhy"></div>
+    <label>Map <select class="rcn-input" id="mapPick"></select></label>
+    <div class="error" id="mapError" role="alert"></div>
+    <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="mapCancel">Cancel</button><button class="rcn-btn primary small" id="mapLoad">Load</button></div>
+  </form>
+</dialog>
+<dialog class="rcn-sheet" id="detectSheet">
+  <form method="dialog">
+    <h2>Turn On Detections</h2>
+    <div id="detectWhy"></div>
+    <div class="error" id="detectError" role="alert"></div>
+    <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="detectCancel">Cancel</button><button class="rcn-btn primary small" id="detectOn">Turn on</button></div>
+  </form>
+</dialog>
+<dialog class="rcn-sheet" id="missionSheet">
+  <h2>Load Mission</h2>
+  <ul id="missions"></ul>
+  <div class="rcn-tools"><button class="rcn-btn quiet small" id="missionCancel">Cancel</button></div>
 </dialog>
 <dialog class="rcn-sheet" id="nameSheet">
   <form method="dialog">
@@ -215,10 +254,11 @@
 
 <script>
 'use strict';
-const { $, esc, icon, setHtml, token, store, toast } = RcnUi;
+const { $, esc, icon, pill, setHtml, token, store, toast } = RcnUi;
 const { postJson } = RcnApi;
-const DRAFT = 'modules.draft';
-const ICONS = { line_follow: 'line', wall_follow: 'wall', marker_follow: 'marker', car_follow: 'car', instruction_follow: 'queue', stop: 'pause', end: 'check' };
+const DRAFT = 'modules.draft', MINE = 'modules.mine';   // the program; the one another page's run took the place of
+const ICONS = { line_follow: 'line', wall_follow: 'wall', marker_follow: 'marker', car_follow: 'car', waypoint_follow: 'navigate', instruction_follow: 'queue', manual_drive: 'gamepad', stop: 'pause', end: 'check' };
+const LOOK = { manual_drive: 'manual', stop: 'quiet', end: 'quiet' };   // the box's color; crimson otherwise
 const COLOR = ['h_low', 'h_high', 's_low', 's_high', 'v_low', 'v_high'];
 
 // Ranges of the sliders, as on the dashboards; the file takes more.
@@ -245,46 +285,63 @@ const SLIDERS = {
   score_threshold: { min: 0.4, max: 1, step: 0.01, tip: 'Lowest score that counts, 0 to 1' },
   max_detections: { min: 1, max: 20, step: 1, tip: 'Best-scoring detections kept' },
   size: { min: 0, max: 400, step: 1, tip: 'Smallest size that counts: the side of a square as large as the target' },
+  seconds: { min: 0, max: 60, step: 0.5 },
+  distance: { min: 0.05, max: 5, step: 0.05, tip: 'Measured from the bumper' },
+  meters: { min: 0.1, max: 20, step: 0.1 },
+  degrees: { min: 5, max: 360, step: 5 },
+  radius: { min: 0.25, max: 3, step: 0.05, tip: 'Distance from the point that counts as reached' },
+  heading: { min: -5, max: 355, step: 5, tip: 'Left end: any heading', show: (v) => v ?? -5, read: (n) => (n < 0 ? null : n) },
+  tolerance: { min: 5, max: 180, step: 5 },
   speed: { min: 0, max: 100, step: 1, label: 'Speed (%)', tip: 'Share of the max speed' },
 };
 const MODES = ['Static', 'Dynamic'], SPEED = { kind: 'number', label: 'Speed (%)', default: 100, low: 0, high: 100, whole: true };
 const WHAT = { line: 'Line', marker: 'Marker', object: 'Object' }, SIDES = { either: 'Either', left: 'Left', right: 'Right' };
+const WAYS = ['forward', 'backward', 'left', 'right'];
 
 // ---- the program ----
 let offer = null;                      // what the editor offers: behaviors, transitions, classes
 let program = null, dirty = false;
 let picked = null, openRow = null;     // the state and the transition in the parameters
+let openPoint = null;                  // the waypoint in the parameters
 let edited = false;                    // since the last run: its result no longer shows
 let wrong = null, timer = null, asked = 0, sending = false;
 let past = [], shownRun = null;
+let keepDraft = false;                 // the stored draft could not be read: leave it until the next change
+let started = false;                   // this page pressed Play
+let recheck = false;                   // the last check did not reach the car
 let car = { state: 'idle', switches: [], entered: [], number: 0 };
 const active = () => ['waiting', 'running', 'paused'].includes(car.state);
 const state = (id) => program.states.find((s) => s.id === id);
-const empty = () => ({ format: 'racecar-neo-modules', version: 1, max_speed: 0.25, stop_distance: 0.5, start: null, start_at: [0, 0], states: [] });
-const transitionName = (t) => (t.when === 'lost' ? `Loss of ${WHAT[t.settings.what]}` : offer.transitions[t.when].name);
+const empty = () => ({ format: 'racecar-neo-modules', version: 1, max_speed: 0.25, stop_distance: 0, map: '', start: null, start_at: [0, 0], states: [] });
+const transitionName = (t) => (t.when === 'lost' ? offer.losses[t.settings.what] : offer.transitions[t.when].name);
 
 function check() {
   clearTimeout(timer);
   timer = setTimeout(async () => {
-    store.set(DRAFT, JSON.stringify({ name: files.name, dirty, program }));
+    if (!keepDraft) store.set(DRAFT, JSON.stringify({ name: files.name, stored: files.stored, dirty, program }));
     const number = ++asked, res = await postJson('check', { program });
     if (number !== asked) return;
+    recheck = res.message === RcnApi.LOST;
+    if (recheck) return;
     const at = res.ok ? null : state(res.state);
-    wrong = res.ok ? null : `${at ? `${at.name}: ` : ''}${res.message}`;
+    wrong = res.ok ? null : { text: `${at ? `${at.name}: ` : ''}${res.message}`, state: at && at.id, row: res.row };
     code.show(res.ok ? res.code : '');
     draw();
   }, 90);
 }
 // `kind` groups quick changes of one value into one step back.
-let lastKind = '';
+let lastKind = '', lastAt = 0, stood = null;   // stood: the boxes when the group began
 function changed(kind = '') {
-  if (!kind || kind !== lastKind) past.push(before);
-  if (past.length > 60) past.shift();
-  lastKind = kind;
-  const low = graph.bottom(picked || ''), s = state(picked);
+  const s = state(picked), moves = kind.startsWith('move');
+  if (!kind || kind !== lastKind || Date.now() - lastAt > 1000) {
+    past.push(before);
+    if (past.length > 60) past.shift();
+    stood = { low: graph.bottom(picked || ''), y: Object.fromEntries(program.states.map((o) => [o.id, o.at[1]])) };
+  } else if (!moves) for (const o of program.states) o.at[1] = stood.y[o.id];
+  lastKind = kind; lastAt = Date.now(); keepDraft = false;
   graph.show(program);
-  const more = graph.bottom(picked || '') - low;
-  if (s && low && more > 0 && kind !== 'move') {  // it has more rows: the boxes under it make room
+  const { low } = stood, more = graph.bottom(picked || '') - low;
+  if (s && low && more > 0 && !moves) {  // it has more rows: the boxes under it make room
     for (const o of program.states) if (o.at[1] >= low && Math.abs(o.at[0] - s.at[0]) < 204) o.at[1] += more;
     graph.show(program);
   }
@@ -294,6 +351,7 @@ function changed(kind = '') {
 }
 let before = '';
 function use(next, isDirty) {
+  endTool();
   program = next; dirty = isDirty; past = []; lastKind = ''; picked = null; openRow = null; wrong = null; edited = true;
   if (program.states.some((s) => !s.at) || !program.start_at) arrange();
   before = JSON.stringify(program);
@@ -341,6 +399,9 @@ function word(key, spec, v) {
   if (key === 'mode') return MODES[v];
   if (key === 'direction') return SIDES[v];
   if (key === 'what') return WHAT[v];
+  if (WAYS.includes(key)) return offer.controls[v];
+  if (key === 'heading' && v === null) return 'Any';
+  if (key === 'x' || key === 'y') return v.toFixed(2);
   if (key === 'target_marker') return v === '' ? 'All' : v;
   if (key === 'target_class') return v === '' ? 'All classes' : v;
   const s = SLIDERS[key];
@@ -348,12 +409,13 @@ function word(key, spec, v) {
 }
 const label = (key, spec) => (SLIDERS[key] && SLIDERS[key].label) || spec.label;
 // The settings that count: each mode of Wall Follow reads its own.
-const counts = (s) => Object.entries(offer.modules[s.module].settings).filter(([k]) => s.module !== 'wall_follow'
-  || !(s.settings.mode ? ['look_angle'] : ['width', 'side_weight']).includes(k));
+const counts = (s) => Object.entries(offer.modules[s.module].settings).filter(([k]) => k !== 'points' && (s.module !== 'wall_follow'
+  || !(s.settings.mode ? ['look_angle'] : ['width', 'side_weight']).includes(k)));
 // On a box: what differs from the defaults.
 function values(s) {
   const out = [], differs = counts(s).filter(([k, spec]) => s.settings[k] !== spec.default);
   if (s.module === 'instruction_follow') out.push(['Program', esc(s.settings.program ? s.settings.name || 'Unnamed' : '-')]);
+  if (s.module === 'waypoint_follow') out.push(['Waypoints', String(s.settings.points.length)]);
   if (s.speed !== 100) out.push(['Speed', `${fixed(s.speed)}%`]);
   if (differs.some(([k]) => COLOR.includes(k))) out.push(['Color', swatch(s.settings)]);
   for (const [k, spec] of differs) if (!COLOR.includes(k)) out.push([label(k, spec), esc(word(k, spec, s.settings[k]))]);
@@ -370,7 +432,8 @@ function summary(t) {
     case 'distance': return `${fixed(s.meters)} m`;
     case 'turn': return `${fixed(s.degrees)}\u00b0${s.direction === 'either' ? '' : ` ${s.direction}`}`;
     case 'button': return s.button;
-    case 'finished': return '';
+    case 'waypoint': return s.x === null ? '-' : `${s.x.toFixed(2)}, ${s.y.toFixed(2)}`;
+    case 'finished': case 'unreachable': case 'localized': return '';
     default: return wait;
   }
 }
@@ -379,59 +442,86 @@ function summary(t) {
 const graph = RcnStateGraph.create($('graph'), {
   palette: $('palette'),
   describe: (s) => ({
-    icon: ICONS[s.module], quiet: s.module === 'stop' || s.module === 'end', values: values(s),
+    icon: ICONS[s.module], color: LOOK[s.module] || '', values: values(s),
     rows: s.transitions.map((t) => [transitionName(t), summary(t)]), grows: s.module !== 'end',
   }),
   on: {
-    add(module, x, y) {
+    async add(module, x, y) {
+      if (full(program.states, 'states')) return;
+      if (!await ready(offer.modules[module].name, module === 'waypoint_follow', module === 'car_follow') || active()) return;
       const m = offer.modules[module], numbers = program.states.map((s) => Number(s.id.slice(1)) || 0), used = new Set(program.states.map((s) => s.name));
       let name = m.name;
       for (let i = 2; used.has(name); i += 1) name = `${m.name} ${i}`;
       const id = `s${Math.max(0, ...numbers) + 1}`;
-      program.states.push({ id, name, module, at: [x, y], speed: 100, settings: { ...m.saved }, transitions: [] });
+      program.states.push({ id, name, module, at: [x, y], speed: 100, settings: JSON.parse(JSON.stringify(m.saved)), transitions: (offer.required[module] || []).map((when) => ({ when, settings: {}, to: null })) });
       if (!program.start) program.start = id;
       changed(); pick(id, null); graph.reveal(id);
     },
-    move(id, x, y) { if (id === 'start') program.start_at = [x, y]; else state(id).at = [x, y]; changed('move'); },
+    move(id, x, y) { if (id === 'start') program.start_at = [x, y]; else state(id).at = [x, y]; changed(`move.${id}`); },
     connect(id, row, to) { if (id === 'start') program.start = to; else state(id).transitions[row].to = to; changed(); parameters(); },
     select: (id, row) => pick(id, row),
-    remove: (id) => remove(id),
+    remove: (id, dropped) => remove(id, dropped),
+    cut(id, row) {
+      if (id === 'start') program.start = null;
+      else if (needed(state(id), row)) state(id).transitions[row].to = null;
+      else { state(id).transitions.splice(row, 1); openRow = null; }
+      changed(); parameters();
+    },
+    undo,
     grow: (id) => { pick(id, null); chooseTransition(); },
   },
 });
 function pick(id, row) {
+  endTool();
+  if (id !== picked) openPoint = null;
   picked = id; openRow = id === null || id === 'start' ? null : row ?? null;
-  graph.select(id);
   parameters();
 }
-function remove(id) {
-  if (!confirm(`Delete ${state(id).name}?`)) return;
+// A behavior keeps one of each transition it must have.
+const needed = (s, i) => (offer.required[s.module] || []).includes(s.transitions[i].when) && s.transitions.findIndex((o) => o.when === s.transitions[i].when) === i;
+function remove(id, sure = false) {
+  if (!sure && !confirm(`Delete ${state(id).name}?`)) return;
   program.states = program.states.filter((s) => s.id !== id);
   for (const s of program.states) for (const t of s.transitions) if (t.to === id) t.to = null;
   if (program.start === id) program.start = null;
   changed(); pick(null);
 }
+// Whether a list is as long as a program may have it; says so.
+function full(list, what) {
+  const most = offer.limits[what];
+  if (list.length >= most) toast(`Use up to ${most} ${what}.`);
+  return list.length >= most;
+}
 document.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key !== 'z' || active() || !past.length || e.target.matches('input:not([type="range"])')) return;
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key !== 'z' || document.querySelector('dialog[open]')) return;
   e.preventDefault();
+  undo();
+});
+function undo() {
+  if (active() || sending || !past.length) return;
   program = JSON.parse(past.pop());
   before = JSON.stringify(program); lastKind = ''; dirty = edited = true;
   if (picked && picked !== 'start' && !state(picked)) picked = null;
-  setSpeed(); graph.show(program); pick(picked, openRow); check();
-});
+  setSpeed(); graph.show(program); pick(picked, openRow); check(); draw();
+}
 
 // ---- parameters ----
 const targets = (to) => `<option value=""${to ? '' : ' selected'}>-</option>${program.states.map((s) => `<option value="${esc(s.id)}"${s.id === to ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}`;
 const choice = (key, name, options, tip = '') => `<label class="field" title="${esc(tip)}"><span>${esc(name)}</span><select class="rcn-input" data-key="${key}">${options}</select></label>`;
 const option = (v, text, now) => `<option value="${esc(v)}"${String(v) === String(now) ? ' selected' : ''}>${esc(text)}</option>`;
+// X and Y go over the map, or a little around the place while it is not loaded.
+function across(key, v) {
+  const g = grid && grid.info, at = g && (key === 'x' ? [g.origin[0], g.width] : [g.origin[1], g.height]);
+  return at ? { min: Math.floor(at[0]), max: Math.ceil(at[0] + at[1] * g.resolution), step: 0.05 } : { min: Math.floor(v - 5), max: Math.ceil(v + 5), step: 0.05 };
+}
 function field(key, spec, v) {
-  const s = SLIDERS[key], name = label(key, spec), tip = (s && s.tip) || '';
+  const s = key === 'x' || key === 'y' ? across(key, v) : SLIDERS[key], name = label(key, spec), tip = (s && s.tip) || '';
   if (key === 'mode') return choice(key, name, MODES.map((m, i) => option(i, m, v)).join(''), 'Static: keep the same distance to both walls. Dynamic: steer toward the most open heading');
   if (key === 'target_class') return choice(key, name, option('', 'All classes', v) + [...new Set([...offer.classes, v])].filter(Boolean).map((c) => option(c, c, v)).join(''));
+  if (key === 'target_marker') return choice(key, name, option('', 'All', v) + Array.from({ length: 250 }, (_, i) => option(i, i, v)).join(''));
   if (spec.kind === 'choice') return choice(key, name, spec.choices.map((c) => option(c, word(key, spec, c), v)).join(''));
-  if (s) return `<label class="field" title="${esc(tip)}"><span>${esc(name)}</span><input type="range" data-key="${key}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.show ? s.show(v) : v}"><b>${word(key, spec, v)}</b></label>`;
-  const digits = spec.kind === 'markerid';
-  return `<label class="field"><span>${esc(name)}</span><input class="rcn-input" type="text" data-key="${key}" inputmode="${digits ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(v)}"${digits ? ' placeholder="All"' : ''}></label>`;
+  const [min, max] = s.show === px ? [Math.max(s.min, Math.ceil(Math.sqrt(spec.low * 640 * 480))), s.max] : [s.min, s.max];
+  return `<label class="field" title="${esc(tip)}"><span>${esc(name)}</span><input type="range" data-key="${key}" min="${min}" max="${max}" step="${s.step}" value="${s.show ? s.show(v) : v}"><b>${word(key, spec, v)}</b></label>`;
 }
 function fields(specs, held) {
   let out = '';
@@ -442,13 +532,22 @@ function transition(s, t, i) {
   const open = i === openRow;
   let more = '';
   if (open) {
-    const specs = Object.entries(offer.transitions[t.when].settings).filter(([k]) => k !== 'what' || !offer.modules[s.module].follows);
-    more = `<div class="more" data-row="${i}">${fields(specs, t.settings)}${t.settings.of ? `<div data-of="1">${fields(Object.entries(offer.finders[t.settings.what]), t.settings.of)}</div>` : ''}</div>`;
+    const specs = Object.entries(offer.transitions[t.when].settings).filter(([k]) => (k !== 'what' || !offer.modules[s.module].follows) && t.settings[k] !== null || k === 'heading' && t.settings.x !== null);
+    more = `<div class="more" data-row="${i}">${fields(specs, t.settings)}${t.settings.of ? `<div data-of="1">${fields(Object.entries(offer.finders[t.settings.what]), t.settings.of)}</div>` : ''}${t.when === 'waypoint' ? `<button type="button" class="rcn-btn quiet small place" aria-pressed="false">Place on map</button>` : ''}</div>`;
   }
   return `<div class="way" data-row="${i}"><div class="goes"><button type="button" class="open" aria-expanded="${open}">${icon('chevron-down')}<i>${i + 1}</i><span>${esc(transitionName(t))}</span><span class="what">${summary(t)}</span></button>
     <select class="rcn-input to" aria-label="${esc(transitionName(t))} goes to">${targets(t.to)}</select>
     <button type="button" class="rcn-btn quiet up" aria-label="Move up" title="Move up"${i ? '' : ' data-first disabled'}>${icon('chevron-down')}</button>
-    <button type="button" class="rcn-btn quiet off" aria-label="Delete" title="Delete">${icon('trash')}</button></div>${more}</div>`;
+    <button type="button" class="rcn-btn quiet off" aria-label="Delete" title="Delete"${needed(s, i) ? ' data-first disabled' : ''}>${icon('trash')}</button></div>${more}</div>`;
+}
+const pointText = (p) => `${p.x.toFixed(2)}, ${p.y.toFixed(2)}${p.heading === null ? '' : `, ${fixed(p.heading)}\u00b0`}`;
+function points(s) {
+  const rows = s.settings.points.map((p, i) => {
+    const open = i === openPoint;
+    return `<div class="point" data-point="${i}"><div><button type="button" class="at" aria-expanded="${open}"><span class="number">${i + 1}</span><span>${pointText(p)}</span></button>
+      <button type="button" class="rcn-btn quiet off" aria-label="Delete waypoint ${i + 1}" title="Delete">${icon('trash')}</button></div>${open ? `<div class="more">${fields(Object.entries(offer.point), p)}</div>` : ''}</div>`;
+  });
+  return `<div class="points"><div class="top"><span>Waypoints</span><span class="rcn-spacer"></span><button type="button" class="rcn-btn quiet small addPoint" aria-pressed="false">${icon('plus')}Waypoint</button><button type="button" class="rcn-btn quiet small copy">Load mission</button></div>${rows.join('')}</div>`;
 }
 function parameters() {
   const s = picked && picked !== 'start' ? state(picked) : null, top = $('fields').scrollTop;
@@ -465,27 +564,32 @@ function parameters() {
       own += choice('steps', 'Program', option('', '-', held) + names.map((n) => option(n, n, held)).join(''));
     }
     own += fields(counts(s), s.settings);
-    const ways = s.module === 'end' ? '' : `<div><h3>Transitions, top one first</h3>${s.transitions.map((t, i) => transition(s, t, i)).join('')}<button type="button" class="rcn-btn quiet small grow">${icon('plus')}Transition</button></div>`;
+    if (s.module === 'waypoint_follow') own += points(s);
+    const ways = s.module === 'end' ? '' : `<div><h3>Transitions</h3>${s.transitions.map((t, i) => transition(s, t, i)).join('')}<button type="button" class="rcn-btn quiet small grow">${icon('plus')}Transition</button></div>`;
     html = `${own || ways ? `<div id="own">${own}</div>` : '<div></div>'}${ways}`;
   }
   $('fields').innerHTML = html;
   $('fields').scrollTop = top;
+  graph.select(picked, openRow);
   lock();
+  pressed();
 }
 // In a run the settings can be read, not changed.
 function lock() {
   const busy = active() || sending;
-  for (const c of $('fields').querySelectorAll('input, select, button:not(.open)')) c.disabled = busy || 'first' in c.dataset;
+  for (const c of $('fields').querySelectorAll('input, select, button:not(.open)')) c.disabled = busy || 'first' in c.dataset || (c.matches('.addPoint, .copy, .place') && !placeable());
 }
 // The settings a control belongs to, and their specs.
 function owner(el) {
-  const s = state(picked), way = el.closest('.more');
+  const s = state(picked), way = el.closest('.more'), point = el.closest('.point');
+  if (point) return [s.settings.points[Number(point.dataset.point)], offer.point];
   if (!way) return [s.settings, offer.modules[s.module].settings];
   const t = s.transitions[Number(way.dataset.row)];
   return el.closest('[data-of]') ? [t.settings.of, offer.finders[t.settings.what]] : [t.settings, offer.transitions[t.when].settings];
 }
 function redraw(el) {
-  const way = el.closest('.way'), s = state(picked);
+  const way = el.closest('.way'), point = el.closest('.point'), s = state(picked);
+  if (point) point.querySelector('.at span:last-child').textContent = pointText(owner(el)[0]);
   if (way) way.querySelector('.what').innerHTML = summary(s.transitions[Number(way.dataset.row)]);
   const color = el.closest('.more, #own').querySelector('.swatch:not(.what *)');
   if (color && COLOR.includes(el.dataset.key)) color.style.background = rgb(owner(el)[0]);
@@ -493,11 +597,12 @@ function redraw(el) {
 $('fields').addEventListener('input', (e) => {
   const el = e.target, key = el.dataset.key;
   if (el.type !== 'range') return;
-  const raw = Number(el.value), v = SLIDERS[key].read ? SLIDERS[key].read(raw) : raw;
-  el.nextElementSibling.textContent = fixed(raw);
+  const raw = Number(el.value), s = SLIDERS[key], v = s && s.read ? s.read(raw) : raw;
   if (key === 'speed') state(picked).speed = v; else owner(el)[0][key] = v;
-  changed(`${picked}.${openRow}.${key}`);
+  el.nextElementSibling.textContent = word(key, key === 'speed' ? SPEED : owner(el)[1][key], v);
+  changed(`${picked}.${openRow}.${openPoint}.${key}`);
   redraw(el);
+  map.draw();
 });
 $('fields').addEventListener('change', async (e) => {
   const el = e.target, key = el.dataset.key;
@@ -512,22 +617,13 @@ $('fields').addEventListener('change', async (e) => {
     parameters();
     return;
   }
-  const [held, specs] = owner(el), spec = specs[key];
-  if (spec.kind === 'number' && key !== 'mode') {
-    const n = Number(el.value.trim().replace(',', '.'));
-    if (!el.value.trim() || !Number.isFinite(n) || n < spec.low || n > spec.high) {
-      toast(`Enter a number from ${spec.low} to ${spec.high}.`);
-      el.value = held[key];
-      return;
-    }
-    held[key] = n; el.value = n;
-  } else if (spec.kind === 'markerid') {
-    const text = el.value.trim();
-    if (text && !(/^\d+$/.test(text) && Number(text) < 250)) { toast('Enter an ID from 0 to 249.'); el.value = held[key]; return; }
-    held[key] = text && String(Number(text)); el.value = held[key];
-  } else held[key] = key === 'mode' ? Number(el.value) : el.value;
+  const [held] = owner(el), old = held[key];
+  held[key] = key === 'mode' ? Number(el.value) : el.value;
   if (key === 'what') {
-    const { what } = held;
+    let what = el.value;
+    held.what = old;  // while the dialog is open
+    if (what === 'object' && !await ready(offer.losses.object, false, true)) { parameters(); return; }
+    held.what = what;
     held.of = Object.fromEntries(Object.entries(offer.finders[what]).map(([k, x]) => [k, start(what, k, x)]));
   }
   changed();
@@ -540,6 +636,18 @@ $('fields').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.matches('.grow')) { chooseTransition(); return; }
+  if (b.matches('.addPoint')) { if (tool === 'points') endTool(); else startTool('points'); return; }
+  if (b.matches('.place')) { if (tool === 'switch') endTool(); else startTool('switch'); return; }
+  if (b.matches('.copy')) { chooseMission(); return; }
+  const point = b.closest('.point');
+  if (point) {
+    const n = Number(point.dataset.point);
+    if (b.matches('.at')) { openPoint = openPoint === n ? null : n; parameters(); $('fields').querySelectorAll('.at')[n].focus(); map.draw(); return; }
+    state(picked).settings.points.splice(n, 1);
+    openPoint = null;
+    changed(); parameters();
+    return;
+  }
   const i = Number(b.closest('.way').dataset.row), list = state(picked).transitions;
   if (b.matches('.open')) { openRow = openRow === i ? null : i; parameters(); $('fields').querySelectorAll('.open')[i].focus(); return; }
   if (b.matches('.up')) {
@@ -548,19 +656,26 @@ $('fields').addEventListener('click', (e) => {
   } else { list.splice(i, 1); openRow = null; }
   changed(); parameters();
 });
+// Some transitions belong to one behavior.
+const offered = (when, module) => (offer.required[module] || []).includes(when) || !Object.values(offer.required).some((l) => l.includes(when));
 function chooseTransition() {
-  const { module } = state(picked);
-  $('kinds').innerHTML = Object.entries(offer.transitions).filter(([k]) => k !== 'finished' || module === 'instruction_follow').map(([k, t]) => {
+  const { module, transitions } = state(picked);
+  if (full(transitions, 'transitions')) return;
+  $('kinds').innerHTML = Object.entries(offer.transitions).filter(([k]) => offered(k, module)).map(([k, t]) => {
     const follows = offer.modules[module].follows;
-    return `<button class="rcn-btn quiet small" data-when="${k}">${k === 'lost' ? `Loss of ${follows ? WHAT[follows] : 'Target'}` : esc(t.name)}</button>`;
+    return `<button class="rcn-btn quiet small" data-when="${k}">${esc(k === 'lost' && follows ? offer.losses[follows] : t.name)}</button>`;
   }).join('');
   $('addSheet').showModal();
 }
 $('addCancel').onclick = () => $('addSheet').close();
-$('kinds').onclick = (e) => {
+$('kinds').onclick = async (e) => {
   const b = e.target.closest('[data-when]');
   if (!b) return;
-  const s = state(picked), when = b.dataset.when, { follows } = offer.modules[s.module];
+  $('addSheet').close();
+  if (!await ready(b.textContent, offer.transitions[b.dataset.when].map, b.dataset.when === 'object')) return;
+  const s = state(picked);
+  if (!s || active()) return;
+  const when = b.dataset.when, { follows } = offer.modules[s.module];
   const seen = { line: 'line', marker: 'marker', object: 'object' }[when], settings = {};
   for (const [k, spec] of Object.entries(offer.transitions[when].settings)) settings[k] = seen && k !== 'size' ? start(seen, k, spec) : spec.default;
   if (when === 'lost') {
@@ -569,8 +684,8 @@ $('kinds').onclick = (e) => {
   }
   s.transitions.push({ when, settings, to: null });
   openRow = s.transitions.length - 1;
-  $('addSheet').close();
   changed(); parameters();
+  if (when === 'waypoint' && placeable()) startTool('switch');
 };
 $('rename').onclick = () => { $('stateName').value = state(picked).name; $('nameSheet').showModal(); $('stateName').select(); };
 $('nameCancel').onclick = () => $('nameSheet').close();
@@ -584,7 +699,7 @@ $('remove').onclick = () => remove(picked);
 const code = RcnCode.mount({ file: 'Program file (.modules.json)', cover(on) { $('graph').inert = on; $('palette').style.visibility = on ? 'hidden' : ''; } });
 
 // ---- display ----
-const OWN = { line_follow: 'camera', marker_follow: 'camera', car_follow: 'camera', wall_follow: 'lidar', instruction_follow: 'steps' };
+const OWN = { line_follow: 'camera', marker_follow: 'camera', car_follow: 'camera', wall_follow: 'lidar', waypoint_follow: 'lidar', instruction_follow: 'steps' };
 const WATCHED = { line: 'camera', marker: 'camera', object: 'camera', lost: 'camera', safety_stop: 'lidar', path_clear: 'lidar' };
 const NOTHING = { id: 'none', module: 'stop', speed: 100, settings: {}, transitions: [] };
 const lidar = RcnLidar.view($('lidar'), null);
@@ -607,7 +722,8 @@ async function display() {
     asking = true;
     const res = await postJson('view', body);
     asking = false;
-    shownFor = res.message === RcnApi.LOST ? '' : text;
+    if (res.message === RcnApi.LOST) return;  // the next poll asks again
+    shownFor = text;
     if (!view || view.kind !== kind) silent = null;
     view = res.ok ? { ...res, kind } : null;
     display();
@@ -625,13 +741,13 @@ function panel(shown, text = '') {
   for (const id of ['frame', 'lidar', 'steps', 'switches', 'note']) $(id).hidden = id !== shown;
   if ($('note').textContent !== text) $('note').textContent = text;
 }
-function drawLidar({ scan, overlay, watched, half }) {
+function drawLidar({ scan, overlay, watched, half, front }) {
   const wall = RcnLidar.wall(overlay);
   lidar.draw(scan, (on) => {
     wall(on);
     const { x, cx, cy, k } = on;
     x.strokeStyle = token('--rcn-gold'); x.lineWidth = 2;
-    for (const m of watched) x.strokeRect(cx - half * k, cy - m * k, 2 * half * k, m * k);
+    for (const m of watched) x.strokeRect(cx - half * k, cy - (m + front) * k, 2 * half * k, m * k);
   });
 }
 async function look() {
@@ -676,30 +792,73 @@ function flash(d) {
 
 // ---- play ----
 const send = async (path, data) => { const res = await postJson(path, data); if (!res.ok) toast(res.message); poll.now(); return res; };
-$('play').onclick = async () => { sending = true; draw(); await send('play', { program }); sending = false; draw(); };
+$('play').onclick = async () => { sending = started = true; draw(); started = (await send('play', { program })).ok; sending = false; draw(); };
 $('pause').onclick = () => send('pause');
 $('stop').onclick = () => send('stop');
 $('reset').onclick = () => send('reset');
+// The line under the graph: words, their kind (RcnUi.pill), and the state a mistake is in.
 function status() {
   const at = car.running && state(car.running) ? state(car.running).name : '';
-  if (car.state === 'waiting') return ['Hold RB or turn on the safety override.', ''];
-  if (car.state === 'running') return car.blocked ? ['Safety Stop', 'err'] : car.bouncing ? ['The states switch back and forth very fast.', 'err'] : ['', ''];
-  if (car.state === 'paused') return [car.reason === 'released' ? 'Paused. RB was released.' : 'Paused', ''];
+  if (car.state === 'waiting') return ['Hold RB or turn on the safety override.', 'info'];
+  const way = car.waypoint;
+  if (car.state === 'running' && way && !car.blocked && (way.state === 'lost' || way.message)) return [way.message || 'Wait until the car is localized.', 'warn'];
+  if (car.state === 'running') return car.blocked ? ['Safety Stop', 'err'] : car.bouncing ? ['The states switch back and forth very fast.', 'warn'] : ['Running', 'ok'];
+  if (car.state === 'paused') return [car.reason === 'released' ? 'Paused. RB was released.' : 'Paused', 'off'];
   if (car.state === 'stopped' && car.message && !edited) return [`Stopped in ${at}. ${car.message}`, 'err'];
-  if (wrong && program && program.states.length) return [wrong, 'err'];
-  return [edited ? '' : { stopped: 'Stopped', done: 'Finished' }[car.state] || '', ''];
+  if (!program.states.length) return ['Add a state.', 'off'];
+  if (wrong) return [wrong.text, 'warn', wrong];
+  if (mapMissing()) return [mapMissing(), 'warn'];
+  if (!edited && car.state === 'stopped') return ['Stopped', 'off'];
+  return [!edited && car.state === 'done' ? 'Finished' : 'Ready', 'ok'];
 }
 
+$('status').onclick = (e) => { if (e.target.closest('button') && wrong && state(wrong.state)) { pick(wrong.state, wrong.row); graph.reveal(wrong.state); } };
+
 // ---- map ----
+let grid = null, gridFor = '';         // the loaded map's picture, and which one it is
+const mapName = () => (car.map ? car.map.name : '');
+const placed = () => program.states.flatMap((s) => [...(s.settings.points || []), ...s.transitions.filter((t) => t.when === 'waypoint' && t.settings.x !== null).map((t) => t.settings)]);
+const hasPlaces = () => program.states.some((s) => s.module === 'waypoint_follow' || s.transitions.some((t) => t.when === 'waypoint'));
+const placeable = () => !!mapName() && (!placed().length || program.map === mapName());
+// What is missing before the program can run, '' for nothing.
+function mapMissing() {
+  if (!program) return '';
+  if (hasPlaces() && program.map && program.map !== mapName()) return `Load the map ${program.map}.`;
+  const any = hasPlaces() || program.states.some((s) => s.transitions.some((t) => offer.transitions[t.when].map));
+  return any && !mapName() ? 'Load a map.' : '';
+}
+async function loadPicture() {
+  const want = mapName() ? `${mapName()} ${car.map.version}` : '';
+  if (want === gridFor) return;
+  gridFor = want;
+  if (!want) { grid = null; endTool(); return; }
+  const got = await map.mv.fetchGrid('map').catch(() => null);
+  if (gridFor !== want) return;
+  if (got) grid = got; else gridFor = '';
+  draw();
+}
 const map = RcnPathMap.create($('map'), {
-  points: () => [...(car.path || []), ...car.entered],
+  grid: () => grid,
+  points: () => {
+    const live = car.path && car.map && car.map.path === !!grid ? [...car.path, ...car.entered] : [];
+    if (!grid || !program) return live;
+    const s = displayed();
+    return [...live, ...(placeable() ? [...(s.settings.points || []), ...switches(s)].map((p) => [p.x, p.y]) : []), ...(car.map.pose ? [car.map.pose] : [])];
+  },
   draw: (ctx) => {
-    if (car.path) map.mv.drawLine(car.path, token('--path-driven'), 3);
-    map.dots(ctx, car.entered, token('--map-y'));
-    const [x, y, yaw] = car.pose || [0, 0, 0], d = devicePixelRatio, put = [];
-    map.mv.drawCar(x, y, yaw, token(car.pose ? '--path-driven' : '--path-old'), 0.9);
+    const same = car.path && car.map && car.map.path === !!grid;
+    if (grid && car.map.scan.length) map.mv.drawDots(car.map.scan, token('--map-scan'));
+    if (grid && car.map.plan.length) map.mv.drawLine(car.map.plan, token('--wp-todo'), 2);
+    if (same) map.mv.drawLine(car.path, token('--path-driven'), 3);
+    if (grid && program && placeable()) drawPlaces(ctx);
+    const entered = same ? car.entered : [];
+    map.dots(ctx, entered, token('--map-y'));
+    const pose = grid ? car.map.pose : same && car.pose || [0, 0, 0], d = devicePixelRatio, put = [];
+    if (pose) map.mv.drawCar(...pose, token((grid ? car.map.localized : same && car.pose) ? '--path-driven' : '--path-old'), 0.9);
+    const drag = tool && map.mv.dragging();
+    if (drag && drag.end) map.mv.drawCar(...drag.start, Math.atan2(drag.end[1] - drag.start[1], drag.end[0] - drag.start[0]), token('--wp-todo'), 0.9);
     // The newest names first; one with no room is left out.
-    for (const [mx, my, id] of [...car.entered].reverse()) {
+    for (const [mx, my, id] of [...entered].reverse()) {
       const [sx, sy] = map.mv.toScreen(mx, my);
       if (!state(id) || put.some((q) => Math.hypot(sx - q[0], sy - q[1]) < 40 * d)) continue;
       put.push([sx, sy]);
@@ -707,23 +866,229 @@ const map = RcnPathMap.create($('map'), {
     }
   },
 });
+const switches = (s) => s.transitions.filter((t) => t.when === 'waypoint' && t.settings.x !== null).map((t) => t.settings);
+// The shown state's waypoints, numbered, and the places its transitions watch, dashed.
+function drawPlaces(ctx) {
+  const s = displayed(), { mv } = map, d = devicePixelRatio, k = mv.view.scale * d, run = active() && s.id === car.running ? car.waypoint : null;
+  const ring = (p) => {
+    const [x, y] = mv.toScreen(p.x, p.y);
+    ctx.beginPath(); ctx.arc(x, y, p.radius * k, 0, 7); ctx.stroke();
+    if (p.heading === null) return;
+    const a = p.heading * Math.PI / 180, far = Math.max(p.radius * k, 22 * d);
+    ctx.save();
+    ctx.setLineDash([]); ctx.lineWidth = 3 * d;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + far * Math.cos(a), y - far * Math.sin(a)); ctx.stroke();
+    ctx.restore();
+  };
+  ctx.save();
+  ctx.strokeStyle = token('--wp-todo'); ctx.lineWidth = 2 * d;
+  ctx.setLineDash([5 * d, 4 * d]);
+  switches(s).forEach(ring);
+  ctx.setLineDash([]); ctx.lineWidth = 1.5 * d;
+  (s.settings.points || []).forEach((p, i) => {
+    const done = run && (run.state === 'arrived' || i < run.index), [x, y] = mv.toScreen(p.x, p.y);
+    ctx.strokeStyle = ctx.fillStyle = token(done ? '--wp-done' : '--wp-todo');
+    ring(p);
+    ctx.beginPath(); ctx.arc(x, y, 10 * d, 0, 7); ctx.fill();
+    if (i === openPoint && s.id === picked) { ctx.strokeStyle = token('--rcn-paper'); ctx.lineWidth = 2 * d; ctx.stroke(); ctx.lineWidth = 1.5 * d; }
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(-mv.view.rot);
+    ctx.fillStyle = token('--map-unknown'); ctx.font = RcnUi.font(13 * d); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(i + 1, 0, d);
+    ctx.restore();
+  });
+  ctx.restore();
+}
+
+// ---- places set on the map: waypoints, a transition's place, the car's pose ----
+let tool = null;
+const HINTS = {
+  points: 'Tap to add a waypoint. Drag to set its heading.',
+  switch: 'Tap to place the waypoint. Drag to set its heading.',
+  pose: 'Tap where the car is. Drag toward the way it faces.',
+};
+const milli = (v) => Number(v.toFixed(3));
+const headingOf = (a, b) => (b ? Number(((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 360) % 360).toFixed(1)) : null);
+function startTool(kind) {
+  endTool();
+  tool = kind;
+  $('hint').textContent = HINTS[kind];
+  map.mv.tool = { end: (a, b) => finishTool(a, b) };
+  pressed();
+  if (innerWidth <= 960) $('path').scrollIntoView({ block: 'center' });
+}
+function endTool() {
+  if (!tool) return;
+  tool = null; map.mv.tool = null;
+  $('hint').textContent = '';
+  pressed();
+}
+function pressed() {
+  for (const [q, kind] of [['.addPoint', 'points'], ['.place', 'switch'], ['#setPose', 'pose']]) {
+    for (const b of document.querySelectorAll(q)) b.setAttribute('aria-pressed', tool === kind);
+  }
+}
+async function finishTool(a, b) {
+  if (active() || sending) { endTool(); return; }
+  const x = milli(a[0]), y = milli(a[1]), s = state(picked);
+  if (tool === 'pose') {
+    if (!b) return;
+    endTool();
+    const yaw = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    if (confirm(`Set the car's pose to x ${x.toFixed(2)} m, y ${y.toFixed(2)} m, heading ${headingOf(a, b).toFixed(0)} deg?`)) send('pose', { x, y, yaw });
+    map.draw();
+    return;
+  }
+  if (!s || !placeable()) { endTool(); return; }
+  program.map = mapName();
+  if (tool === 'points') {
+    if (full(s.settings.points, 'waypoints')) { endTool(); return; }
+    s.settings.points.push({ x, y, heading: headingOf(a, b), radius: offer.point.radius.default });
+    openPoint = s.settings.points.length - 1;
+  } else {
+    const t = s.transitions[openRow];
+    if (t && t.when === 'waypoint') Object.assign(t.settings, { x, y, heading: headingOf(a, b) });
+    endTool();
+  }
+  changed(); parameters(); pressed(); map.draw();
+}
+// A press on a waypoint: a tap opens it, a drag moves it.
+map.mv.pick = (w) => {
+  if (tool || !grid || !program || active() || !placeable()) return null;
+  const s = displayed(), near = (p) => Math.hypot(p.x - w[0], p.y - w[1]), reach = 22 / map.mv.view.scale;
+  const rows = [...(s.settings.points || []).map((p, i) => [p, i, null]), ...s.transitions.map((t, i) => [t.settings, null, i]).filter(([, , i]) => s.transitions[i].when === 'waypoint' && s.transitions[i].settings.x !== null)];
+  const best = rows.sort((p, q) => near(p[0]) - near(q[0]))[0];
+  if (!best || near(best[0]) > reach) return null;
+  const [p, point, row] = best, was = [p.x, p.y];
+  return {
+    cancel: () => { [p.x, p.y] = was; },
+    move: (from, to) => { p.x = milli(to[0]); p.y = milli(to[1]); },
+    end: (from, to) => {
+      if (picked !== s.id) pick(s.id, row);
+      if (point !== null) openPoint = point; else openRow = row;
+      if (to) changed();
+      parameters(); map.draw();
+    },
+  };
+};
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endTool(); });
+
+// ---- the map and the detections a block needs ----
+let mapList = [], askedMaps = '', failed;
+async function listMaps() { mapList = await fetch('maps').then((r) => r.json()).catch(() => []); }
+function drawMapBar(busy) {
+  const now = car.map || { name: '', loading: null };
+  const name = now.loading || now.name, html = option('', now.mapping ? 'Mapping' : 'No map', name) + [...new Set([...mapList, name])].filter(Boolean).map((n) => option(n, n, name)).join('');
+  if (html !== askedMaps) { askedMaps = html; $('mapName').innerHTML = html; }
+  $('mapName').disabled = busy || !!now.loading || !!now.mapping;
+  $('setPose').disabled = !now.name || active();
+  const [kind, words] = now.loading ? ['off', 'Loading'] : now.mapping ? ['warn', 'Mapping'] : now.localized ? ['ok', 'Localized'] : ['err', 'Not localized'];
+  setHtml('located', now.name || now.loading || now.mapping ? pill(kind, words).replace('rcn-status', 'rcn-status line') : '');
+  if (now.failed && failed !== undefined && now.failed[0] !== failed) { if ($('mapSheet').open) $('mapError').textContent = now.failed[1]; else toast(now.failed[1]); }
+  failed = now.failed ? now.failed[0] : null;
+  if (was !== `${busy} ${now.name}`) { was = `${busy} ${now.name}`; lock(); }
+}
+let was = '';
+$('mapName').onpointerdown = $('mapName').onfocus = listMaps;
+$('mapName').onchange = async () => {
+  const name = $('mapName').value;
+  askedMaps = '';
+  if (name) await send('map/load', { name });
+};
+$('setPose').onclick = () => { if (tool === 'pose') endTool(); else startTool('pose'); };
+// Resolves to whether what the block needs is there; the user can cancel.
+async function ready(name, needsMap, needsDetections) {
+  if (needsMap && !mapName() && !await askMap(name)) return false;
+  return !needsDetections || askDetections(name);
+}
+function sheet(id) {
+  const el = $(id);
+  return new Promise((done) => {
+    el.addEventListener('close', () => done(el.returnValue === 'yes'), { once: true });
+    el.returnValue = '';
+    el.showModal();
+  });
+}
+async function askMap(name) {
+  await listMaps();
+  $('mapWhy').textContent = mapList.length ? `${name} needs a map.` : `${name} needs a map. Make one in the Mapper first.`;
+  $('mapPick').innerHTML = mapList.map((n) => option(n, n, '')).join('');
+  $('mapPick').disabled = $('mapLoad').disabled = !mapList.length;
+  $('mapError').textContent = '';
+  return sheet('mapSheet');
+}
+$('mapCancel').onclick = () => $('mapSheet').close();
+$('mapSheet').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('mapPick').value, wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  $('mapError').textContent = '';
+  $('mapPick').disabled = $('mapLoad').disabled = true;
+  const res = await postJson('map/load', { name });
+  if (res.ok) {
+    await wait(300);
+    while ($('mapSheet').open && (car.map.loading || !$('mapError').textContent) && mapName() !== name) await wait(150);
+  } else $('mapError').textContent = res.message;
+  $('mapPick').disabled = $('mapLoad').disabled = false;
+  if ($('mapSheet').open && res.ok && mapName() === name) $('mapSheet').close('yes');
+};
+async function askDetections(name) {
+  const now = await fetch('detections').then((r) => r.json()).catch(() => ({}));
+  if (now.state !== 'inactive') return true;
+  $('detectWhy').textContent = `${name} needs object detections.`;
+  $('detectError').textContent = '';
+  return sheet('detectSheet');
+}
+$('detectCancel').onclick = () => $('detectSheet').close();
+$('detectSheet').querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('detectOn').disabled = true;
+  const res = await postJson('detections', { on: true });
+  $('detectOn').disabled = false;
+  if (res.ok) $('detectSheet').close('yes'); else $('detectError').textContent = res.message;
+};
+async function chooseMission() {
+  const names = await fetch('missions').then((r) => r.json()).catch(() => []);
+  $('missions').innerHTML = names.map((n) => `<li><button type="button" class="pick" data-name="${esc(n)}">${esc(n)}</button></li>`).join('') || '<li class="rcn-muted">No missions on this map</li>';
+  $('missionSheet').showModal();
+}
+$('missionCancel').onclick = () => $('missionSheet').close();
+$('missions').onclick = async (e) => {
+  const b = e.target.closest('[data-name]');
+  if (!b) return;
+  const res = await fetch(`missions/${encodeURIComponent(b.dataset.name)}`).then((r) => r.json()).catch(() => ({ message: RcnApi.LOST }));
+  $('missionSheet').close();
+  if (!res.ok) { toast(res.message); return; }
+  const s = state(picked);
+  if (!s || active() || !placeable() || s.settings.points.length && !confirm('Replace the waypoints?')) return;
+  program.map = mapName();
+  s.settings.points = res.points;
+  openPoint = null;
+  changed(); parameters(); map.center();
+};
+listMaps();
 $('fit').onclick = () => map.center();
 
 // ---- state ----
 let wasBusy = false;
 function draw() {
   if (!program) return;
-  const [text, kind] = status();
-  if ($('status').textContent !== text) $('status').textContent = text;
-  $('status').className = kind;
+  const [text, kind, at] = status(), line = pill(kind, text).replace('rcn-status', 'rcn-status line');
+  setHtml('status', at && at.state ? line.replace('<span', '<button type="button"').replace(/span>$/, 'button>') : line);
   $('name').textContent = $('name').title = files.name ? `${files.name}${dirty ? ' (not saved)' : ''}` : '';
   const busy = active() || sending;
-  $('play').disabled = sending || ['waiting', 'running'].includes(car.state) || (car.state !== 'paused' && (!!wrong || !program.states.length));
+  $('play').disabled = sending || ['waiting', 'running'].includes(car.state) || (car.state !== 'paused' && (!!wrong || !!mapMissing() || !program.states.length));
   $('pause').disabled = !['waiting', 'running'].includes(car.state);
   $('stop').disabled = !active();
   $('reset').disabled = busy || (car.state === 'idle' && !car.path);
+  drawMapBar(busy);
   for (const id of ['new', 'open', 'maxSpeed', 'stopDistance', 'rename', 'remove']) $(id).disabled = busy;
-  if (busy !== wasBusy) { wasBusy = busy; lock(); }
+  if (busy !== wasBusy) {
+    wasBusy = busy;
+    if (busy) { endTool(); for (const el of document.querySelectorAll('dialog[open]')) el.close(); }
+    lock();
+  }
+  $('mine').hidden = busy || !store.get(MINE, '');
+  graph.undo(!busy && past.length > 0);
   graph.lock(busy);
   const last = car.switches.at(-1);
   graph.run(active() && car.running ? { id: car.running, seconds: car.held, from: last ? last.from : 'start', row: last ? last.row : 0 } : null);
@@ -735,18 +1100,20 @@ function draw() {
   display();
   map.draw();
 }
-const shape = (p) => JSON.stringify([p.max_speed, p.start, p.states.map((s) => [s.id, s.name, s.module, s.transitions.map((t) => [t.when, t.to])])]);
+// Everything but the places of the boxes, whatever the order of the keys.
+const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().filter((k) => k !== 'at' && k !== 'start_at').map((k) => [k, sorted(v[k])])) : v);
+const shape = (p) => JSON.stringify(sorted(p));
 let poll = { now() {} };
 async function follow(d) {
   // A run from another page: show its program.
   const running = ['waiting', 'running', 'paused'].includes(d.state);
-  if (running && d.number !== shownRun) {
+  if (running && d.number !== shownRun && started) started = false;
+  else if (running && d.number !== shownRun) {
     const res = await fetch('running').then((r) => r.json()).catch(() => null);
     if (res && res.program && shape(res.program) !== shape(program)) {
-      const own = JSON.stringify(program);
-      files.name = '';
-      use(res.program, true);
-      past.push(own);
+      if (dirty && program.states.length) store.set(MINE, JSON.stringify({ name: files.name, stored: files.stored, program }));
+      files.name = ''; files.stored = false;
+      use(res.program, false);
     }
   }
   if (running || (shownRun !== null && d.number !== shownRun)) edited = false;
@@ -757,6 +1124,8 @@ async function follow(d) {
   $('setpoint').textContent = d.setpoint.toFixed(2);
   $('encoder').textContent = d.encoder.toFixed(2);
   $('rate').textContent = Math.round(d.rate);
+  if (recheck) { recheck = false; check(); }
+  loadPicture();
   flash(d);
   draw();
 }
@@ -766,6 +1135,7 @@ const files = RcnProgramFiles.mount({
   suffix: '.modules.json',
   body: () => ({ program }),
   unsaved: () => dirty && program.states.length > 0,
+  locked: () => active() || sending,
   fresh() { send('reset'); use(empty(), false); },
   opened(res) { send('reset'); use(res.program, false); },
   saved() { dirty = false; check(); draw(); },
@@ -776,15 +1146,36 @@ const files = RcnProgramFiles.mount({
   },
 });
 
+$('mine').onclick = async () => {
+  if (dirty && program.states.length && !confirm('Discard the unsaved program?')) return;
+  const own = JSON.parse(store.get(MINE, 'null'));
+  store.set(MINE, '');
+  if (!own) return;
+  await send('reset');
+  files.name = own.name; files.stored = own.stored;
+  use(own.program, true);
+};
+
 // ---- start ----
+const catalog = () => fetch('catalog').then((r) => r.json()).catch(() => null);
+// Programs, classes and dashboard settings can change in the other apps meanwhile.
+document.addEventListener('visibilitychange', async () => {
+  const next = !document.hidden && offer && await catalog();
+  if (!next || JSON.stringify(next) === JSON.stringify(offer)) return;
+  offer = next;
+  if (!$('fields').contains(document.activeElement)) parameters();
+});
 (async () => {
-  offer = await fetch('catalog').then((r) => r.json());
-  $('palette').innerHTML = Object.entries(offer.modules).map(([k, m]) => `<button type="button" data-add="${k}"${k === 'stop' || k === 'end' ? ' class="quiet"' : ''}>${esc(m.name)}</button>`).join('');
+  const wait = () => new Promise((r) => { setTimeout(r, 1000); });
+  while (!offer) { offer = await catalog(); if (!offer) await wait(); }
+  $('palette').innerHTML = Object.entries(offer.modules).map(([k, m]) => `<button type="button" data-add="${k}"${LOOK[k] ? ` class="${LOOK[k]}"` : ''}>${esc(m.name)}</button>`).join('');
   let draft = null;
   try { draft = JSON.parse(store.get(DRAFT, 'null')); } catch (err) { /* unreadable: start empty */ }
   // The app reads the draft as it reads a file, so an old one cannot break the page.
-  const res = draft && await postJson('import', { text: JSON.stringify(draft.program) });
-  if (res && res.ok) files.name = draft.name;
+  let res = null;
+  while (draft && (!res || res.message === RcnApi.LOST)) { if (res) await wait(); res = await postJson('import', { text: JSON.stringify(draft.program) }); }
+  if (res && res.ok) { files.name = draft.name; files.stored = !!draft.stored; }
+  else if (res) { keepDraft = true; toast(res.message); }
   use(res && res.ok ? res.program : empty(), !!(res && res.ok && draft.dirty));
   poll = RcnApi.poll('state', 120, follow);
 })();

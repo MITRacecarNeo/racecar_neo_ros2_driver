@@ -65,7 +65,7 @@ def run(node, seconds, now=100.0, speed=0.0):
 
 class TestSettings:
     def test_defaults(self, params):
-        assert params == {'max_speed': 0.25, 'stop_distance': 0.5}
+        assert params == {'max_speed': 0.25, 'stop_distance': 0.0}
 
     def test_only_the_stop_distance_is_saved(self):
         f.TUNING.update({'stop_distance': 9, 'max_speed': 1})
@@ -126,7 +126,8 @@ class TestStops:
             ({'_refused': 'Web Teleop is driving.'}, 'other_driver'),
         ],
     )
-    def test_reasons(self, node, change, reason):
+    def test_reasons(self, node, params, change, reason):
+        params['stop_distance'] = 0.5
         node.play([AHEAD], 0.25)
         now = run(node, 0.1)
         vars(node).update(change)
@@ -134,7 +135,8 @@ class TestStops:
         shown = node.shown()
         assert (shown['state'], shown['reason'], node.last) == ('stopped', reason, (0.0, 0.0))
 
-    def test_only_the_side_it_drives_to_counts(self, node):
+    def test_only_the_side_it_drives_to_counts(self, node, params):
+        params['stop_distance'] = 0.5
         node._behind = 0.1
         node.play([AHEAD, BACK], 0.25)
         now = run(node, 0.5)
@@ -190,6 +192,13 @@ class TestDrivenPath:
         node.stop()
         run(node, 0.5, now)
         assert node.trace.closed and node.trace.gap is None
+
+    def test_a_long_path_is_thinned(self):
+        t = f.Trace(1, (0.0, 0.0, 0.0))
+        for i in range(10000):
+            t.add((0.02 * i, 0.0, 0.0))
+        assert 700 < len(t.points) <= 1501 and t.points[0] == [0.0, 0.0]
+        assert t.points[-1][0] == pytest.approx(200, abs=0.5)
 
     def test_a_spiral_keeps_its_turns(self):
         t = f.Trace(1, (0.0, 0.0, 3.0))

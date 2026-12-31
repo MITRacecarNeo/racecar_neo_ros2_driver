@@ -35,10 +35,13 @@ Dashboard: `http://<car-ip>:8097`.
 | add a state | drag its label onto the graph, or click it |
 | add a transition | click **+ Transition** on the state |
 | connect a transition | drag its orange dot onto a state |
-| disconnect it | drag the dot onto an empty place |
+| see or change a transition | click its wire |
+| reroute it | drag the wire onto another state |
+| disconnect it | drag the wire onto an empty place |
+| delete it | click its wire, then the trash can on the wire. On Finish and On Waypoint Unreachable are only disconnected |
 | choose the first state | drag the dot of **Start** onto it |
 | move a state | drag it |
-| delete a state | select it and press Delete, or click **Delete** |
+| delete a state | drag it onto the trash can, or select it and press Delete |
 | move the graph | drag an empty place; scroll or pinch to zoom |
 | take a change back | Ctrl+Z |
 
@@ -52,7 +55,9 @@ Click a state to see its parameters. A new state starts with the settings saved 
 
 - **Speed (%)** is a share of Max speed.
 - Click a transition to see its settings. The list beside it chooses the state it goes to, and the arrow moves it up.
-- **Program** of Instruction Follow lists the programs saved in the Instructions app. The state keeps a copy: after a change there, choose the program again.
+- **Waypoints** of Waypoint Follow and the place of On Waypoint Reached are set on the map. See [Map](#map).
+- **Program** of Instructions lists the programs saved in the Instructions app. The state keeps a copy: after a change there, choose **-** and then the program again.
+- **Forward**, **Backward**, **Left** and **Right** of Manual Drive choose the stick, trigger or button for each direction. RB stays held while you drive.
 
 During a run the parameters can be read and not changed.
 
@@ -65,9 +70,9 @@ During a run the parameters can be read and not changed.
 | Stop | ends the run |
 | Reset | goes back to Start and clears the path and the switches |
 | Max speed | scales the speed of every state. Starts at 0.25 |
-| Safety stop distance (m) | in Settings: the car waits for anything closer in its path; 0 turns it off |
+| Safety stop distance (m) | in Settings: the gap the car leaves between its bumper and anything in its path; 0 turns it off. Starts at 0 |
 
-Play is gray while the program has a mistake. The message on the graph names it.
+Play is gray while the program has a mistake. The line under the graph names it, and a click on the line selects the state.
 
 ## Display
 
@@ -77,18 +82,32 @@ The list above the display chooses what it shows:
 
 | View | Shows |
 |---|---|
-| Follow state | the view that fits the running state: the camera for Line Follow, Marker Follow and Car Follow, the lidar for Wall Follow, the steps for Instruction Follow, and what its transitions watch for Stop |
+| Follow state | the view that fits the running state: the camera for Line Follow, Marker Follow and Car Follow, the lidar for Wall Follow, the steps for Instructions, and what its transitions watch for Stop |
 | Camera | the picture with the line, marker or object the state looks for, and its size in pixels |
 | Mask | the pixels inside the line's HSV thresholds, white |
-| Lidar | the scan, with the distance of Path Clear and Safety Stop Switch as a gold box |
-| Steps | the steps of Instruction Follow still to run |
+| Lidar | the scan, with the distance of On Path Clear and On Obstacle Detect as a gold box |
+| Steps | the steps of Instructions still to run |
 | Switches | the changes of state, newest first: the time in the run, the states and the transition |
 
 Without a run the display shows the state you clicked, with its present settings. Use it to set an HSV threshold or a size before you drive.
 
 ## Map
 
-**Map** draws the path from odometry, with a dot and a name where each state began. Drag to move it and scroll or pinch to zoom. **Center** shows everything again.
+**Map** draws the driven path, with a dot and a name where each state began. Without a map the path comes from odometry and starts at the car. Drag to move the map and scroll or pinch to zoom. **Center** shows everything again.
+
+| To | Do this |
+|---|---|
+| load a map | choose it in the list above the map. A map loaded in the Mapper or the Planner is already chosen |
+| tell the car where it is | click **Set pose**, press on the car's place, drag toward the way it faces, and confirm |
+| add waypoints | select a Waypoint Follow state, click **+ Waypoint**, then tap the map once for each. Drag instead of tapping to set a heading. Press Escape or click **+ Waypoint** again to finish |
+| load a mission | click **Load mission** and choose a mission saved in the Planner on this map |
+| move a waypoint | drag it |
+| change or delete one | click it on the map or in the list |
+| place On Waypoint Reached | add the transition, or click **Place on map**, then tap the map |
+
+A state or transition that needs a map asks for one when you add it, and one that needs object detections asks to turn them on. The waypoints belong to the map they were set on, and Play stays gray until that map is loaded.
+
+Orange waypoints are still to come and green ones are reached. A dashed circle is the place of On Waypoint Reached. The red dots are the lidar scan: on the walls of the map when the car is localized. **Localized** or **Not localized** stands on the map, and the car is gray while it is not localized.
 
 ## Python Code
 
@@ -110,11 +129,14 @@ Files end in `.modules.json`. Save keeps a program in `programs/` under the data
 | The states switch back and forth very fast. | two transitions are true at the same time; the run goes on |
 | No camera data. | no picture for 0.5 s in a state that uses the camera; the same for the lidar, detections and odometry |
 | Another app is driving. | another app holds the car |
+| Navigation is starting. | the map was loaded a moment ago; the car drives when Nav2 is ready |
+| Wait until the car is localized. | the car does not know its place on the map; drive it a little or click **Set pose** |
+| No map is loaded. / Another map was loaded. | the map of the program went away during the run |
 | No page was open. | the page was closed or lost its connection |
 
 ## Tests
 
-`test/test_module_program.py`, `test/test_module_runner.py`, `test/test_module_code.py`, `test/test_modulekit.py`, `test/test_moduleview.py` and `test/test_dashboard_modules.py` in the driver; no ROS graph needed.
+`test/test_module_program.py`, `test/test_module_runner.py`, `test/test_module_code.py`, `test/test_modulekit.py`, `test/test_nav_drive.py`, `test/test_lidar_path.py`, `test/test_moduleview.py` and `test/test_dashboard_modules.py` in the driver; no ROS graph needed.
 
 ## Safety
 

@@ -142,7 +142,7 @@ class TestDrive:
         assert mf._state['ids'] == [7]  # still listed to choose from
 
     def test_an_obstacle_stops_the_car(self, node, params):
-        params['speed'] = 0.4
+        params.update(speed=0.4, stop_distance=0.5)
         node._ahead = 0.3
         self._run(node, picture((7, 320, 60)))
         assert node.follower.speed == 0.0 and mf._state['state'] == 'too_close'

@@ -15,12 +15,13 @@ from typing import Any
 
 import numpy as np
 from racecar_neo_ros2_driver import behaviors, frames, imaging, module_program, step_program
-from racecar_neo_ros2_driver.lidar_path import HALF_CLEAR
+from racecar_neo_ros2_driver.lidar_path import FRONT_X, HALF_CLEAR
 from racecar_neo_ros2_driver.module_runner import CAMERA, DETECTIONS, FIXED, LIDAR
 import viewkit
 
 WIDTH, QUALITY = 480, 80
 VIEWS = ('camera', 'mask', 'lidar', 'steps')
+LASER_X = 0.2383  # the lidar's place in base_link (config/frames.yaml)
 GAINS = {'speed': 0, 'angle_kp': 0, 'angle_kd': 0, 'speed_kp': 0, 'max_detections': 100}
 
 
@@ -147,6 +148,7 @@ class View:
             'overlay': overlay,
             'watched': watched,
             'half': HALF_CLEAR,
+            'front': FRONT_X - LASER_X,
         }
 
 

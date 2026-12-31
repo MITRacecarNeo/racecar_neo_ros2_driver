@@ -615,7 +615,7 @@ systemd units and opened from the [web dashboard](#web-dashboard). Internals:
 | `markerfollow` | 8096 | `/camera/color`, `/scan`, `/odom` | `/drive` |
 | `carfollow` | 8094 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom` | `/drive`; stores uploaded models in `models/detection/` under the [data root](#car-data) |
 | `instructionfollow` | 8095 | `/scan`, `/odom/integrated`, `/mux/state` | `/drive`; stores programs in `programs/` under the [data root](#car-data) |
-| `modules` | 8097 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom/integrated`, `/joy`, `/mux/state` | `/drive`; stores programs in `programs/` under the [data root](#car-data) |
+| `modules` | 8097 | `/camera/color`, `/edgetpu/inference`, `/scan`, `/odom/integrated`, `/joy`, `/mux/state`, `/map`, `/autonomy/pose`, `/autonomy/status`, `/nav/state` | `/drive`, `/nav/command`, `/initialpose`; stores programs in `programs/` under the [data root](#car-data) |
 | `camlabel` | 8085 | `/camera/color` | nothing; saves pictures and labels, sorted into datasets, to `datasets/camlabel/` under the [data root](#car-data) |
 
 Install (also runs as phase 12 of `setup_all.sh`):

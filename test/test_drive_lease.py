@@ -137,6 +137,15 @@ class TestRules:
         bridge, navigator = make('nav', 'Navigation'), make('nav', 'Navigation')
         assert navigator.take() and bridge.take() and navigator.refresh()
 
+    def test_the_other_process_of_an_owner(self, make, monkeypatch):
+        page, terminal, teleop = make('modules', 'Modules'), make('modules'), make('teleop')
+        assert page.rival() is None
+        page.take()
+        assert page.rival() is None and teleop.rival() is None
+        with monkeypatch.context() as m:
+            m.setattr(dl.os, 'getpid', lambda: 999999)
+            assert terminal.rival().name == 'Modules'
+
     def test_following_another_process_of_the_owner(self, make, tmp_path, monkeypatch):
         navigator, bridge = make('nav'), make('nav')
         assert not bridge.follows()

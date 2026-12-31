@@ -9,14 +9,15 @@
      unsaved()     whether leaving the program loses work
      opened(res, title)   use an opened program; fresh() start an empty one
      saved()       the program was stored
+     locked()      whether a run holds the program; may be left out
      code()        {text, message} of the Python shown, null for the program itself
-     files.name    the stored program's name, '' for none */
+     files.name    the program's name, '' for none; files.stored: it is on the car */
 (function () {
   'use strict';
   const { $, esc, icon, setHtml, toast } = RcnUi;
   const { postJson, LOST } = RcnApi;
 
-  function mount({ suffix, body, unsaved, opened, fresh, saved, code = async () => null }) {
+  function mount({ suffix, body, unsaved, opened, fresh, saved, code = async () => null, locked = () => false }) {
     document.body.insertAdjacentHTML('beforeend', `<dialog class="rcn-sheet" id="openSheet">
       <h2>Open Program</h2>
       <ul id="files"></ul>
@@ -31,19 +32,20 @@
         <div class="rcn-tools"><button type="button" class="rcn-btn quiet small" id="saveCancel">Cancel</button><button class="rcn-btn primary small" id="saveOk">Save</button></div>
       </form>
     </dialog>`);
-    const files = { name: '' };
-    const leave = () => !unsaved() || confirm('Discard the unsaved program?');
-    $('new').onclick = () => { if (leave()) { files.name = ''; fresh(); } };
+    const files = { name: '', stored: false };
+    const leave = () => !locked() && (!unsaved() || confirm('Discard the unsaved program?'));
+    $('new').onclick = () => { if (leave()) { files.name = ''; files.stored = false; fresh(); } };
 
     async function list() {
       const found = await fetch('programs').then((r) => r.json()).catch(() => null);
       if (!found) { toast(LOST); return; }
       setHtml('files', found.map((f) => `<li><button class="pick" data-open="${esc(f.name)}">${esc(f.name)}</button>${f.shipped ? '' : `<button class="rcn-btn quiet small" data-delete="${esc(f.name)}" aria-label="Delete ${esc(f.name)}">${icon('trash')}</button>`}</li>`).join(''));
     }
-    function took(res, title) {
+    function took(res, title, stored) {
       if (!res.ok) { toast(res.message); return; }
+      if (locked()) return;
       $('openSheet').close();
-      files.name = title;
+      files.name = title; files.stored = stored;
       opened(res);
     }
     $('open').onclick = async () => { await list(); $('openSheet').showModal(); };
@@ -60,7 +62,7 @@
       }
       if (!leave()) return;
       const title = b.dataset.open;
-      took(await fetch(`programs/${encodeURIComponent(title)}`).then((r) => r.json()).catch(() => ({ message: LOST })), title);
+      took(await fetch(`programs/${encodeURIComponent(title)}`).then((r) => r.json()).catch(() => ({ message: LOST })), title, true);
     };
     $('openFile').onclick = () => $('file').click();
     $('file').onchange = async (e) => {
@@ -68,7 +70,7 @@
       e.target.value = '';
       if (!file || !leave()) return;
       const kind = suffix.replace(/\.json$/, '');
-      took(await postJson('import', { text: await file.text() }), file.name.replace(/\.json$/, '').replace(new RegExp(`\\${kind}$`), ''));
+      took(await postJson('import', { text: await file.text() }), file.name.replace(/\.json$/, '').replace(new RegExp(`\\${kind}$`), ''), false);
     };
     $('save').onclick = () => { $('saveName').value = files.name; $('saveError').textContent = ''; $('saveSheet').showModal(); $('saveName').select(); };
     $('saveCancel').onclick = () => $('saveSheet').close();
@@ -76,11 +78,11 @@
       e.preventDefault();
       const title = $('saveName').value.trim();
       $('saveOk').disabled = true;
-      let res = await postJson('programs/save', { ...body(), name: title, replace: title === files.name });
+      let res = await postJson('programs/save', { ...body(), name: title, replace: files.stored && title === files.name });
       if (res.message === 'exists') res = confirm(`Replace ${title}?`) ? await postJson('programs/save', { ...body(), name: title, replace: true }) : { ok: false, message: '' };
       $('saveOk').disabled = false;
       if (!res.ok) { $('saveError').textContent = res.message; return; }
-      files.name = title;
+      files.name = title; files.stored = true;
       $('saveSheet').close();
       toast('Saved.');
       saved();

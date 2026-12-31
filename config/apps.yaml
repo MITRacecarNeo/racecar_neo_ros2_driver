@@ -249,6 +249,6 @@ apps:
     unit: racecar-modules
     exclusive: true
     startable: true
-    desc: Drive a program of behaviors and transitions
+    desc: Program complex behaviors using modules
     dir: modules_dashboard
     script: modules.py

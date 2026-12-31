@@ -4,6 +4,7 @@ Path, log, program files and routes of the Modules page.
 Runs without a ROS graph; test_modulekit.py covers the drive loop.
 """
 
+import gzip
 import http.client
 import json
 import math
@@ -13,7 +14,9 @@ import threading
 from types import SimpleNamespace
 
 from conftest import load_dashboard
-from nav_msgs.msg import Odometry
+from diagnostic_msgs.msg import DiagnosticStatus, KeyValue
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
 import pytest
 from racecar_neo_ros2_driver.module_program import checked, ModuleError, SUFFIX
@@ -185,11 +188,99 @@ class TestDisplay:
         rows = node.show('steps', state('a', 'instruction_follow', settings=given), 0.5)['steps']
         assert [r['time'] for r in rows] == [1, 1] and rows[1]['mps'] > rows[0]['mps']
         drive(node, 0.1)
-        run = program(state('a', 'instruction_follow', settings=given))
+        run = program(
+            state('a', 'instruction_follow', when('finished'), settings=given), state('b')
+        )
         assert node.play(run) == ''
         drive(node, 1.5)
         index, left = node.shown()['step']
         assert index == 1 and left == pytest.approx(0.5, abs=0.1)
+
+
+def on_map(node, name='hall', localized=True, pose=(2.0, 1.0, 0.0), mode='localization'):
+    values = {'mode': mode, 'map': name, 'localized': str(localized).lower()}
+    pairs = [KeyValue(key=k, value=v) for k, v in values.items()]
+    node._map_cb(DiagnosticStatus(values=pairs))
+    msg = PoseWithCovarianceStamped()
+    msg.pose.pose.position.x, msg.pose.pose.position.y = pose[:2]
+    msg.pose.pose.orientation.z = math.sin(pose[2] / 2)
+    msg.pose.pose.orientation.w = math.cos(pose[2] / 2)
+    node._pose_cb(msg)
+
+
+class TestMap:
+    def test_the_path_is_on_the_map(self, node):
+        drive(node, 0.1)
+        on_map(node)
+        assert node.play(TWO) == ''
+        for n in range(10):
+            on_map(node, pose=(2 + n / 10, 1.0, 0.0))
+            drive(node, 0.1)
+        shown = node.shown()
+        assert shown['map']['name'] == 'hall' and shown['map']['path'] is True
+        assert shown['path'][0] == [2.0, 1.0] and shown['path'][-1][0] > 2.5
+        assert shown['entered'][0][:2] == [2.0, 1.0]
+        assert shown['map']['pose'] == [2.9, 1.0, 0.0]
+        json.dumps(shown)
+
+    def test_the_scan_is_drawn_on_a_loaded_map(self, node):
+        msg = LaserScan(
+            angle_min=-math.pi, angle_increment=math.tau / 360, range_max=12.0, ranges=[2.0] * 360
+        )
+        node.page_at = f.time.monotonic()
+        node.step(f.time.monotonic())
+        assert 'lidar' not in node._subs
+        on_map(node, pose=(3.0, 1.0, 0.0))
+        node.step(f.time.monotonic())
+        assert 'lidar' in node._subs
+        node._scan_cb(msg)
+        dots = node.shown()['map']['scan']
+        assert len(dots) == 360
+        assert all(math.dist(p, (3.0, 1.0)) == pytest.approx(2.0, abs=0.35) for p in dots)
+        node.page_at -= 10
+        node.step(f.time.monotonic())
+        assert 'lidar' not in node._subs
+
+    def test_without_a_map_it_starts_at_the_car(self, node):
+        drive(node, 0.1)
+        on_map(node, mode='mapping')
+        assert node.play(TWO) == ''
+        drive(node, 0.3)
+        shown = node.shown()
+        assert shown['path'][0] == [0.0, 0.0] and shown['map']['path'] is False
+        assert shown['map']['name'] == '' and shown['map']['mapping']
+
+    def test_load(self, node, monkeypatch):
+        started = []
+        monkeypatch.setattr(node.maps, 'names', lambda: ['hall'])
+        monkeypatch.setattr(node.maps.job, 'start', lambda argv: started.append(argv) or True)
+        assert node.load_map('attic') == 'The map is no longer on the car.'
+        assert node.load_map('../x') == 'The map is no longer on the car.'
+        on_map(node, mode='mapping')
+        assert 'mapping run' in node.load_map('hall')
+        on_map(node)
+        drive(node, 0.1)
+        node.play(TWO)
+        assert node.load_map('hall') == 'Stop the program first.'
+        node.stop()
+        assert node.load_map('hall') == ''
+        assert started == [['load', 'hall', '--localizer', 'amcl']]
+
+    def test_the_picture_is_the_map_as_the_page_reads_it(self, node):
+        assert node.maps.picture() is None
+        grid = OccupancyGrid(data=[0, 100, -1, 0, 0, 0])
+        grid.info.width, grid.info.height, grid.info.resolution = 3, 2, 0.05
+        node.maps._map_cb(grid)
+        info, packed = node.maps.picture()
+        assert info['width'] == 3 and info['version'] == 1 == node.shown()['map']['version']
+        assert np.frombuffer(gzip.decompress(packed), np.int8).tolist() == [0, 100, -1, 0, 0, 0]
+
+    def test_a_failed_load_is_told(self, node):
+        job = node.maps.job
+        job.argv, job.lines, job.code = ['load', 'hall'], ['x', 'racecar map: teleop is off.'], 1
+        assert node.maps.shown()['failed'][1] == 'teleop is off.'
+        job.running = True
+        assert node.maps.shown() == {'version': 0, 'loading': 'hall', 'failed': None}
 
 
 class TestFiles:
@@ -209,7 +300,9 @@ class TestFiles:
         name = f.STEPS.listed()[0]['name']
         settings = f.steps(name)['settings']
         assert settings['name'] == name
-        checked(program(state('a', 'instruction_follow', settings=settings)))
+        checked(
+            program(state('a', 'instruction_follow', when('finished', 'a'), settings=settings))
+        )
         with pytest.raises(ModuleError):
             f.steps('no such program')
 
@@ -233,7 +326,7 @@ class TestPage:
         found = re.findall(r'^  (\w+): \{ min: (-?[\d.]+), max: (-?[\d.]+)', block, re.M)
         assert len(found) > 15
         for key, low, high in found:
-            if key in ('safety_area', 'speed'):  # shown in other units
+            if key in ('safety_area', 'speed', 'heading'):  # shown in other units, or with none
                 continue
             specs = [g[key] for g in groups if key in g]
             assert specs, f'{key} is no setting'
@@ -278,7 +371,12 @@ class TestRoutes:
     def test_check_names_the_state_and_the_row(self, ask):
         code, got = ask('/check', {'program': program(state('a', 'stop', when('time', None)))})
         assert code == 200
-        assert got == {'ok': False, 'message': 'Connect Time to a state.', 'state': 'a', 'row': 0}
+        assert got == {
+            'ok': False,
+            'message': 'Connect On Time Elapsed to a state.',
+            'state': 'a',
+            'row': 0,
+        }
         good = ask('/check', {'program': TWO})[1]
         assert good['ok'] and 'modules.wall_follow()' in good['code']
         assert ask('/check', {})[1]['ok'] is False
@@ -320,10 +418,57 @@ class TestRoutes:
         assert ask('/programs/delete', {'name': 'Mine'})[1]['ok']
         assert ask('/programs/Mine')[0] == 404
 
+    def test_map(self, ask, node, monkeypatch):
+        assert ask('/map')[0] == 204
+        node.maps._map_cb(OccupancyGrid(data=[0, 100]))
+        assert ask('/map')[0] == 200
+        monkeypatch.setattr(node.maps, 'names', lambda: ['hall'])
+        assert ask('/maps') == (200, ['hall'])
+        monkeypatch.setattr(node.maps.job, 'start', lambda argv: True)
+        assert ask('/map/load', {'name': 'hall'})[1]['ok']
+        assert ask('/map/load', {'name': 'attic'})[0] == 409
+
+    def test_pose(self, ask, node, monkeypatch):
+        put = []
+        monkeypatch.setattr(node.maps, 'set_pose', lambda *pose: put.append(pose))
+        pose = {'x': 1, 'y': 2.5, 'yaw': 0.1}
+        assert ask('/pose', pose) == (200, {'ok': True}) and put == [(1.0, 2.5, 0.1)]
+        for bad in ({}, {**pose, 'yaw': None}, {**pose, 'x': 'nan'}):
+            assert ask('/pose', bad)[0] == 400
+        drive(node, 0.1)
+        node.play(TWO)
+        assert ask('/pose', pose)[1]['message'] == 'Stop the program first.'
+        assert len(put) == 1
+
+    def test_missions(self, ask, node, monkeypatch):
+        assert ask('/missions') == (200, [])
+        monkeypatch.setattr(node, 'on_map', lambda now: 'hall')
+        point = {'x': 1.0, 'y': 2.0, 'heading_deg': None, 'radius_m': 0.5, 'speed_mps': 1.0}
+        monkeypatch.setattr(f.missions, 'listing', lambda name: [{'name': 'loop'}])
+        monkeypatch.setattr(f.mapkit.missions, 'load', lambda *names: {'waypoints': [point]})
+        assert ask('/missions')[1] == ['loop']
+        want = [{'x': 1.0, 'y': 2.0, 'heading': None, 'radius': 0.5}]
+        assert ask('/missions/loop')[1] == {'ok': True, 'points': want}
+
+        def gone(*names):
+            raise FileNotFoundError
+
+        monkeypatch.setattr(f.mapkit.missions, 'load', gone)
+        assert ask('/missions/loop')[0] == 400
+
+    def test_detections(self, ask, monkeypatch):
+        asked = []
+        monkeypatch.setattr(f.followkit, 'feature', lambda name: {'state': 'inactive'})
+        monkeypatch.setattr(f.followkit, 'set_feature', lambda *a: asked.append(a) or '')
+        assert ask('/detections')[1] == {'state': 'inactive'}
+        assert ask('/detections', {'on': True})[1]['ok'] and asked == [('detections', True)]
+
     def test_another_site_cannot_drive(self, ask, node, monkeypatch):
         monkeypatch.setattr(node, 'start', lambda program: pytest.fail('it drove'))
         monkeypatch.setattr(node, 'reset', lambda: pytest.fail('it reset'))
-        for path in ('/play', '/reset'):
+        monkeypatch.setattr(node, 'load_map', lambda name: pytest.fail('it loaded a map'))
+        monkeypatch.setattr(node.maps, 'set_pose', lambda *pose: pytest.fail('it moved'))
+        for path in ('/play', '/reset', '/map/load', '/pose'):
             assert ask(path, {'program': TWO}, {'Origin': 'http://elsewhere.net'})[0] == 403
 
     def test_play_and_running(self, ask, node, monkeypatch):

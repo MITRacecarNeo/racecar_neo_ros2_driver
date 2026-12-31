@@ -117,6 +117,7 @@ class TestLidarAndSteps:
         rows = (when('path_clear', 'b', distance=1.5), when('time', 'b'), when('safety_stop', 'b'))
         out = view('lidar', state('a', 'stop', *rows)).lidar(scan(), 0.0)
         assert out['watched'] == [1.5, 0.8] and out['overlay'] == {}
+        assert out['front'] == pytest.approx(0.049, abs=0.001)  # from the lidar to the bumper
 
     def test_steps(self):
         given = state('a', 'instruction_follow', settings=steps((1, 0.5, 0), (2, 0.5, 1)))

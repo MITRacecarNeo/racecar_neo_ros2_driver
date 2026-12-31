@@ -196,7 +196,7 @@ class TestStops:
         assert node.follower.speed == 0.0 and cf._state['state'] == 'detections_off'
 
     def test_an_obstacle_stops_the_car_whatever_the_model_sees(self, node, params):
-        params['speed'] = 0.4
+        params.update(speed=0.4, stop_distance=0.5)
         t = run(node, [det()])
         node._ahead = 0.4
         run(node, [det()], 0.1, t0=t)
@@ -208,7 +208,7 @@ class TestStops:
         assert node.follower.speed > 0
 
     def test_no_lidar_data_stops_the_car(self, node, params):
-        params['speed'] = 0.4
+        params.update(speed=0.4, stop_distance=0.5)
         for scan_at in (None, 90.0):
             node._scan_at = scan_at
             run(node, [det()])

@@ -465,9 +465,7 @@ class TestCommander:
         commander.tick(clock.now, HERE, True, False)
         assert commander.run.state == 'running' and commander.lease.held
 
-    def test_shared_only_while_the_car_waits_for_the_operator(
-        self, commander, tmp_path, clock
-    ):
+    def test_shared_only_while_the_car_waits_for_the_operator(self, commander, tmp_path, clock):
         def shared():
             commander.tick(clock.now, HERE, localized, False)
             return holder(tmp_path, clock.now).share
@@ -531,6 +529,13 @@ class TestCommander:
         assert start(commander, name='Planner')[:2] == (False, 'Program is driving.')
         assert make('webteleop').refused() == 'Program is driving.'
         assert isinstance(commander.lease, DriveLease) and not commander.lease.held
+
+    def test_modules_goal_drives_under_its_lease(self, commander, make, clock, tmp_path):
+        make('modules', 'Modules').take()
+        pid = holder(tmp_path, clock.now).pid
+        assert start(commander, name='Modules', pid=pid)[0] and commander.program == pid
+        commander.run.stop()
+        assert start(commander, name='Modules')[1] == 'Modules is driving.'  # without its pid
 
     def test_another_program_or_none_is_refused(self, commander, make, tmp_path, clock):
         from racecar_neo_ros2_driver.drive_lease import holder

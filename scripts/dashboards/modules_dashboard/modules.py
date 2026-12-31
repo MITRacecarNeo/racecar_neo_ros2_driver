@@ -28,7 +28,14 @@ from typing import Any
 from urllib.parse import unquote
 
 from nav_msgs.msg import Odometry
-from racecar_neo_ros2_driver import apps, car_profile, data_root, detection_model, module_program
+from racecar_neo_ros2_driver import (
+    apps,
+    car_profile,
+    data_root,
+    detection_model,
+    missions,
+    module_program,
+)
 from racecar_neo_ros2_driver.behaviors import STALE_SEC
 from racecar_neo_ros2_driver.module_code import to_python
 from racecar_neo_ros2_driver.module_program import checked, ModuleError
@@ -41,12 +48,16 @@ from racecar_neo_ros2_driver.module_runner import (
 from racecar_neo_ros2_driver.run_trace import SETTLE_SEC, STILL_MPS, STILL_SEC, Trace
 from racecar_neo_ros2_driver.step_runner import DONE, RUNNING, STOPPED
 import rclpy
+from sensor_msgs.msg import LaserScan
 
 PORT = apps.port('modules')
 BASE = Path(__file__).resolve().parent
 # The shared styles, fonts and logos are served from scripts/web/ (webui.py).
 sys.path.insert(0, str(BASE.parents[1]))
-import labkit  # noqa: E402, I100
+import followkit  # noqa: E402, I100
+import labkit  # noqa: E402
+import mapkit  # noqa: E402
+from mapview import SCAN_PERIOD_SEC, scan_to_map  # noqa: E402
 import modulekit  # noqa: E402
 import moduleview  # noqa: E402
 import programkit  # noqa: E402
@@ -73,28 +84,35 @@ class ModulesNode(modulekit.ModuleNode):
 
     def __init__(self) -> None:
         super().__init__()
-        self.speeds = programkit.car_model()[0]
+        self.maps = mapkit.MapSide(self)
         self.page_at: float | None = None
         self.trace: Trace | None = None
         self.entered: list[list[Any]] = []  # [x, y, state] where each state began
         self.number = 0  # of the run
+        self._mapped = False  # the path is on a map
         self._pose = (0.0, 0.0, 0.0)
         self._speed = 0.0
         self._state_was: str | None = None
         self._ended_at: float | None = None
+        self._needed_at = -math.inf  # when a run last used the sensors
         self._moved_at = 0.0
         self._count = 0
         self._run_needs: set[str] = set()
         self._views: dict[str, moduleview.View] = {}
+        self._scan_at = -math.inf
+        self._scan: list[list[float]] = []  # the newest scan on the map
 
     def listen(self, sensors: set[str]) -> None:
         """Subscribe to what a program uses, and to what the display shows."""
-        self._run_needs = set(sensors)
-        self._refresh(time.monotonic())
+        self._run_needs, self._needed_at = set(sensors), time.monotonic()
+        self._refresh(self._needed_at)
 
     def _refresh(self, now: float) -> None:
         views = [v for v in self._views.values() if now - v.asked_at < VIEW_SEC]
         needs = self._run_needs.union(*(v.needs for v in views))
+        if self.on_map(now) and self._page_open(now):
+            needs.add(LIDAR)  # drawn on the map
+        needs &= {CAMERA, LIDAR, DETECTIONS}  # the topics that are read on demand
         if needs != set(self._subs):
             super().listen(needs)
 
@@ -105,9 +123,24 @@ class ModulesNode(modulekit.ModuleNode):
         self._pose = (p.x, p.y, yaw)
         self._speed = msg.twist.twist.linear.x
 
+    def _scan_cb(self, msg: LaserScan) -> None:
+        super()._scan_cb(msg)
+        now = time.monotonic()
+        if now - self._scan_at < SCAN_PERIOD_SEC:
+            return
+        with self.lock:
+            self._scan_at, pose = now, self.map_pose if self.on_map(now) else None
+            self._scan = (
+                scan_to_map(msg.ranges, msg.angle_min, msg.angle_increment, pose, self._mount)
+                if pose
+                else []
+            )
+
+    def _page_open(self, now: float) -> bool:
+        return self.page_at is not None and now - self.page_at <= PAGE_GONE_SEC
+
     def problem(self, now: float) -> str:
-        gone = self.page_at is None or now - self.page_at > PAGE_GONE_SEC
-        return super().problem(now) or ('page_closed' if gone else '')
+        return super().problem(now) or ('' if self._page_open(now) else 'page_closed')
 
     def step(self, now: float) -> tuple[float, float]:
         with self.lock:
@@ -116,21 +149,33 @@ class ModulesNode(modulekit.ModuleNode):
             self._count += 1
             if self.trace is not None and not self.trace.closed and self._count % LOG_EVERY == 0:
                 self._log(*command)
-            idle = self._ended_at is not None and now - self._ended_at > LISTEN_SEC
-            if self._run_needs and idle and not self.runner.running and not self.starting:
+            if self.runner.running or self.starting:
+                self._needed_at = now
+            if self._run_needs and now - self._needed_at > LISTEN_SEC:
                 self.listen(set())
             self._refresh(now)
         return command
+
+    def _place(self, now: float) -> tuple[bool, tuple[float, float, float]]:
+        """Return (on a map, the car's pose there or by its odometry)."""
+        on_map = bool(self.on_map(now)) and self.map_pose is not None
+        return on_map, self.map_pose if on_map and self.map_pose else self._pose
 
     def _follow(self, now: float) -> None:
         """Extend the driven path and mark the states along it."""
         runner = self.runner
         if runner.state == RUNNING and self.trace is None:
-            self.trace = Trace(self.number, self._pose)
+            self._mapped, pose = self._place(now)
+            # On a map the path is in the map's frame, else in that of the first pose.
+            self.trace = Trace(self.number, (0.0, 0.0, 0.0) if self._mapped else pose)
+            if self._mapped:
+                self.trace.begin(pose)
         trace = self.trace
         if trace is None or trace.closed:
             return
-        trace.add(self._pose)
+        mapped, pose = self._place(now)
+        if mapped == self._mapped:
+            trace.add(pose)
         state = runner.active.state['id'] if runner.active else None
         if state is not None and state != self._state_was:
             self._state_was = state
@@ -177,12 +222,12 @@ class ModulesNode(modulekit.ModuleNode):
             self.runner.pause()
 
     def stop(self) -> None:
-        with self.lock:
-            self.runner.stop()
+        self.call_off()
 
     def reset(self) -> None:
         """Go back to Start and clear the path."""
         with self.lock:
+            self.call_off()
             self.runner.restart()
             self._clear()
 
@@ -235,8 +280,11 @@ class ModulesNode(modulekit.ModuleNode):
                 'number': self.number,
                 'message': out['driver'] or modulekit.PROBLEMS.get(r.reason, ''),
                 'held': None if r.active is None or ended else round(r.t - r.active.start, 1),
-                'setpoint': round(self.speeds.speed_of(out['speed']), 2),
+                'setpoint': round(
+                    self.nav_speed(time.monotonic()) or self.speeds.speed_of(out['speed']), 2
+                ),
                 'encoder': round(self._speed, 2),
+                'map': self._map_shown(),
                 'path': None if self.trace is None else self.trace.shown()['points'],
                 'pose': None if self.trace is None else self.trace.pose,
                 'entered': self.entered,
@@ -246,6 +294,27 @@ class ModulesNode(modulekit.ModuleNode):
                     else None
                 ),
             }
+
+    def _map_shown(self) -> dict[str, Any]:
+        now = time.monotonic()
+        name = self.on_map(now)
+        return {
+            **self.maps.shown(),
+            'name': name,
+            'mapping': self.map_mode == 'mapping',
+            'localized': self.localized,
+            'pose': [round(v, 3) for v in self.map_pose] if name and self.map_pose else None,
+            'path': self._mapped if self.trace is not None else None,
+            'plan': self.maps.plan if self.nav.driving else [],
+            'scan': self._scan if name and now - self._scan_at <= STALE_SEC else [],
+        }
+
+    def load_map(self, name: Any) -> str:
+        """Start loading a map; return what forbids it."""
+        with self.lock:
+            if self.runner.running:
+                return 'Stop the program first.'
+            return self.maps.load(name, self.map_mode if self._map_at else 'off')
 
 
 # -- programs on the car --
@@ -325,6 +394,22 @@ class Handler(webui.AppHandler):
         elif self.path == '/state':
             self.node.page_at = time.monotonic()
             self.send_json(self.node.shown())
+        elif self.path == '/map':
+            found = self.node.maps.picture()
+            if found is None:
+                self.send(204, b'', 'application/octet-stream')
+            else:
+                headers = {'Content-Encoding': 'gzip', 'X-Map-Info': json.dumps(found[0])}
+                self.send(200, found[1], 'application/octet-stream', headers=headers)
+        elif self.path == '/maps':
+            self.send_json(self.node.maps.names())
+        elif self.path == '/missions':
+            name = self.node.on_map(time.monotonic())
+            self.send_json([m['name'] for m in missions.listing(name)] if name else [])
+        elif self.path.startswith('/missions/'):
+            self._try(lambda: self._mission(unquote(self.path.removeprefix('/missions/'))))
+        elif self.path == '/detections':
+            self.send_json(followkit.feature('detections'))
         elif self.path == '/catalog':
             self.send_json(catalog())
         elif self.path.startswith('/frame?'):
@@ -369,6 +454,25 @@ class Handler(webui.AppHandler):
         else:
             self.send_json(view.lidar(scan[1], self.node.yaw))
 
+    def _mission(self, name: str) -> dict[str, Any]:
+        try:
+            points = mapkit.mission_points(self.node.on_map(time.monotonic()), name)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise ModuleError('The mission is no longer on the car.') from e
+        return {'ok': True, 'points': points}
+
+    def _set_pose(self, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            x, y, yaw = (float(body[k]) for k in ('x', 'y', 'yaw'))
+        except (KeyError, TypeError, ValueError) as e:
+            raise ModuleError('Reload the page.') from e
+        if not all(math.isfinite(v) for v in (x, y, yaw)):
+            raise ModuleError('Reload the page.')
+        if self.node.runner.running:
+            raise ModuleError('Stop the program first.')
+        self.node.maps.set_pose(x, y, yaw)
+        return {'ok': True}
+
     def _answer(self, wrong: str, code: int = 409) -> None:
         self.send_json({'ok': not wrong, 'message': wrong}, 200 if not wrong else code)
 
@@ -403,6 +507,7 @@ class Handler(webui.AppHandler):
             '/check': self._check,
             '/play': self._play,
             '/view': lambda b: self.node.show(b.get('kind'), b.get('state'), b.get('max_speed')),
+            '/pose': self._set_pose,
             '/programs/save': self._save,
             '/export': lambda b: {'ok': True, 'text': file_text(b)},
             '/import': lambda b: opened(b.get('text')),
@@ -415,17 +520,28 @@ class Handler(webui.AppHandler):
             # An unfinished program is an answer of /check, not an error.
             code = 200 if self.path == '/check' else 400
             self._try(lambda: work[self.path](body), code)
+        elif self.path == '/map/load':
+            self._answer(self.node.load_map(self.read_json().get('name')))
+        elif self.path == '/detections':
+            self._answer(followkit.set_feature('detections', self.read_json().get('on') is True))
         elif self.path == '/programs/delete':
             self._answer(SHELF.delete(str(self.read_json().get('name'))))
         else:
             self.send_error(404)
 
 
+def _close() -> None:
+    """Stop the waypoints with the app, then ROS."""
+    Handler.node.nav.close()
+    webui.ros_shutdown()
+
+
 def main() -> None:
     rclpy.init()
     Handler.node = ModulesNode()
+    Handler.node.nav.start()
     print(f'Modules on http://0.0.0.0:{PORT}')
-    webui.serve(PORT, Handler, spin=webui.ros_spinner(Handler.node), cleanup=webui.ros_shutdown)
+    webui.serve(PORT, Handler, spin=webui.ros_spinner(Handler.node), cleanup=_close)
 
 
 if __name__ == '__main__':

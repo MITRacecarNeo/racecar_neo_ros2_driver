@@ -724,7 +724,8 @@ run one of these behaviors, and the transitions between them. `scripts/modulekit
 is their ROS node. The Modules page (`scripts/dashboards/modules_dashboard/`) builds
 and drives one, and `scripts/racecar_modules.py` runs one from the terminal.
 `module_code.py` writes one as Python for the student library's `racecar_modules`,
-which has its own copy of `behaviors.py` (`docs/modules.md`).
+which has its own copy of `behaviors.py` (`docs/modules.md`). `nav_drive.py` sends the
+waypoints of a state to `nav_server_node`, under the program's own drive lease.
 
 `racecar_neo_ros2_driver/step_program.py` holds what a drive program is: the
 steps, repeats and functions, their unrolled order, the modblocks file, and the

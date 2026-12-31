@@ -3,6 +3,6 @@
 
 max_speed: 0.25       # scales every step's speed, 0 to 1; the student library's
                       # default, so a program drives the same as with the library
-stop_distance: 0.5    # meters. Anything closer in the car's path stops the
+stop_distance: 0      # meters. Anything closer in the car's path stops the
                       # program: ahead of the lidar, or behind the car in reverse.
                       # 0 = off

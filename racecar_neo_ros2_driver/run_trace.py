@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 TRACE_STEP_M = 0.015
+MAX_POINTS = 1500  # a longer path keeps every other point
 STILL_MPS = 0.02
 STILL_SEC = 0.3  # standing this long ends a run's trace
 SETTLE_SEC = 3.0  # and this long after the last command in any case
@@ -22,6 +23,12 @@ class Trace:
         self.pose = [0.0, 0.0, 0.0]
         self.gap: tuple[float, float] | None = None
         self.closed = False
+        self._step = TRACE_STEP_M
+
+    def begin(self, pose: tuple[float, float, float]) -> None:
+        """Start the path at a pose other than the frame's origin."""
+        self.pose = [round(v, 4) for v in pose]
+        self.points = [[round(v, 3) for v in pose[:2]]]
 
     def add(self, pose: tuple[float, float, float]) -> None:
         dx, dy = pose[0] - self.origin[0], pose[1] - self.origin[1]
@@ -34,8 +41,10 @@ class Trace:
             round(self.pose[2] + math.remainder(turn - self.pose[2], math.tau), 4),
         ]
         last = self.points[-1]
-        if math.hypot(self.pose[0] - last[0], self.pose[1] - last[1]) >= TRACE_STEP_M:
+        if math.hypot(self.pose[0] - last[0], self.pose[1] - last[1]) >= self._step:
             self.points.append([round(v, 3) for v in self.pose[:2]])
+            if len(self.points) > MAX_POINTS:
+                self.points, self._step = self.points[::2], self._step * 2
 
     def shown(self) -> dict[str, Any]:
         return {

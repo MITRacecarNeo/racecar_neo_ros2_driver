@@ -80,6 +80,12 @@ class TestQueue:
     def test_an_empty_repeat_ends_at_once(self):
         assert sp.queue(program(repeat(1000, repeat(1000, repeat(1000))))) == []
 
+    def test_functions_that_run_each_other_many_times(self):
+        names = [f'f{i}' for i in range(12)]
+        calls = {a: [run(b)] * 10 for a, b in zip(names, names[1:], strict=False)}
+        with pytest.raises(sp.ProgramError, match='too many repeats and functions'):
+            sp.queue(program(run('f0'), **calls, f11=[]))
+
     def test_a_function_cannot_run_itself(self):
         for p in (
             program(run('a'), a=[run('b')], b=[run('a')]),

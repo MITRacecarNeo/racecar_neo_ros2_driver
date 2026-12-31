@@ -33,6 +33,7 @@ FORMAT, VERSION, LIBRARY = 'racecar-neo-modblocks', 1, 'v0.9.3-bot'
 STEP, REPEAT, RUN = 'steps.add', 'logic.repeat', 'functions.run'
 MAX_STEPS = 500  # after repeats and functions
 MAX_DEPTH = 40
+MAX_VISITS = 20000  # blocks read while the program is unrolled
 MAX_REPEAT = 1000
 PATH_STEP_M = 0.03
 NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,39}')
@@ -108,11 +109,16 @@ def queue(program: dict[str, Any]) -> list[Step]:
     """Return the steps in the order the car runs them, with repeats and functions unrolled."""
     known = functions(program)
     out: list[Step] = []
+    visits = 0
 
     def walk(stack: Any, inside: tuple[str, ...], depth: int) -> None:
+        nonlocal visits
         if not isinstance(stack, list) or depth > MAX_DEPTH:
             raise ProgramError('The program is damaged.')
         for block in stack:
+            visits += 1
+            if visits > MAX_VISITS:
+                raise ProgramError('The program has too many repeats and functions.')
             kind = block.get('block') if isinstance(block, dict) else None
             if kind == STEP:
                 held, at = _fields(block, {'time', 'speed', 'angle'}, set())

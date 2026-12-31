@@ -6,8 +6,10 @@ A program is what the file holds (`<name>.modules.json`):
     {
       "format": "racecar-neo-modules", "version": 1,
       "max_speed": 0.25,          scales every speed, 0 to 1
-      "stop_distance": 0.5,       safety stop in every state, meters; 0 = off
+      "stop_distance": 0,         safety stop in every state: the gap in meters
+                                  left to an object once the car stands; 0 = off
       "start": "s1",              the state a run starts in
+      "map": "hallway",           the map its waypoints are on, '' without waypoints
       "states": [
         {"id": "s1", "name": "Follow Wall", "module": "wall_follow",
          "speed": 100,            percent of max_speed
@@ -25,6 +27,9 @@ there. Other keys of a state (its place on the page) are kept.
 `lost` watches the thing its state follows, with that state's settings. In a
 state that follows something else, its own settings say what to look for.
 
+A waypoint is {"x", "y", "heading", "radius"}: meters and degrees on the map,
+heading null for any. Waypoint Follow holds a list of them (`points`).
+
 No ROS dependency.
 """
 
@@ -34,7 +39,7 @@ from dataclasses import dataclass
 import math
 from typing import Any
 
-from racecar_neo_ros2_driver import behaviors, step_program
+from racecar_neo_ros2_driver import behaviors, missions, step_program
 
 FORMAT, VERSION, SUFFIX = 'racecar-neo-modules', 1, '.modules.json'
 MAX_STATES = 50
@@ -43,6 +48,7 @@ MAX_TRANSITIONS = 20
 MAX_NAME = 40
 MAX_TEXT = 80
 STOP, END = 'stop', 'end'
+STOP_GAP = 0.0  # meters; off
 
 
 class ModuleError(ValueError):
@@ -57,12 +63,15 @@ class ModuleError(ValueError):
 @dataclass(frozen=True)
 class Number:
     label: str
-    default: float
+    default: float | None
     low: float
     high: float
     whole: bool = False
+    optional: bool = False  # None is a value too
 
-    def read(self, value: Any) -> float:
+    def read(self, value: Any) -> float | None:
+        if self.optional and value is None:
+            return None
         bad = isinstance(value, bool) or not isinstance(value, (int, float))
         if bad or not self.low <= value <= self.high or (self.whole and value != int(value)):
             kind = 'a whole number' if self.whole else 'a number'
@@ -107,7 +116,31 @@ class MarkerId:
         return str(int(text)) if text else ''
 
 
-Setting = Number | Choice | Text | MarkerId
+HEADING = Number('Heading (deg)', None, 0, 360, optional=True)  # None: any
+RADIUS = Number('Radius (m)', missions.DEFAULT_RADIUS_M, *missions.RADIUS_M)
+FAR = 10000.0  # meters on a map
+
+
+@dataclass(frozen=True)
+class Points:
+    """Waypoints in the order they are driven."""
+
+    label: str
+    default: tuple[()] = ()
+
+    def read(self, value: Any) -> list[dict[str, Any]]:
+        if not isinstance(value, (list, tuple)) or len(value) > missions.MAX_WAYPOINTS:
+            raise ValueError(f'{self.label}: use up to {missions.MAX_WAYPOINTS}.')
+        return [_settings(POINT, _mapping(point)) for point in value]
+
+
+Setting = Number | Choice | Text | MarkerId | Points
+POINT: dict[str, Setting] = {
+    'x': Number('X (m)', None, -FAR, FAR),
+    'y': Number('Y (m)', None, -FAR, FAR),
+    'heading': HEADING,
+    'radius': RADIUS,
+}
 
 LINE: dict[str, Setting] = {
     'h_low': Number('Hue low', 0, 0, 179, whole=True),
@@ -170,7 +203,12 @@ MODULES: dict[str, dict[str, Setting]] = {
         'safety_area': Number('Stop size', 0.15, 0.01, 1),
         **HOLD,
     },
+    'waypoint_follow': {'points': Points('Waypoints')},
     'instruction_follow': {},  # its settings hold the drive program: name, program
+    'manual_drive': {
+        way: Choice(way.capitalize(), control, tuple(behaviors.CONTROLS))
+        for way, control in behaviors.DIRECTIONS.items()
+    },
     STOP: {},
     END: {},
 }
@@ -179,7 +217,9 @@ MODULE_NAMES = {
     'wall_follow': 'Wall Follow',
     'marker_follow': 'Marker Follow',
     'car_follow': 'Car Follow',
-    'instruction_follow': 'Instruction Follow',
+    'waypoint_follow': 'Waypoint Follow',
+    'instruction_follow': 'Instructions',
+    'manual_drive': 'Manual Drive',
     STOP: 'Stop',
     END: 'End',
 }
@@ -187,7 +227,8 @@ FOLLOWS = {'line_follow': 'line', 'marker_follow': 'marker', 'car_follow': 'obje
 FINDERS: dict[str, dict[str, Setting]] = {'line': LINE, 'marker': MARKER, 'object': OBJECT}
 
 TRANSITIONS: dict[str, dict[str, Setting]] = {
-    'finished': {},  # Instruction Follow only
+    'finished': {},  # REQUIRED says which behaviors have it
+    'unreachable': {},
     'marker': {**MARKER, 'size': SIZE},
     'object': {**OBJECT, 'size': SIZE},
     'line': LINE,
@@ -202,21 +243,41 @@ TRANSITIONS: dict[str, dict[str, Setting]] = {
     },
     'button': {'button': Choice('Button', 'A', ('A', 'B', 'X', 'Y'))},
     'stuck': {'seconds': SECONDS},
+    'waypoint': {
+        'x': Number('X (m)', None, -FAR, FAR, optional=True),  # None: not placed yet
+        'y': Number('Y (m)', None, -FAR, FAR, optional=True),
+        'radius': Number('Radius (m)', 0.5, 0.1, 5),
+        'heading': HEADING,
+        'tolerance': Number('Heading tolerance (deg)', 30, 1, 180),
+    },
+    'unlocalized': {'seconds': Number('Time (s)', 3.0, 0, 3600)},
+    'localized': {},
 }
+# The transitions a behavior must have, and no other behavior can.
+REQUIRED = {
+    'waypoint_follow': ('finished', 'unreachable'),
+    'instruction_follow': ('finished',),
+}
+MAP_TRANSITIONS = ('waypoint', 'unlocalized', 'localized')
 TRANSITION_NAMES = {
-    'finished': 'Finished',
-    'marker': 'Marker Switch',
-    'object': 'Object Switch',
-    'line': 'Line Found',
-    'lost': 'Lost',
-    'safety_stop': 'Safety Stop Switch',
-    'path_clear': 'Path Clear',
-    'time': 'Time',
-    'distance': 'Distance Driven',
-    'turn': 'Turn Angle',
-    'button': 'Controller Button',
-    'stuck': 'Car Stuck',
+    'finished': 'On Finish',
+    'unreachable': 'On Waypoint Unreachable',
+    'marker': 'On AR Marker Detect',
+    'object': 'On Object Detect',
+    'line': 'On Line Detect',
+    'lost': 'On Target Loss',
+    'safety_stop': 'On Obstacle Detect',
+    'path_clear': 'On Path Clear',
+    'time': 'On Time Elapsed',
+    'distance': 'On Distance Driven',
+    'turn': 'On Turn Angle',
+    'button': 'On Button Press',
+    'stuck': 'On Car Stuck',
+    'waypoint': 'On Waypoint Reached',
+    'unlocalized': 'On Localization Loss',
+    'localized': 'On Localization Found',
 }
+LOSS_NAMES = {'line': 'On Line Loss', 'marker': 'On AR Marker Loss', 'object': 'On Object Loss'}
 DAMAGED = 'The program is damaged.'
 
 
@@ -236,7 +297,15 @@ def _settings(specs: dict[str, Setting], given: dict[str, Any]) -> dict[str, Any
 def module_settings(module: str, given: dict[str, Any], draft: bool = False) -> dict[str, Any]:
     """Return a behavior's settings, complete and in range; ValueError names a wrong one."""
     if module != 'instruction_follow':
-        return _settings(MODULES[module], given)
+        out = _settings(MODULES[module], given)
+        if module == 'waypoint_follow' and not out['points'] and not draft:
+            raise ValueError('Add a waypoint.')
+        if module == 'manual_drive' and not draft:
+            used = list(out.values())
+            twice = [control for control in used if used.count(control) > 1]
+            if twice:
+                raise ValueError(f'{behaviors.CONTROLS[twice[0]]} is used twice.')
+        return out
     program = given.get('program')
     if draft and program is None:
         return {}
@@ -262,22 +331,30 @@ def transition_settings(when: str, given: dict[str, Any], module: str) -> dict[s
 
 def shown_name(when: str, settings: dict[str, Any]) -> str:
     if when == 'lost':
-        return f'Loss of {settings["what"].title()}'
+        return LOSS_NAMES[settings['what']]
     return TRANSITION_NAMES[when]
+
+
+def offered(when: str, module: str) -> bool:
+    """Return whether a behavior can have a transition."""
+    return all(when not in rows for rows in REQUIRED.values()) or when in REQUIRED.get(module, ())
 
 
 def _transition(given: Any, module: str, ids: set[str], draft: bool) -> dict[str, Any]:
     given = _mapping(given)
     when = given.get('when')
-    if when not in TRANSITIONS:
+    if not isinstance(when, str) or when not in TRANSITIONS:
         raise ValueError(DAMAGED)
-    if when == 'finished' and module != 'instruction_follow':
-        raise ValueError('Finished is for Instruction Follow only.')
-    if given.get('to') is not None and given['to'] not in ids:
+    if not offered(when, module):
+        raise ValueError(f'{MODULE_NAMES[module]} has no {TRANSITION_NAMES[when]}.')
+    to = given.get('to')
+    if to is not None and (not isinstance(to, str) or to not in ids):
         raise ValueError(DAMAGED)
     settings = transition_settings(when, _mapping(given.get('settings', {})), module)
     if given.get('to') is None and not draft:
         raise ValueError(f'Connect {shown_name(when, settings)} to a state.')
+    if when == 'waypoint' and None in (settings['x'], settings['y']) and not draft:
+        raise ValueError(f'Place {TRANSITION_NAMES[when]} on the map.')
     return {**given, 'when': when, 'settings': settings, 'to': given.get('to')}
 
 
@@ -294,7 +371,7 @@ def place(value: Any) -> list[float] | None:
 
 def _state(given: dict[str, Any], ids: set[str], draft: bool) -> dict[str, Any]:
     module, name = given.get('module'), given.get('name')
-    if module not in MODULES:
+    if not isinstance(module, str) or module not in MODULES:
         raise ModuleError(DAMAGED, given['id'])
     if name is not None and (not isinstance(name, str) or len(name) > MAX_NAME):
         raise ModuleError(f'Use up to {MAX_NAME} characters in a name.', given['id'])
@@ -310,8 +387,15 @@ def _state(given: dict[str, Any], ids: set[str], draft: bool) -> dict[str, Any]:
     for i, row in enumerate(rows):
         try:
             done.append(_transition(row, module, ids, draft))
+            if not draft and module == 'manual_drive' and row['when'] == 'button':
+                pressed = done[-1]['settings']['button']
+                if pressed in settings.values():
+                    raise ValueError(f'The {behaviors.CONTROLS[pressed]} drives the car.')
         except ValueError as e:
             raise ModuleError(str(e), given['id'], i) from e
+    for when in REQUIRED.get(module, ()):
+        if not draft and all(row['when'] != when for row in done):
+            raise ModuleError(f'Add the transition {TRANSITION_NAMES[when]}.', given['id'])
     return {
         **given,
         'at': place(given.get('at')),
@@ -321,6 +405,14 @@ def _state(given: dict[str, Any], ids: set[str], draft: bool) -> dict[str, Any]:
         'settings': settings,
         'transitions': done,
     }
+
+
+def has_waypoints(program: dict[str, Any]) -> bool:
+    """Return whether a checked program has places on a map."""
+    return any(
+        s['module'] == 'waypoint_follow' or any(t['when'] == 'waypoint' for t in s['transitions'])
+        for s in program['states']
+    )
 
 
 def checked(program: Any, draft: bool = False) -> dict[str, Any]:
@@ -335,8 +427,8 @@ def checked(program: Any, draft: bool = False) -> dict[str, Any]:
         raise ModuleError('The file is from another version of Modules.')
     try:
         top_speed = Number('Max speed', 0.25, 0, 1).read(program.get('max_speed', 0.25))
-        stop = Number('Safety stop distance (m)', 0.5, 0, 5).read(
-            program.get('stop_distance', 0.5)
+        stop = Number('Safety stop distance (m)', STOP_GAP, 0, 5).read(
+            program.get('stop_distance', STOP_GAP)
         )
     except ValueError as e:
         raise ModuleError(str(e)) from e
@@ -348,19 +440,26 @@ def checked(program: Any, draft: bool = False) -> dict[str, Any]:
     ids: list[Any] = [s.get('id') if isinstance(s, dict) else None for s in states]
     if not all(isinstance(i, str) and i for i in ids) or len(set(ids)) != len(ids):
         raise ModuleError(DAMAGED)
+    on_map = program.get('map') or ''
+    if not isinstance(on_map, str) or len(on_map) > MAX_TEXT:
+        raise ModuleError(DAMAGED)
     start = program.get('start')
     if start is None and not draft:
         raise ModuleError('Connect Start to a state.')
     if start is not None and start not in ids:
         raise ModuleError(DAMAGED)
-    return {
+    out = {
         **program,
+        'map': on_map,
         'start': start,
         'start_at': place(program.get('start_at')),
         'max_speed': top_speed,
         'stop_distance': stop,
         'states': [_state(s, set(ids), draft) for s in states],
     }
+    if not draft and has_waypoints(out) and not on_map:
+        raise ModuleError('The waypoints have no map.')
+    return out
 
 
 def side(target: dict[str, Any]) -> float:
@@ -380,7 +479,17 @@ def catalog() -> dict[str, Any]:
             for k, v in MODULES.items()
         },
         'transitions': {
-            k: {'name': TRANSITION_NAMES[k], 'settings': _shown(v)} for k, v in TRANSITIONS.items()
+            k: {'name': TRANSITION_NAMES[k], 'settings': _shown(v), 'map': k in MAP_TRANSITIONS}
+            for k, v in TRANSITIONS.items()
         },
+        'losses': LOSS_NAMES,
+        'controls': behaviors.CONTROLS,
+        'point': _shown(POINT),
+        'required': {k: list(v) for k, v in REQUIRED.items()},
         'finders': {k: _shown(v) for k, v in FINDERS.items()},
+        'limits': {
+            'states': MAX_STATES,
+            'transitions': MAX_TRANSITIONS,
+            'waypoints': missions.MAX_WAYPOINTS,
+        },
     }

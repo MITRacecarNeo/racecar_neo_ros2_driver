@@ -31,7 +31,13 @@ ASKED = {
     'turn': 'turned',
     'button': 'button_pressed',
     'stuck': 'car_stuck',
-    'finished': 'steps_finished',
+    'unreachable': 'waypoint_unreachable',
+    'unlocalized': 'localization_lost',
+    'localized': 'localization_found',
+}
+FINISHED = {
+    'instruction_follow': 'steps_finished',
+    'waypoint_follow': 'waypoints_finished',
 }
 # The order of the keywords in the questions about a target.
 ORDER = {
@@ -107,6 +113,22 @@ def _steps(program: dict[str, Any]) -> str:
     return '[\n' + ''.join(f'    {row},\n' for row in rows) + ']'
 
 
+def _points(points: list[dict[str, Any]]) -> str:
+    """Return waypoints as [x, y, heading, radius], without what is the default at the end."""
+    rows = []
+    for p in points:
+        row = [p['x'], p['y'], p['heading'], p['radius']]
+        if row[3] == module_program.RADIUS.default:
+            row.pop()
+            if row[2] is None:
+                row.pop()
+        rows.append(f'[{", ".join(literal(v) for v in row)}]')
+    text = f'[{", ".join(rows)}]'
+    if len(text) <= 48:
+        return text
+    return '[\n' + ''.join(f'    {row},\n' for row in rows) + ']'
+
+
 def behavior(state: dict[str, Any], indent: int = 8) -> str:
     module = state['module']
     if module in (STOP, END):
@@ -114,13 +136,16 @@ def behavior(state: dict[str, Any], indent: int = 8) -> str:
     given = []
     if module == 'instruction_follow':
         given.append(_steps(state['settings']['program']))
+    if module == 'waypoint_follow':
+        given.append(_points(state['settings']['points']))
     if state['speed'] != 100:
         given.append(f'speed={literal(round(state["speed"] / 100, 4))}')
-    given += _keywords(MODULES[module], state['settings'])
+    if module != 'waypoint_follow':
+        given += _keywords(MODULES[module], state['settings'])
     return _call(module, given, indent)
 
 
-def condition(transition: dict[str, Any]) -> str:
+def condition(transition: dict[str, Any], module: str = STOP) -> str:
     when, s = transition['when'], transition['settings']
     if when in FOUND:
         specs = module_program.TRANSITIONS[when]
@@ -130,6 +155,12 @@ def condition(transition: dict[str, Any]) -> str:
         if 'of' in s:
             given += _keywords(FINDERS[s['what']], s['of'], ORDER[s['what']])
         return f'modules.{LOST[s["what"]]}({", ".join(given)})'
+    if when == 'finished':
+        return f'modules.{FINISHED[module]}()'
+    if when == 'waypoint':
+        rest = {k: v for k, v in module_program.TRANSITIONS[when].items() if k not in ('x', 'y')}
+        given = [literal(s['x']), literal(s['y']), *_keywords(rest, s)]
+        return f'modules.at_waypoint({", ".join(given)})'
     given = [literal(v) for k, v in s.items() if (k, v) != ('direction', 'either')]
     return f'modules.{ASKED[when]}({", ".join(given)})'
 
@@ -156,11 +187,13 @@ def to_python(program: dict[str, Any]) -> str:
     modules.restart()
     rc.drive.set_max_speed({literal(program['max_speed'])})
     modules.set_safety_stop({literal(program['stop_distance'])})"""
+    if module_program.has_waypoints(program):
+        start += f'\n    modules.set_map({literal(program["map"])})'
     branches = []
     for i, s in enumerate(program['states']):
         lines = [f'    {"elif" if i else "if"} state == {literal(names[s["id"]])}:', behavior(s)]
         for row, t in enumerate(s['transitions']):
-            lines.append(f'        {"elif" if row else "if"} {condition(t)}:')
+            lines.append(f'        {"elif" if row else "if"} {condition(t, s['module'])}:')
             lines.append(f'            state = {literal(names[t["to"]])}')
             if t['to'] == s['id']:  # the name stays the same, so begin() sees no change
                 lines.append('            modules.restart()')

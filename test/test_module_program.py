@@ -45,7 +45,7 @@ class TestComplete:
         a = done['states'][0]
         assert a['name'] == 'Wall Follow' and a['speed'] == 100
         assert a['settings']['kp'] == 0.5 and a['transitions'][0]['settings'] == {'seconds': 3.0}
-        assert done['max_speed'] == 0.25 and done['stop_distance'] == 0.5
+        assert done['max_speed'] == 0.25 and done['stop_distance'] == 0
         assert mp.checked(done) == done
 
     def test_other_keys_of_a_state_stay(self):
@@ -91,16 +91,47 @@ class TestRefused:
 
     def test_an_open_transition_is_named(self):
         bad = program(state('a', 'stop', when('time'), when('button', None)), state('b', 'end'))
-        assert wrong(bad) == ('Connect Controller Button to a state.', 'a', 1)
+        assert wrong(bad) == ('Connect On Button Press to a state.', 'a', 1)
 
     def test_start_must_be_connected(self):
         assert wrong(program(state('a')) | {'start': None})[0] == 'Connect Start to a state.'
 
     def test_finished_is_for_instruction_follow(self):
         bad = program(state('a', 'stop', when('finished')), state('b', 'end'))
-        assert wrong(bad)[0] == 'Finished is for Instruction Follow only.'
+        assert wrong(bad)[0] == 'Stop has no On Finish.'
         good = state('a', 'instruction_follow', when('finished'), settings={'program': DRIVE})
         mp.checked(program(good, state('b', 'end')))
+
+    def test_a_way_out_is_required(self):
+        steps = state('a', 'instruction_follow', settings={'program': DRIVE})
+        assert wrong(program(steps))[:2] == ('Add the transition On Finish.', 'a')
+        points = {'points': [{'x': 1, 'y': 2}]}
+        only = state('a', 'waypoint_follow', when('finished', 'a'), settings=points)
+        assert wrong(program(only, map='hall'))[0] == 'Add the transition On Waypoint Unreachable.'
+
+    def test_waypoints(self):
+        rows = when('finished', 'a'), when('unreachable', 'a')
+        given = state('a', 'waypoint_follow', *rows, settings={'points': [{'x': 1, 'y': 2}]})
+        assert wrong(program(given))[0] == 'The waypoints have no map.'
+        done = mp.checked(program(given, map='hall'))
+        assert done['states'][0]['settings']['points'] == [
+            {'x': 1.0, 'y': 2.0, 'heading': None, 'radius': 0.25}
+        ]
+        assert mp.has_waypoints(done) and done['map'] == 'hall'
+        assert wrong(program(state('a', 'waypoint_follow', *rows)))[0] == 'Add a waypoint.'
+        for bad in ({'x': 1}, {'x': 1, 'y': 2, 'radius': 0.1}, {'x': 'a', 'y': 2}, 3):
+            assert wrong(program(given | {'settings': {'points': [bad]}}, map='hall'))[1] == 'a'
+
+    def test_waypoint_switch_is_placed(self):
+        row = when('waypoint', 'a')
+        assert (
+            wrong(program(state('a', 'stop', row)))[0] == 'Place On Waypoint Reached on the map.'
+        )
+        placed = program(state('a', 'stop', when('waypoint', 'a', x=1, y=2)), map='hall')
+        assert mp.has_waypoints(mp.checked(placed))
+        assert not mp.has_waypoints(
+            mp.checked(program(state('a', 'stop', when('localized', 'a'))))
+        )
 
     def test_instruction_follow_needs_steps(self):
         assert wrong(program(state('a', 'instruction_follow')))[0] == 'Choose a drive program.'
@@ -140,6 +171,12 @@ class TestRefused:
     def test_damaged(self, change):
         assert wrong(program(state('a')) | change)[0] == mp.DAMAGED
 
+    @pytest.mark.parametrize('bad', [[], {}, 3])
+    def test_names_of_the_wrong_kind(self, bad):
+        for row in ({'module': bad}, {'transitions': [when('time') | {'when': bad}]}):
+            assert wrong(program(state('a') | row))[0] == mp.DAMAGED
+        assert wrong(program(state('a', 'stop', when('time') | {'to': bad})))
+
     def test_empty_and_too_large(self):
         assert wrong(program(state('a')) | {'states': []})[0] == 'Add a state to the program.'
         many = [state(f's{i}') for i in range(mp.MAX_STATES + 1)]
@@ -176,7 +213,7 @@ class TestDraft:
 
 def test_open_transition_is_named_as_on_the_page():
     lost = when('lost', None, what='marker')
-    assert wrong(program(state('a', 'stop', lost)))[0] == 'Connect Loss of Marker to a state.'
+    assert wrong(program(state('a', 'stop', lost)))[0] == 'Connect On AR Marker Loss to a state.'
 
 
 def test_catalog_offers_everything_with_defaults_in_range():
@@ -187,7 +224,26 @@ def test_catalog_offers_everything_with_defaults_in_range():
     for settings in [*groups, *offered['finders'].values()]:
         for key, spec in settings.items():
             assert spec['label'], key
-            if spec['kind'] == 'number':
+            if spec['kind'] == 'number' and spec['default'] is None:
+                assert spec['optional'], key
+            elif spec['kind'] == 'number':
                 assert spec['low'] <= spec['default'] <= spec['high'], key
             if spec['kind'] == 'choice':
                 assert spec['default'] in spec['choices'], key
+
+
+class TestManualDrive:
+    def test_each_control_has_one_use(self):
+        twice = state('a', 'manual_drive', settings={'left': 'left_stick_up'})
+        assert wrong(program(twice))[:2] == ('Left Stick Up is used twice.', 'a')
+        assert mp.checked(program(twice), draft=True)
+
+    def test_a_button_that_drives_does_not_end_the_state(self):
+        s = state('a', 'manual_drive', when('button', 'a'), settings={'forward': 'A'})
+        assert wrong(program(s)) == ('The A Button drives the car.', 'a', 0)
+        s['transitions'][0]['settings'] = {'button': 'B'}
+        assert mp.checked(program(s))
+
+    def test_bumpers_are_not_offered(self):
+        s = state('a', 'manual_drive', settings={'forward': 'RB'})
+        assert wrong(program(s))[0].startswith('Forward: choose ')

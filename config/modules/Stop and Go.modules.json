@@ -2,7 +2,7 @@
   "format": "racecar-neo-modules",
   "version": 1,
   "max_speed": 0.25,
-  "stop_distance": 0.5,
+  "stop_distance": 0,
   "start": "s1",
   "states": [
     {

@@ -1,12 +1,14 @@
 """Tests for module_runner.py: every transition around its limit, and whole programs."""
 
+from dataclasses import replace
 import math
 
 import cv2
 import numpy as np
 import pytest
-from racecar_neo_ros2_driver import behaviors, module_program as mp
+from racecar_neo_ros2_driver import behaviors, module_program as mp, nav_drive
 from racecar_neo_ros2_driver.module_runner import ModuleRunner
+from racecar_neo_ros2_driver.nav_drive import Status
 from racecar_neo_ros2_driver.step_runner import DONE, IDLE, PAUSED, RUNNING, STOPPED, WAITING
 from test_module_program import program, state, when
 
@@ -52,9 +54,10 @@ class Car:
         self.frame, self.found = floor(), []
         self.ahead = self.behind = None
         self.speed, self.yaw = 0.0, 0.0
+        self.localized, self.pose = True, (0.0, 0.0, 0.0)
         self.silent, self.armed = set(), armed
         self.sense()
-        self.program = mp.checked(program(*states, **more))
+        self.program = mp.checked(program(*states, **{'stop_distance': 0.1, **more}))
         self.runner.play(self.program)
 
     def sense(self):
@@ -67,6 +70,8 @@ class Car:
             r.objects(self.found, self.t)
         if 'odometry' not in self.silent:
             r.odometry(self.speed, self.yaw, self.t)
+        if 'location' not in self.silent:
+            r.location(self.localized, self.pose, self.t)
 
     def run(self, seconds=DT, problem=''):
         for _ in range(max(1, round(seconds / DT))):
@@ -349,7 +354,10 @@ class TestInstructionFollow:
         assert car.now == 'b'
 
     def test_another_transition_interrupts_it_and_it_starts_again(self):
-        car = Car(self.steps(when('button')), state('b', 'stop', when('time', 'a', seconds=0.5)))
+        car = Car(
+            self.steps(when('button'), when('finished')),
+            state('b', 'stop', when('time', 'a', seconds=0.5)),
+        )
         car.run(1.5)
         car.runner.press('A')
         car.run()
@@ -373,14 +381,228 @@ class TestInstructionFollow:
         assert car.run(0.5)[0] == 0 and car.runner.blocked
 
 
+class TestManualDrive:
+    def car(self, *rows, **more):
+        return Car(state('a', 'manual_drive', *rows, **more), state('b'))
+
+    def held(self, car, **hands):
+        car.runner.hands(behaviors.Hands(**hands), car.t)
+        return car.run()
+
+    def test_the_sticks_drive_the_car(self):
+        car = self.car(speed=80)
+        assert self.held(car) == (0, 0)
+        assert self.held(car, left_stick=(0, 0.5)) == pytest.approx((0.1, 0))
+        assert self.held(car, left_stick=(1, -1), right_stick=(-0.4, 1)) == (-0.2, -0.4)
+
+    def test_other_controls(self):
+        chosen = {
+            'forward': 'right_trigger',
+            'backward': 'B',
+            'left': 'left_stick_left',
+            'right': 'left_stick_right',
+        }
+        car = self.car(settings=chosen)
+        got = self.held(car, right_trigger=0.4, left_stick=(0.7, 1), right_stick=(1, 1))
+        assert got == pytest.approx((0.1, 0.7))
+        assert self.held(car, down=frozenset('AB')) == (-0.25, 0)
+
+    def test_a_silent_controller_holds_nothing(self):
+        car = self.car()
+        assert self.held(car, left_stick=(0, 1))[0] == 0.25
+        assert car.run(0.6) == (0, 0)
+
+    def test_a_transition_ends_it(self):
+        car = self.car(when('distance', meters=0.5))
+        car.speed = 1.0
+        car.run(0.6)
+        assert car.now == 'b' and self.held(car, left_stick=(0, 1)) == (0, 0)
+
+    def test_the_safety_stop_leaves_the_way_back(self):
+        car = self.car()
+        car.ahead = 0.05
+        assert self.held(car, left_stick=(0, 1))[0] == 0 and car.runner.blocked
+        assert self.held(car, left_stick=(0, -1))[0] == -0.25
+
+
+class TestLocation:
+    """On Waypoint Reached, On Localization Loss and On Localization Found, in any behavior."""
+
+    def test_waypoint_switch(self):
+        rows = {'x': 2, 'y': 1, 'radius': 0.5, 'heading': 90, 'tolerance': 20}
+        car = Car(*pair('waypoint', **rows), map='hall')
+        ninety = math.pi / 2
+        for pose, localized in (
+            ((1.4, 1.0, ninety), True),
+            ((2.0, 1.0, ninety + 0.5), True),
+            ((2.0, 1.0, ninety), False),
+        ):
+            car.pose, car.localized = pose, localized
+            car.run(0.2)
+            assert car.now == 'a', pose
+        car.pose, car.localized = (2.3, 1.2, ninety + math.tau - 0.3), True
+        car.run()
+        assert car.now == 'b'
+
+    def test_waypoint_switch_with_any_heading(self):
+        car = Car(*pair('waypoint', x=0, y=0), map='hall')
+        car.run()
+        assert car.now == 'b'
+
+    def test_loss_of_localization_for_a_time(self):
+        car = Car(*pair('unlocalized', seconds=1))
+        car.run(2)
+        car.localized = False
+        car.run(0.9)
+        car.localized = True
+        car.run()
+        car.localized = False
+        car.run(0.9)
+        assert car.now == 'a'
+        car.run(0.2)
+        assert car.now == 'b'
+
+    def test_localization_found(self):
+        car = Car(*pair('localized'))
+        car.runner._location = (False, None)
+        car.localized = False
+        car.run(1)
+        assert car.now == 'a'
+        car.localized = True
+        car.run()
+        assert car.now == 'b'
+
+    def test_a_map_that_goes_away_ends_the_run(self):
+        car = Car(*pair('localized'))
+        car.localized = False
+        car.run()
+        car.silent = {'location'}
+        car.run(2.8)
+        assert car.runner.state == RUNNING
+        car.run(0.4)
+        assert (car.runner.state, car.runner.reason) == (STOPPED, 'no_location')
+
+
+class TestWaypointFollow:
+    POINTS = {'points': [{'x': 1, 'y': 0}, {'x': 2, 'y': 0}]}
+
+    def car(self, **more):
+        rows = when('finished'), when('unreachable', 'c')
+        a = state('a', 'waypoint_follow', *rows, settings=self.POINTS)
+        car = Car(a, state('b'), state('c'), map='hall', **more)
+        car.run()
+        return car
+
+    def tell(self, car, seconds, status, moving=None):
+        for _ in range(round(seconds / DT)):
+            number = car.runner.active.number
+            car.runner.navigation(Status(number, status, 1), moving)
+            car.run()
+
+    @staticmethod
+    def goal(car):
+        return car.runner.goal(lambda throttle: 0.5 + throttle / 2)
+
+    def test_the_goal_and_a_stand(self):
+        car = self.car(max_speed=0.5)
+        goal = self.goal(car)
+        assert goal.mps == 0.75 and goal.go and [p['x'] for p in goal.points] == [1, 2]
+        assert car.command == (0, 0)
+        car.armed = False
+        car.run()
+        assert car.runner.state == PAUSED and self.goal(car) == replace(goal, go=False)
+        car.armed = True
+        car.runner.resume()
+        car.run()
+        assert self.goal(car) == goal
+        car.runner.stop()
+        assert self.goal(car) is None
+
+    def test_finished_and_unreachable(self):
+        for status, goes in ((nav_drive.ARRIVED, 'b'), (nav_drive.FAILED, 'c')):
+            car = self.car()
+            self.tell(car, 1, nav_drive.DRIVING, 0.6)
+            assert car.now == 'a'
+            self.tell(car, 0.1, status)
+            assert car.now == goes and self.goal(car) is None
+
+    def test_the_status_of_an_earlier_goal_does_not_count(self):
+        car = self.car()
+        car.runner.navigation(Status(car.runner.active.number - 1, nav_drive.ARRIVED), None)
+        car.run(0.2)
+        assert car.now == 'a'
+
+    def test_the_safety_stop_holds_the_navigator(self):
+        car = self.car()
+        car.speed = 0.6
+        car.ahead = 0.1 + behaviors.room_at(0.6) + 0.02
+        self.tell(car, 0.5, nav_drive.DRIVING, 0.6)
+        assert self.goal(car).go
+        car.ahead -= 0.04
+        self.tell(car, DT, nav_drive.DRIVING, 0.6)
+        assert not self.goal(car).go and car.runner.blocked
+        car.speed = 0.0
+        self.tell(car, 0.9, nav_drive.PAUSED)
+        assert not self.goal(car).go
+        self.tell(car, 0.2, nav_drive.PAUSED)
+        assert self.goal(car).go  # it may back away now
+        car.ahead = 0.05
+        self.tell(car, 0.1, nav_drive.DRIVING, -0.6)
+        assert self.goal(car).go
+        self.tell(car, 0.1, nav_drive.DRIVING, 0.6)
+        assert not self.goal(car).go
+
+    def test_held_for_long_is_out_of_reach(self):
+        car = self.car()
+        car.ahead = 0.05
+        for n in range(20):
+            self.tell(car, 1, nav_drive.PAUSED if n % 2 else nav_drive.DRIVING, 0.6)
+            if car.now != 'a':
+                break
+        assert car.now == 'c' and 14 <= n <= 16
+
+    def test_getting_on_again_counts_from_new(self):
+        car = self.car()
+        for ahead, seconds in ((0.05, 10), (None, 4), (0.05, 10)):
+            car.ahead = ahead
+            self.tell(car, seconds, nav_drive.DRIVING, 0.6)
+        assert car.now == 'a'
+
+
 class TestSafetyStop:
     def test_it_waits_and_goes_on(self):
         car = Car(state('a', 'wall_follow'))
         assert car.run(0.2)[0] == 0.25
-        car.ahead = 0.49
+        room = behaviors.stopping_room(0.25, 0)
+        car.ahead = 0.1 + room - 0.01
         assert car.run()[0] == 0 and car.runner.blocked and car.runner.state == RUNNING
-        car.ahead = 0.51
+        car.ahead = 0.1 + room + 0.01
         assert car.run()[0] == 0.25 and not car.runner.blocked
+
+    def test_a_faster_car_stops_earlier(self):
+        car = Car(state('a', 'wall_follow'))
+        car.ahead = 0.45
+        assert car.run(0.2)[0] == 0.25
+        car.speed = 1.0
+        assert car.run()[0] == 0 and car.runner.blocked
+
+    @pytest.mark.parametrize('throttle', [0.1, 0.25, 0.5, 1.0, -0.25, -1.0])
+    def test_the_gap_is_left_once_the_car_stands(self, throttle):
+        """Drive at a wall with the car's own stopping distances and a scan every 0.14 s."""
+        rows = behaviors.REVERSE_STOPS if throttle < 0 else behaviors.STOPS
+        mps = float(
+            np.interp(abs(throttle), [0, *(r[0] for r in rows)], [0.5, *(r[1] for r in rows)])
+        )
+        stop = float(np.interp(mps, [0, *(r[1] for r in rows)], [0, *(r[2] for r in rows)]))
+        for start in np.arange(1.5, 1.7, 0.01):  # the wall anywhere between two scans
+            gap = scanned = start
+            for n in range(200):
+                if n % 4 == 0:
+                    scanned = gap
+                if scanned < 0.1 + behaviors.stopping_room(throttle, mps):
+                    break
+                gap -= mps * DT
+            assert 0.09 < gap - stop < 0.1 + mps * 0.14 + 0.01
 
     def test_the_switch_acts_first_at_a_longer_distance(self):
         car = Car(*pair('safety_stop', 'wall_follow', distance=0.8))
@@ -398,9 +620,37 @@ class TestSafetyStop:
             car.run(0.2)
             assert car.now == 'b'
 
+    def test_it_stands_until_the_first_scan(self):
+        car = Car(state('a', 'wall_follow'))
+        car.runner.active.around.scanned = False
+        assert car.runner._too_close(car.runner.active, 0.0)
+        assert car.run(0.2)[0] == 0.25
+
+    def test_it_needs_the_cars_speed(self):
+        car = Car(state('a', 'wall_follow'))
+        car.silent = {'odometry'}
+        car.run(1)
+        assert car.runner.reason == 'no_odometry'
+
+    def test_it_goes_on_without_a_line_in_view(self):
+        car = Car(state('a', 'line_follow', settings=BLUE | {'speed_kp': 0}))
+        car.frame = line()
+        assert car.run(0.3)[0] == 0.25
+        car.silent, car.ahead = {'camera'}, 0.1
+        car.run(0.1)
+        assert car.runner.blocked
+        car.runner.active.behavior.ready, car.ahead = False, 3.0
+        assert car.run()[0] == 0.25
+
+    def test_the_speed_correction_stays_within_the_max_speed(self):
+        car = Car(state('a', 'wall_follow', settings={'speed_kp': 1}))
+        car.runner.active.behavior.follower.speed = 0.6
+        assert car.runner.active.behavior.drive(0.0, DT, False)[0] == 0.25
+
     def test_off(self):
+        assert mp.checked(program(state('a')))['stop_distance'] == 0
         car = Car(state('a', 'wall_follow'), stop_distance=0)
-        car.ahead = 0.1
+        car.ahead = 0.02
         assert car.run(0.2)[0] == 0.25
 
     def test_a_target_is_approached_again_from_a_stand(self):
@@ -469,7 +719,7 @@ class TestRun:
 
     def test_a_sensor_no_state_needs_now_does_not(self):
         car = Car(state('a', 'wall_follow', when('time')), state('b', 'line_follow'))
-        car.silent = {'camera', 'detections', 'odometry'}
+        car.silent = {'camera', 'detections'}
         car.run(2)
         assert car.runner.state == RUNNING
         car.run(2)

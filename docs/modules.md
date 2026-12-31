@@ -11,6 +11,7 @@ state that follows.
 - [Behaviors](#behaviors)
 - [Transitions](#transitions)
 - [Run Rules](#run-rules)
+- [Waypoints and the Map](#waypoints-and-the-map)
 - [File Format](#file-format)
 - [Python Code](#python-code)
 - [Code Layout](#code-layout)
@@ -39,46 +40,83 @@ override. Close any other app that drives before `run`.
 | `wall_follow` | Wall Follow | as on the Wall Follow page; `mode` 0 static, 1 dynamic | lidar |
 | `marker_follow` | Marker Follow | as on the Marker Follow page | camera |
 | `car_follow` | Car Follow | as on the Car Follow page | detections |
-| `instruction_follow` | Instruction Follow | `program`: a drive program (`.blocks.json`) | none |
+| `waypoint_follow` | Waypoint Follow | `points`: the waypoints | map pose, lidar |
+| `instruction_follow` | Instructions | `program`: a drive program (`.blocks.json`) | none |
+| `manual_drive` | Manual Drive | `forward`, `backward`, `left`, `right`: the control of each direction | controller |
 | `stop` | Stop | none | none |
 | `end` | End | none; ends the program | none |
 
 A missing setting has the dashboard's shipped default. Each state has a `speed`, 0
 to 100% of the program's `max_speed`.
 
+Two behaviors come to an end by themselves and must say what follows. Instructions
+needs the transition On Finish, Waypoint Follow needs On Finish and On Waypoint
+Unreachable.
+
+Manual Drive takes the car's speed and steering from the controller, for example to
+get out of a place where the car is stuck. RB stays held, or the safety override on.
+A control is `left_stick_up`, `_down`, `_left` or `_right`, the same with
+`right_stick`, `left_trigger`, `right_trigger`, `A`, `B`, `X`, `Y`,
+`left_stick_button` or `right_stick_button`. A stick or trigger moved halfway gives
+half the speed, a button the whole. Each control has one use in a state.
+
 ## Transitions
 
 | `when` | Name | True when |
 |---|---|---|
-| `finished` | Finished | the drive program has no steps left (Instruction Follow only) |
-| `marker` | Marker Switch | a marker of the type and ID is at least `size` pixels large |
-| `object` | Object Switch | an object of the class is at least `size` pixels large |
-| `line` | Line Found | a line of the color is in view |
-| `lost` | Loss of Line, Marker or Object | it has been out of view for `seconds` |
-| `safety_stop` | Safety Stop Switch | something is within `distance` in the direction of travel |
-| `path_clear` | Path Clear | nothing has been within `distance` for `seconds` |
-| `time` | Time | the state has run for `seconds` |
-| `distance` | Distance Driven | the car has driven `meters` in the state, forward or back |
-| `turn` | Turn Angle | the car has turned `degrees` in the state |
-| `button` | Controller Button | A, B, X or Y is pressed |
-| `stuck` | Car Stuck | the state wants to drive and the car has not moved for `seconds` |
+| `finished` | On Finish | the drive program has no steps left, or the last waypoint is reached |
+| `unreachable` | On Waypoint Unreachable | Nav2 gave up on a waypoint, or an object held the car for 15 s (Waypoint Follow only) |
+| `marker` | On AR Marker Detect | a marker of the type and ID is at least `size` pixels large |
+| `object` | On Object Detect | an object of the class is at least `size` pixels large |
+| `line` | On Line Detect | a line of the color is in view |
+| `lost` | On Line Loss, On AR Marker Loss or On Object Loss | it has been out of view for `seconds` |
+| `safety_stop` | On Obstacle Detect | something is within `distance` in the direction of travel |
+| `path_clear` | On Path Clear | nothing has been within `distance` for `seconds` |
+| `time` | On Time Elapsed | the state has run for `seconds` |
+| `distance` | On Distance Driven | the car has driven `meters` in the state, forward or back |
+| `turn` | On Turn Angle | the car has turned `degrees` in the state |
+| `button` | On Button Press | A, B, X or Y is pressed |
+| `stuck` | On Car Stuck | the state wants to drive and the car has not moved for `seconds` |
+| `waypoint` | On Waypoint Reached | the car is within `radius` of `x`, `y` on the map and, with a `heading`, within `tolerance` degrees of it |
+| `unlocalized` | On Localization Loss | the car has not known its place on the map for `seconds` |
+| `localized` | On Localization Found | the car knows its place on the map |
 
 The transitions of a state are checked in order, and the first one that is true
 wins. A state's transitions are checked from the pass after it starts.
+
+On Distance Driven and On Car Stuck read the wheel encoder. Wheels that spin on the spot
+count as driving.
 
 ## Run Rules
 
 - The loop checks the transitions and sends the command 30 times a second.
 - A released RB pauses the program. It goes on in the same state after Play (Enter
   in the terminal) and RB. The pause does not count in any time.
-- `stop_distance` (0.5 m; 0 is off) is the safety stop of the whole program. The car
-  waits and goes on when the path is clear. Time and Car Stuck keep counting, and a
-  Safety Stop Switch is checked first.
+- `stop_distance` (0, off, by default) is the safety stop of the whole program: the gap
+  from the front bumper, or the rear one in reverse, to the nearest object once the
+  car stands. The car stops earlier the faster it drives. What stands beside the car
+  does not count. The car waits and goes on when the path is clear. On Time
+  Elapsed and On Car Stuck keep counting, and On Obstacle Detect is checked first.
+- `distance` of On Obstacle Detect and On Path Clear is also measured from the bumper.
 - After a change of state the last command stays until the new behavior has its
   first data. Line Follow also keeps its last command while no line is in view.
-- A sensor that the state uses and that is silent for 0.5 s ends the run. So does
-  another app that drives.
+- A sensor that the state uses and that is silent for 0.5 s ends the run, the place on
+  the map after 3 s. So does another app that drives.
 - States that switch back and forth very fast are reported. The run goes on.
+
+## Waypoints and the Map
+
+A program with Waypoint Follow or On Waypoint Reached belongs to one map (`map`) and
+starts only while that map is loaded. Waypoint Follow sends its points to the
+navigator (`nav_server_node`), which drives them with Nav2.
+
+- The speed of Nav2 follows from `max_speed` and the state's `speed`, 0.5 to 1 m/s.
+- While the car is not localized it stands, and goes on once it is.
+- A safety stop distance above 0 holds Nav2 for 1 s at a time, so that it can plan around the
+  object or back away. After 15 s without 2 s of free driving the waypoint counts as
+  out of reach.
+- Another map or no map ends the run of a program that uses the map.
+- Waypoints drive on the car only, not in the simulator.
 
 ## File Format
 
@@ -87,7 +125,7 @@ wins. A state's transitions are checked from the pass after it starts.
   "format": "racecar-neo-modules",
   "version": 1,
   "max_speed": 0.25,
-  "stop_distance": 0.5,
+  "stop_distance": 0,
   "start": "s1",
   "states": [
     {
@@ -102,6 +140,10 @@ wins. A state's transitions are checked from the pass after it starts.
   ]
 }
 ```
+
+A waypoint is `{"x": 2.0, "y": 1.0, "heading": 90, "radius": 0.25}`: meters on the map,
+degrees or `null` for any heading, and the distance that counts as reached. A program
+with places on a map names it in `map`.
 
 A program has up to 50 states. Every transition needs a `to`. The page also stores
 `at` in a state and `start_at` in the program: places on its graph.
@@ -123,6 +165,8 @@ functions of its `racecar_modules` module. Each state is one branch:
 - A setting is written when it differs from the function's default. The type of a
   marker is always written: the car's markers are 5x5, the simulator's 6x6.
 - Sizes are in pixels, and a speed is a share of `rc.drive.set_max_speed()`.
+- `modules.set_map("lab")` names the map of the waypoints. A waypoint is
+  `[x, y, heading, radius]`; what is left out has its default.
 - A state that goes back to itself calls `modules.restart()`. Its name stays the
   same, so its times and distances would go on otherwise.
 - A second state with the same name gets a number.
@@ -136,6 +180,9 @@ Differences from a run on the page:
 | RB released | pauses; Play goes on | the mux holds the car; the program goes on |
 | a sensor goes silent | ends the run | not noticed; the last data stays in use |
 | the page is closed | ends the run | no page needed |
+| a state that goes back to itself | keeps the last command until it has data | stands until it has data |
+| RB released for 15 s in Waypoint Follow | pauses | Nav2 gives up: On Waypoint Unreachable |
+| another map is loaded | ends the run | the car stands in Waypoint Follow |
 
 ## Code Layout
 
@@ -150,7 +197,9 @@ Differences from a run on the page:
 | `racecar_neo_ros2_driver/module_program.py` | behaviors, transitions, their settings and limits; the file check |
 | `racecar_neo_ros2_driver/module_runner.py` | the state machine; no ROS |
 | `racecar_neo_ros2_driver/module_code.py` | the program as Python |
+| `racecar_neo_ros2_driver/nav_drive.py` | the waypoints of a state, through the navigator |
 | `scripts/modulekit.py` | the ROS node: topics in, `/drive` out, drive lease |
+| `scripts/mapkit.py` | the loaded map on the page: picture, load, pose, missions |
 | `scripts/dashboards/modules_dashboard/` | the Modules page and its server |
 | `scripts/moduleview.py` | the camera, mask and lidar views of a state |
 | `scripts/viewkit.py` | the drawing on camera pictures, shared with the follow dashboards |

@@ -364,6 +364,17 @@ class TestChangeMode:
         mission.release()
         assert mc.load('room', out=lambda line: None) == 0
 
+    def test_modules_without_a_program_does_not_refuse(self, mc, lease):
+        modules = lease('modules', 'Modules')
+        modules.share = True
+        modules.take()
+        mc.require_parked()
+        modules.share = False
+        modules.refresh()
+        with pytest.raises(mc.MapError):
+            mc.require_parked()
+        modules.release()
+
     def test_resume_refused_while_something_drives(self, mc, root, systemd, lease):
         assert mc.start('hall', out=lambda line: None) == 0
         mc.stop(out=lambda line: None)

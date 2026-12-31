@@ -6,13 +6,15 @@ from types import SimpleNamespace
 
 from conftest import load_script
 import pytest
+from racecar_neo_ros2_driver import behaviors
 from racecar_neo_ros2_driver.module_program import checked, ModuleError
+from racecar_neo_ros2_driver.nav_drive import DRIVING, Goal, Status
 from racecar_neo_ros2_driver.step_runner import RUNNING, STOPPED
 from sensor_msgs.msg import Joy, LaserScan
 from test_module_program import program, state, when
 import yaml
 
-for name in ('webui', 'labkit'):
+for name in ('webui', 'labkit', 'programkit'):
     load_script(name)
 modulekit = load_script('modulekit')
 racecar_modules = load_script('racecar_modules')
@@ -78,7 +80,10 @@ def test_only_the_sensors_of_the_program_are_read(node):
 
 
 def test_play_says_what_is_missing(node, clock):
-    assert node.play(program(state('a', 'stop', when('time', None)))) == 'Connect Time to a state.'
+    assert (
+        node.play(program(state('a', 'stop', when('time', None))))
+        == 'Connect On Time Elapsed to a state.'
+    )
     assert node.play(WALL) == 'No lidar data.'
     node._scan_cb(scan())
     assert node.play(WALL) == 'No answer from the drive control.'
@@ -128,6 +133,111 @@ def test_another_driver_or_no_mux_ends_the_run(node, clock, monkeypatch, refused
     assert node.shown()['state'] == STOPPED
 
 
+POINTS = {'points': [{'x': 1, 'y': 0}]}
+TOUR = program(
+    state('a', 'waypoint_follow', when('finished'), when('unreachable'), settings=POINTS),
+    state('b'),
+    map='hall',
+)
+
+
+def on_map(node, name='hall', localized='true', mode='localization'):
+    values = {'mode': mode, 'map': name, 'localized': localized}
+    pairs = [SimpleNamespace(key=k, value=v) for k, v in values.items()]
+    node._map_cb(SimpleNamespace(values=pairs))
+
+
+class TestWaypoints:
+    def test_the_map_must_be_the_programs(self, node, clock):
+        node._scan_cb(scan())
+        mux(node)
+        assert node.play(TOUR) == 'No map is loaded.'
+        on_map(node, mode='mapping')
+        assert node.play(TOUR) == 'No map is loaded.'
+        on_map(node, 'attic')
+        assert node.play(TOUR) == 'Load the map hall.'
+        on_map(node)
+        assert node.play(TOUR) == ''
+        drive(node, clock, 0.2)
+        on_map(node, 'attic')
+        drive(node, clock, 0.1)
+        assert node.shown()['reason'] == 'other_map'
+
+    def test_a_map_that_is_gone_ends_the_run(self, node, clock):
+        node._scan_cb(scan())
+        mux(node)
+        on_map(node)
+        node.play(TOUR)
+        drive(node, clock, 0.2)
+        on_map(node, '')
+        drive(node, clock, 0.1)
+        assert node.shown()['state'] == STOPPED and node.shown()['reason'] == 'no_location'
+
+    def test_it_is_silent_while_the_navigator_drives(self, node, clock):
+        node._scan_cb(scan())
+        mux(node)
+        on_map(node)
+        node.play(TOUR)
+        drive(node, clock, 0.2)
+        goal = node.nav._goal
+        assert goal.go and goal.mps == pytest.approx(0.62, abs=0.01)
+        assert node.shown()['waypoint']['state'] == 'starting'
+        count = len(node.sent)
+        assert count and all(m.drive.speed == 0 for m in node.sent)
+        node.nav._status = Status(goal.number, DRIVING, 0)
+        drive(node, clock, 0.2)
+        assert node._gate.lease.nav and len(node.sent) <= count + 1
+        count = len(node.sent)
+        drive(node, clock, 0.1, source='idle')  # RB released: the car is told to stand
+        assert not node._gate.lease.nav and len(node.sent) >= count + 3
+        assert node.nav._goal.go is False
+
+    def test_the_navigators_speed_counts_while_it_is_new(self, node, clock):
+        node._nav_cb(SimpleNamespace(linear=SimpleNamespace(x=-0.6)))
+        assert node.nav_speed(clock.now) is None
+        node.nav._goal, node.nav._status = Goal(1, (), 0.6), Status(1, DRIVING)
+        assert node.nav_speed(clock.now) == -0.6
+        assert node.nav_speed(clock.now + 0.6) is None
+
+
+def test_without_a_program_the_car_is_shared_and_nothing_is_sent(node, clock):
+    drive(node, clock, 1)
+    assert node.sent == [] and node._gate.lease.share
+    node.play(WALL)
+    drive(node, clock, 0.2)
+    assert node.sent and not node._gate.lease.share
+    node.runner.stop()
+    drive(node, clock, 0.3)
+    assert node.sent[-1].drive.speed == 0 and not node._gate.lease.share
+    count = len(node.sent)
+    drive(node, clock, 1)
+    assert len(node.sent) < count + 10 and node._gate.lease.share
+
+
+@pytest.mark.parametrize('running', [True, False])
+def test_two_processes_of_modules(node, clock, monkeypatch, running):
+    other = SimpleNamespace(share=not running, name='Modules')
+    node._scan_cb(scan())
+    mux(node)
+    drive(node, clock, 0.2)
+    monkeypatch.setattr(node._gate.lease, 'rival', lambda: other)
+    kept = []
+    monkeypatch.setattr(node._gate, 'allow', lambda moving: kept.append(moving) or True)
+    drive(node, clock, 0.2)
+    assert not kept and node.sent == []  # idle: the other one keeps the car
+    if running:
+        assert node.play(WALL) == 'Modules is driving.'
+        return
+    assert node.play(WALL) == ''
+    drive(node, clock, 0.2)
+    assert kept and node.sent[-1].drive.speed == pytest.approx(0.25)
+
+
+def test_stop_calls_off_a_start_that_waits(node, monkeypatch):
+    monkeypatch.setattr(modulekit.time, 'sleep', lambda s: node.call_off())
+    assert node.start(WALL) == '' and not node.starting and not node.runner.running
+
+
 def test_a_held_button_is_one_press(node, monkeypatch):
     pressed = []
     monkeypatch.setattr(node.runner, 'press', pressed.append)
@@ -152,7 +262,7 @@ class TestTerminal:
         path = tmp_path / 'x.modules.json'
         bad = program(state('a', 'stop', when('time', 'a'), when('button', None), name='Wait'))
         path.write_text(json.dumps(bad))
-        with pytest.raises(ModuleError, match='State Wait, transition 2: Connect Controller'):
+        with pytest.raises(ModuleError, match='State Wait, transition 2: Connect On Button Press'):
             racecar_modules.read(str(path))
         path.write_text('{')
         with pytest.raises(ModuleError, match='not a Modules program'):
@@ -175,7 +285,7 @@ class TestTerminal:
         report.update(shown)
         assert capsys.readouterr().out.splitlines() == [
             '   0.00 s  Running: Line Follow',
-            '   2.00 s  Line Follow -> Stop  (Loss of Line)',
+            '   2.00 s  Line Follow -> Stop  (On Line Loss)',
             '   2.00 s  Safety stop.',
         ]
         for at in (3.0, 3.1, 3.2):  # one line for states that switch all the time
@@ -184,6 +294,32 @@ class TestTerminal:
             prog['states'][1]['transitions'] = prog['states'][0]['transitions']
             report.update(shown)
         assert capsys.readouterr().out.splitlines() == [
-            '   3.00 s  Stop -> Line Follow  (Loss of Line)',
+            '   3.00 s  Stop -> Line Follow  (On Line Loss)',
             '   3.00 s  The states switch back and forth very fast.',
         ]
+
+
+class TestController:
+    """The Xbox layout of /joy, read as the student library reads it."""
+
+    REST = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+
+    def test_at_rest_nothing_is_held(self):
+        assert modulekit.read_hands(Joy(axes=self.REST, buttons=[0] * 12)) == behaviors.Hands()
+        assert modulekit.read_hands(Joy()) == behaviors.Hands()
+
+    def test_right_and_up_are_positive(self):
+        axes = [-0.5, 1.0, -1.0, 0.1, -0.5, 0.0, 0.0, 0.0]
+        buttons = [0, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0]
+        hands = modulekit.read_hands(Joy(axes=axes, buttons=buttons))
+        assert hands.left_stick == (0.5, 1.0) and hands.right_stick == (0.0, -0.5)
+        assert (hands.left_trigger, hands.right_trigger) == (1.0, 0.5)
+        assert hands.down == {'B', 'left_stick_button'}
+
+    def test_the_stick_reaches_the_car(self, node, clock):
+        mux(node)
+        assert node.play(program(state('a', 'manual_drive'))) == ''
+        node.step(clock.now)
+        node._joy_cb(Joy(axes=[0.0, 1.0, 1.0, 1.0, 0.0, 1.0], buttons=[0] * 12))
+        clock.now += 0.03
+        assert node.step(clock.now) == (0.25, -1.0)

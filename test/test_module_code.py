@@ -57,7 +57,7 @@ def start():
     state = "Blue Line"
     modules.restart()
     rc.drive.set_max_speed(0.25)
-    modules.set_safety_stop(0.5)
+    modules.set_safety_stop(0)
 
 
 def update():
@@ -108,6 +108,10 @@ class TestText:
         assert body(text, 'C').strip() == 'modules.car_follow(target_class="car", stop_size=124)'
         assert body(text, 'W').strip() == 'modules.wall_follow(mode="static")'
 
+    def test_only_changed_controls_are_written(self):
+        text = code(state('a', 'manual_drive', name='D', settings={'forward': 'right_trigger'}))
+        assert body(text, 'D').strip() == 'modules.manual_drive(forward="right_trigger")'
+
     @pytest.mark.parametrize(
         ('row', 'call'),
         [
@@ -121,6 +125,13 @@ class TestText:
             (when('turn', 'a', direction='left'), 'turned(90, "left")'),
             (when('button', 'a', button='X'), 'button_pressed("X")'),
             (when('stuck', 'a'), 'car_stuck(1)'),
+            (when('waypoint', 'a', x=1.5, y=-2), 'at_waypoint(1.5, -2)'),
+            (
+                when('waypoint', 'a', x=1, y=2, radius=1, heading=90),
+                'at_waypoint(1, 2, radius=1, heading=90)',
+            ),
+            (when('unlocalized', 'a'), 'localization_lost(3)'),
+            (when('localized', 'a'), 'localization_found()'),
             (
                 when('lost', 'a', what='marker', seconds=1, of={'target_marker': '3'}),
                 'marker_lost(1, marker_id=3, marker_type="5x5")',
@@ -128,8 +139,33 @@ class TestText:
         ],
     )
     def test_questions(self, row, call):
-        text = code(state('a', 'stop', row, name='A'))
+        text = code(state('a', 'stop', row, name='A'), map='hall')
         assert f'        if modules.{call}:\n' in text
+
+    def test_waypoints(self):
+        def point(x, y, heading=None, radius=0.25):
+            return {'x': x, 'y': y, 'heading': heading, 'radius': radius}
+
+        def text(*points):
+            rows = when('finished', 'b'), when('unreachable', 'b')
+            settings = {'points': list(points)}
+            return code(
+                state('a', 'waypoint_follow', *rows, name='A', settings=settings),
+                state('b', 'end'),
+                map='hall',
+            )
+
+        short = text(point(1, 2), point(3, 4, 90), point(5, 6, None, 1))
+        assert '    modules.set_map("hall")\n' in short
+        assert body(short, 'A').splitlines()[0] == (
+            '        modules.waypoint_follow([[1, 2], [3, 4, 90], [5, 6, None, 1]])'
+        )
+        assert 'if modules.waypoints_finished():' in short
+        assert 'elif modules.waypoint_unreachable():' in short
+        long = text(*[point(1.234, 5.678)] * 9)
+        assert long.count('                [1.234, 5.678],\n') == 9
+        compile(long, 'program', 'exec')
+        assert 'set_map' not in code(state('a', 'stop'))
 
     def test_a_state_that_goes_back_to_itself_restarts(self):
         text = code(state('a', 'stop', when('time', 'a'), name='A'))
@@ -145,7 +181,11 @@ class TestText:
 
     def test_long_steps_have_a_line_each(self):
         many = steps(*[(1, 0.5, 0)] * 8)
-        text = code(state('a', 'instruction_follow', name='S', speed=50, settings=many))
+        text = code(
+            state(
+                'a', 'instruction_follow', when('finished', 'a'), name='S', speed=50, settings=many
+            )
+        )
         assert '        modules.instruction_follow(\n            [\n' in text
         assert text.count('                [1, 0.5, 0],\n') == 8
         assert '            speed=0.5,\n        )\n' in text
@@ -179,10 +219,13 @@ class TestLibrary:
                 assert default == module_code.value(key, spec.default), (name, key)
 
         for module, specs in MODULES.items():
-            if specs:
+            if specs and module != 'waypoint_follow':
                 compare(module, specs)
         for kind, name in module_code.FOUND.items():
             compare(name, module_program.TRANSITIONS[kind])
+        rest = dict(module_program.TRANSITIONS['waypoint'])
+        del rest['x'], rest['y']
+        compare('at_waypoint', rest)
         for kind, specs in module_program.FINDERS.items():
             keys = inspect.signature(getattr(modules, module_code.LOST[kind])).parameters
             assert {module_code.NAMES.get(k, k) for k in specs} == set(keys) - {'seconds'}
@@ -256,7 +299,7 @@ def run_program(given, world, seconds):
             last = samples
             ranges = np.roll(samples[::-1], 1).tolist()
             scan = behaviors.Scan(ranges, 0.0, math.tau / 1080, 0.05, 12.0, 0.0)
-            runner.scan(scan, world.ahead(), None, clock)
+            runner.scan(scan, world.ahead() - LIDAR_TO_BUMPER, None, clock)
         press = world.now('press')
         if press and not down:
             runner.press(press)
@@ -322,6 +365,7 @@ def visits(passes):
     return out
 
 
+LIDAR_TO_BUMPER = 0.049
 DRIVE = steps((0.5, 0.5, 0), (0.5, 0.5, 1), (0.3, -0.5, 0))
 STATIC = {'mode': 0, 'kd': 0}
 NEAR = when('safety_stop', 'c', distance=0.8)

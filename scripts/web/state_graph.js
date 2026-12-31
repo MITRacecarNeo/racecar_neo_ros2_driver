@@ -4,33 +4,43 @@
 
    const g = RcnStateGraph.create(el, { palette, describe, on })
      palette        an element of buttons with data-add="<module>"; a drag or a press adds one
-     describe(s)    {icon, quiet, values: [[label, html]], rows: [[label, html]], grows}
+     describe(s)    {icon, color, values: [[label, html]], rows: [[label, html]], grows};
+                    color is a class of the box: '', 'quiet' or 'manual'
      on             what the user did; the page changes the program and calls show():
        add(module, x, y), move(id, x, y), connect(id, row, to), select(id, row),
-       remove(id), grow(id)   ("+ Transition" on a box)
+       remove(id, dropped)    dropped: a box dragged into the trash can
+       cut(id, row)           a wire's delete button
+       grow(id)               "+ Transition" on a box
+       undo()                 the button beside the zoom
      g.show(program)          draw it; ids 'start' and the states' ids
-     g.select(id)             outline a box
+     g.select(id, row)        outline a box, and the wire of one of its rows
      g.lock(on)               no changes, only pan, zoom and select
      g.run({id, seconds, from, row} | null)   the running state and the wire that led there
      g.center()               fit the whole program; g.reveal(id) only when a box is out of view
-     g.room()                 a free [x, y]; g.tall() the view is taller than wide
+     g.undo(on)               whether there is something to undo
+     g.tall()                 the view is taller than wide
      g.bottom(id)             the y where a box ends
 
-   A wire is dragged from a socket to a box; dropped on nothing, it is taken off. */
+   A wire is dragged from a socket, or by any place on it, to a box; dropped on
+   nothing, it is taken off. A tap on a wire selects its row. */
 (function () {
   'use strict';
   const { esc, icon } = RcnUi;
-  const MIN = 0.35, MAX = 1.6, STEP = 20, GAP = 64, TAP_PX = 5;
+  const MIN = 0.35, MAX = 1.6, STEP = 20, GAP = 64;
+  const slip = (e) => (e.pointerType === 'touch' ? 12 : 5);  // px a tap may move
 
   function create(el, { palette, describe, on }) {
     el.classList.add('rcn-graph');
-    el.innerHTML = `<div class="world"><svg aria-hidden="true"></svg></div><div class="zoom">
+    el.innerHTML = `<div class="world"><svg aria-hidden="true"></svg><button class="cut" aria-label="Delete transition" title="Delete" hidden>${icon('trash')}</button></div>
+      <div class="trash" aria-hidden="true">${icon('trash')}</div><div class="zoom">
+      <button class="rcn-btn quiet" data-undo aria-label="Undo" title="Undo" disabled>${icon('rotate-left')}</button>
       <button class="rcn-btn quiet" data-zoom="0.8" aria-label="Zoom out">${icon('minus')}</button>
       <button class="rcn-btn quiet" data-zoom="1.25" aria-label="Zoom in">${icon('plus')}</button>
       <button class="rcn-btn quiet" data-zoom="0" aria-label="Center" title="Center">${icon('target')}</button></div>`;
-    const world = el.querySelector('.world'), svg = el.querySelector('svg');
+    let drag = null, pinch = null;
+    const world = el.querySelector('.world'), svg = world.querySelector('svg'), cut = world.querySelector('.cut'), trash = el.querySelector('.trash');
     const view = { x: 0, y: 0, k: 1 };
-    let program = { states: [] }, picked = null, locked = false, now = null, loose = null;
+    let program = { states: [] }, picked = null, pickedRow = null, locked = false, now = null, loose = null;
 
     const box = (id) => world.querySelector(`[data-id="${CSS.escape(id)}"]`);
     const placed = (id) => (id === 'start' ? program.start_at : program.states.find((s) => s.id === id).at) || [0, 0];
@@ -43,20 +53,22 @@
       el.style.backgroundPosition = `${view.x}px ${view.y}px`;
       el.style.backgroundSize = `${STEP * view.k}px ${STEP * view.k}px`;
     }
+    function size() { cut.style.transform = `scale(${1 / view.k})`; wires(); }
     function zoom(by, cx = el.clientWidth / 2, cy = el.clientHeight / 2) {
       const k = Math.max(MIN, Math.min(MAX, view.k * by));
       view.x = cx - (cx - view.x) * k / view.k; view.y = cy - (cy - view.y) * k / view.k; view.k = k;
-      apply();
+      apply(); size();
     }
     function center() {
       const all = [...world.querySelectorAll('.node')];
       if (!all.length || !el.clientWidth) return;
       const x0 = Math.min(...all.map((n) => n.offsetLeft)) - 30, x1 = Math.max(...all.map((n) => n.offsetLeft + n.offsetWidth)) + 30;
       const y0 = Math.min(...all.map((n) => n.offsetTop)) - 20, y1 = Math.max(...all.map((n) => n.offsetTop + n.offsetHeight)) + 50;
-      view.k = Math.max(MIN, Math.min(1, el.clientWidth / (x1 - x0), el.clientHeight / (y1 - y0)));
-      view.x = (el.clientWidth - (x0 + x1) * view.k) / 2; view.y = (el.clientHeight - (y0 + y1) * view.k) / 2;
+      const high = el.clientHeight - (tall() ? 56 : 0);  // free of the buttons on a narrow screen
+      view.k = Math.max(MIN, Math.min(1, el.clientWidth / (x1 - x0), high / (y1 - y0)));
+      view.x = (el.clientWidth - (x0 + x1) * view.k) / 2; view.y = (high - (y0 + y1) * view.k) / 2;
       if (all.length === 1) { view.x = 24 - x0 - 30; view.y = el.clientHeight / 3 - y0; }  // Start alone: room to its right
-      apply();
+      apply(); size();
     }
     // A place to the right of every box; below them on a tall screen.
     const tall = () => el.clientHeight > el.clientWidth;
@@ -76,7 +88,7 @@
     const socket = (row, to) => `<button class="out${to ? '' : ' open'}" data-row="${row}" tabindex="-1" aria-hidden="true"></button>`;
     function node(s) {
       const d = describe(s);
-      return `<div class="node${d.quiet ? ' quiet' : ''}" data-id="${esc(s.id)}" tabindex="0" role="button" aria-label="${esc(s.name)}">
+      return `<div class="node ${d.color}" data-id="${esc(s.id)}" tabindex="0" role="button" aria-label="${esc(s.name)}">
         <header><i class="in"></i>${icon(d.icon)}<span class="title">${esc(s.name)}</span><span class="held"></span></header>
         ${d.values.length ? `<div class="values">${d.values.map(([k, v]) => `<div><span>${esc(k)}</span><b>${v}</b></div>`).join('')}</div>` : ''}
         ${d.rows.map(([k, v], i) => `<div class="row" data-row="${i}"><span>${esc(k)}</span><b>${v}</b>${socket(i, s.transitions[i].to)}</div>`).join('')}
@@ -118,26 +130,34 @@
     function wires() {
       let out = '<defs><marker id="rcn-tip" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="9" markerHeight="9" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L8 4L0 8z"/></marker></defs>';
       const line = (d, cls) => `<path class="edge" d="${d}"/><path class="wire ${cls}" d="${d}" marker-end="url(#rcn-tip)"/>`;
+      const link = (id, row, d, cls) => `<g class="link" data-from="${esc(id)}" data-row="${row}">${line(d, cls)}<path class="hit" d="${d}"/></g>`;
       const all = [['start', 0, program.start], ...program.states.flatMap((s) => s.transitions.map((t, i) => [s.id, i, t.to]))];
       let hot = '';
       for (const [id, row, to] of all) {
         if (!to || !box(to) || (loose && loose.id === id && loose.row === row)) continue;
         const a = box(id), b = box(to), used = now && now.id === to && now.from === id && now.row === row;
-        const d = line(curve(mouth(a, row), end(b), a, b), used ? 'used' : '');
-        if (used) hot = d; else out += d;
+        const chosen = id === picked && row === pickedRow;
+        const d = link(id, row, curve(mouth(a, row), end(b), a, b), `${used ? 'used' : ''}${chosen ? ' chosen' : ''}`);
+        if (used || chosen) hot += d; else out += d;
       }
       if (loose) {
         const [x, y] = mouth(box(loose.id), loose.row), k = Math.max(24, Math.abs(loose.at[0] - x) / 2);
         hot += line(`M${x} ${y}C${x + k} ${y} ${loose.at[0] - k} ${loose.at[1]} ${loose.at[0]} ${loose.at[1]}`, 'loose');
       }
       svg.innerHTML = out + hot;
+      const chosen = locked || loose || (drag && drag.moved) ? null : svg.querySelector('.wire.chosen');
+      cut.hidden = !chosen;
+      if (!chosen) return;
+      // Above the middle, so that the wire stays free to drag; a wire that goes back has room where it turns.
+      const long = chosen.getTotalLength(), at = (part) => chosen.getPointAtLength(long * part), [a, z] = [at(0), at(1)];
+      const turn = [0.06, 0.1, 0.14, 0.18, 0.22].map(at).reduce((p, q) => (q.x > p.x ? q : p));
+      put(cut, z.x > a.x ? [at(0.5).x, at(0.5).y - 36 / view.k] : [turn.x, turn.y]);
     }
 
     // ---- hands ----
     const pointers = new Map();
-    let drag = null, pinch = null;
     el.addEventListener('pointerdown', (e) => {
-      if (e.button || e.target.closest('.zoom')) return;
+      if (e.button || e.target.closest('.zoom, .cut')) return;
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pointers.size === 2) {
         letGo();
@@ -145,12 +165,14 @@
         pinch = { gap: Math.hypot(a[0] - b[0], a[1] - b[1]), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
         return;
       }
-      const n = e.target.closest('.node'), out = e.target.closest('.out');
+      const n = e.target.closest('.node'), out = e.target.closest('.out'), link = e.target.closest('.link');
       if (e.target.closest('.grow')) return;  // its click
       drag = { x: e.clientX, y: e.clientY, moved: false, node: n, id: n && n.dataset.id, row: null };
       const row = e.target.closest('.row');
       if (row) drag.row = Number(row.dataset.row);
-      if (out && !locked) drag.wire = Number(out.dataset.row);
+      if (link) { drag.id = link.dataset.from; drag.row = Number(link.dataset.row); }
+      if (link && !locked) drag.wire = drag.row;
+      else if (out && !locked) drag.wire = Number(out.dataset.row);
       else if (n && !locked) drag.from = placed(drag.id);
       else drag.pan = [view.x, view.y];
       el.setPointerCapture(e.pointerId);
@@ -168,7 +190,7 @@
       }
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) < TAP_PX) return;
+      if (!drag.moved && Math.hypot(dx, dy) < slip(e)) return;
       drag.moved = true;
       if (drag.wire !== undefined) {
         loose = { id: drag.id, row: drag.wire, at: toWorld(e) };
@@ -178,6 +200,7 @@
       } else if (drag.from) {
         drag.at = [drag.from[0] + dx / view.k, drag.from[1] + dy / view.k];
         put(drag.node, drag.at);
+        trash.classList.toggle('over', overTrash(e));
         wires();
       } else { view.x = drag.pan[0] + dx; view.y = drag.pan[1] + dy; apply(); }
     });
@@ -185,7 +208,12 @@
       const hit = document.elementFromPoint(e.clientX, e.clientY), n = hit && hit.closest('.node');
       return n && el.contains(n) && n.dataset.id !== 'start' ? n : null;
     };
+    function overTrash(e) {
+      const r = trash.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    }
     function letGo() {
+      trash.classList.remove('over');
       if (drag && drag.at) put(drag.node, drag.from);
       drag = null; loose = null;
       for (const n of world.querySelectorAll('.over')) n.classList.remove('over');
@@ -199,6 +227,7 @@
       letGo();
       if (e.type === 'pointercancel') return;
       if (d.wire !== undefined && d.moved) on.connect(d.id, d.wire, over ? over.dataset.id : null);
+      else if (d.at && overTrash(e)) { if (d.id !== 'start') on.remove(d.id, true); }
       else if (d.at) on.move(d.id, Math.round(d.at[0]), Math.round(d.at[1]));
       else if (!d.moved) on.select(d.id, d.wire ?? d.row);
     };
@@ -212,10 +241,13 @@
     el.addEventListener('click', (e) => {
       const z = e.target.closest('[data-zoom]'), grow = e.target.closest('.grow');
       if (z) { if (Number(z.dataset.zoom)) zoom(Number(z.dataset.zoom)); else center(); }
+      if (e.target.closest('[data-undo]')) on.undo();
+      if (e.target.closest('.cut') && !locked) on.cut(picked, pickedRow);
       if (grow && !locked) on.grow(grow.closest('.node').dataset.id);
     });
     el.addEventListener('keydown', (e) => {
       const n = e.target.closest('.node');
+      if (e.target === cut && ['Delete', 'Backspace'].includes(e.key)) { e.preventDefault(); on.cut(picked, pickedRow); return; }
       if (!n || e.target !== n || e.ctrlKey || e.metaKey) return;
       const by = { ArrowUp: [0, -STEP], ArrowDown: [0, STEP], ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0] }[e.key];
       const id = n.dataset.id;
@@ -235,12 +267,13 @@
       b.setPointerCapture(e.pointerId);
     });
     palette.addEventListener('pointermove', (e) => {
-      if (!held || (!held.ghost && Math.hypot(e.clientX - held.x, e.clientY - held.y) < TAP_PX)) return;
+      if (!held || (!held.ghost && Math.hypot(e.clientX - held.x, e.clientY - held.y) < slip(e))) return;
       if (!held.ghost) {
         held.ghost = held.b.cloneNode(true);
         held.ghost.classList.add('held');
         document.body.append(held.ghost);
       }
+      trash.classList.toggle('over', overTrash(e));
       held.ghost.style.left = `${e.clientX - 40}px`; held.ghost.style.top = `${e.clientY - 16}px`;
     });
     let dropped = false;
@@ -250,9 +283,10 @@
       held = null;
       if (!ghost) return;  // a press: its click adds
       ghost.remove();
+      trash.classList.remove('over');
       dropped = true; setTimeout(() => { dropped = false; }, 0);
       const r = el.getBoundingClientRect();
-      if (e.type === 'pointercancel' || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      if (e.type === 'pointercancel' || overTrash(e) || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
       const [x, y] = toWorld(e);
       on.add(b.dataset.add, Math.round(x - 40), Math.round(y - 16));
     };
@@ -265,9 +299,10 @@
 
     apply();
     return {
-      show, center, room, reveal, tall,
+      show, center, reveal, tall,
+      undo(yes) { el.querySelector('[data-undo]').disabled = !yes; },
       bottom(id) { const n = box(id); return n ? n.offsetTop + n.offsetHeight : 0; },
-      select(id) { picked = id; mark(); },
+      select(id, row = null) { picked = id; pickedRow = id === 'start' ? 0 : row; mark(); },
       lock(yes) {
         if (yes === locked) return;
         locked = yes;

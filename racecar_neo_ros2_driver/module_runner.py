@@ -12,7 +12,11 @@ top; the first true one starts its state, which then runs for at least one
 tick. Until a new state's behavior has its first data the last command stays.
 
 Times in a state count while the program runs: not while it is paused, but
-also while the safety stop holds the car. No ROS dependency.
+also while the safety stop holds the car.
+
+Waypoint Follow does not give a command: the owner takes the waypoints from
+goal() at each tick and has the navigator drive them, and tells the runner how
+it goes with navigation(). No ROS dependency.
 """
 
 from __future__ import annotations
@@ -25,9 +29,10 @@ import math
 from typing import Any
 
 import numpy as np
-from racecar_neo_ros2_driver import behaviors, module_program, step_program
+from racecar_neo_ros2_driver import behaviors, module_program, nav_drive, step_program
 from racecar_neo_ros2_driver.behaviors import STALE_SEC
 from racecar_neo_ros2_driver.module_program import END, side, STOP
+from racecar_neo_ros2_driver.nav_drive import Goal, Status
 from racecar_neo_ros2_driver.step_runner import (
     DONE,
     IDLE,
@@ -39,12 +44,17 @@ from racecar_neo_ros2_driver.step_runner import (
 )
 
 CAMERA, LIDAR, DETECTIONS, ODOMETRY = 'camera', 'lidar', 'detections', 'odometry'
-SENSORS = (CAMERA, LIDAR, DETECTIONS, ODOMETRY)
+LOCATION = 'location'  # the pose on the loaded map
+SENSORS = (CAMERA, LIDAR, DETECTIONS, ODOMETRY, LOCATION)
+SILENT_SEC = {LOCATION: 3.0}  # it is sent once a second at least; the others: STALE_SEC
 MARKER_RATE_HZ = 15.0  # pictures searched for markers per second, as in Marker Follow
 STILL_MPS = 0.05
 KEPT_SWITCHES = 50
 BOUNCE_COUNT = 5  # this many switches within BOUNCE_SEC are states bouncing
 BOUNCE_SEC = 1.0
+NAV_REST_SEC = 1.0  # the navigator is held this long at each safety stop
+NAV_HELD_SEC = 15.0  # held this long without getting on, a waypoint is out of reach
+NAV_FREE_SEC = 2.0  # driving this long is getting on
 # Not settings of a module: the dashboards' own values.
 FIXED = {'process_width': 320, 'max_mps': 4.0, 'stop_distance': 0.0}
 
@@ -89,12 +99,14 @@ class Trip:
 
 @dataclass
 class Around:
-    """The free distances (m) from the last scan; None is clear."""
+    """The free distances (m) from the car's bumpers, by the last scan; None is clear."""
 
     ahead: float | None = None
     behind: float | None = None
     scanned: bool = False
     reverse: bool = False  # the car drives, or wants to drive, backward
+    localized: bool = False
+    pose: tuple[float, float, float] | None = None  # on the map: meters, rad
 
     @property
     def near(self) -> float | None:
@@ -122,6 +134,8 @@ class Behavior:
     def scan(self, scan: behaviors.Scan, measured: float | None) -> None: ...
 
     def objects(self, found: list[dict[str, Any]], size: tuple[int, int], now: float) -> None: ...
+
+    def hands(self, hands: behaviors.Hands) -> None: ...
 
     def drive(self, now: float, dt: float, blocked: bool) -> tuple[float, float]:
         """Return (speed, steer); blocked: the safety stop held the car at the last tick."""
@@ -166,7 +180,8 @@ class WallFollow(Behavior):
         self.ready = True
 
     def drive(self, now: float, dt: float, blocked: bool) -> tuple[float, float]:
-        return self.follower.speed, self.follower.steer
+        # The speed correction of speed_kp stays within the program's max speed.
+        return min(self.follower.speed, self.p['top']), self.follower.steer
 
 
 class TargetFollow(Behavior):
@@ -208,6 +223,41 @@ class CarFollow(TargetFollow):
         self._see(behaviors.pick_object(found, self.p)[1], size, now)
 
 
+class WaypointFollow(Behavior):
+    needs = (LOCATION,)
+
+    def __init__(self, p: dict[str, Any]) -> None:
+        super().__init__(p)
+        self.status = Status()
+        self.moving: float | None = None  # what the navigator sends now, m/s
+        self.rests = False  # held by the safety stop
+        self._rests_until = 0.0
+        self._held_since: float | None = None
+        self._free_since: float | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self.status.state == nav_drive.ARRIVED
+
+    def unreachable(self, now: float) -> bool:
+        held = self._held_since is not None and now - self._held_since >= NAV_HELD_SEC
+        return self.status.state == nav_drive.FAILED or held
+
+    def hold(self, blocked: bool, now: float) -> bool:
+        """Take whether something is too close; return whether the car has to stand."""
+        if blocked:
+            self._rests_until = now + NAV_REST_SEC
+            self._held_since = now if self._held_since is None else self._held_since
+        self.rests = now < self._rests_until
+        if self.rests or not self.moving:
+            self._free_since = None
+        elif self._free_since is None:
+            self._free_since = now
+        elif now - self._free_since >= NAV_FREE_SEC:
+            self._held_since = None
+        return self.rests
+
+
 class InstructionFollow(Behavior):
     def __init__(self, p: dict[str, Any]) -> None:
         super().__init__(p)
@@ -226,12 +276,28 @@ class InstructionFollow(Behavior):
         return speed * self.p['speed'], angle
 
 
+class ManualDrive(Behavior):
+    """Drive by the controller, with the controls the program names."""
+
+    def __init__(self, p: dict[str, Any]) -> None:
+        super().__init__(p)
+        self._hands = behaviors.Hands()
+
+    def hands(self, hands: behaviors.Hands) -> None:
+        self._hands = hands
+
+    def drive(self, now: float, dt: float, blocked: bool) -> tuple[float, float]:
+        return behaviors.hand_drive(self._hands, self.p)
+
+
 BEHAVIORS: dict[str, type[Behavior]] = {
     'line_follow': LineFollow,
     'wall_follow': WallFollow,
     'marker_follow': MarkerFollow,
     'car_follow': CarFollow,
+    'waypoint_follow': WaypointFollow,
     'instruction_follow': InstructionFollow,
+    'manual_drive': ManualDrive,
     STOP: Stop,
     END: Stop,
 }
@@ -260,7 +326,50 @@ class Watch:
 
 class Finished(Watch):
     def true(self, trip: Trip, around: Around, behavior: Behavior, now: float) -> bool:
-        return isinstance(behavior, InstructionFollow) and behavior.finished
+        return isinstance(behavior, InstructionFollow | WaypointFollow) and behavior.finished
+
+
+class Unreachable(Watch):
+    def true(self, trip: Trip, around: Around, behavior: Behavior, now: float) -> bool:
+        return isinstance(behavior, WaypointFollow) and behavior.unreachable(now)
+
+
+class AtWaypoint(Watch):
+    needs = (LOCATION,)
+
+    def true(self, trip: Trip, around: Around, behavior: Behavior, now: float) -> bool:
+        s, pose = self.s, around.pose
+        if not around.localized or pose is None:
+            return False
+        if math.dist(pose[:2], (s['x'], s['y'])) > s['radius']:
+            return False
+        if s['heading'] is None:
+            return True
+        off = math.remainder(math.degrees(pose[2]) - s['heading'], 360)
+        return abs(off) <= s['tolerance']
+
+
+class Unlocalized(Watch):
+    needs = (LOCATION,)
+
+    def __init__(self, s: dict[str, Any]) -> None:
+        super().__init__(s)
+        self._since: float | None = None
+
+    def true(self, trip: Trip, around: Around, behavior: Behavior, now: float) -> bool:
+        if around.localized:
+            self._since = None
+            return False
+        if self._since is None:
+            self._since = now
+        return now - self._since >= self.s['seconds']
+
+
+class Localized(Watch):
+    needs = (LOCATION,)
+
+    def true(self, trip: Trip, around: Around, behavior: Behavior, now: float) -> bool:
+        return around.localized
 
 
 class Seen(Watch):
@@ -396,6 +505,10 @@ def make_watch(row: dict[str, Any], state: dict[str, Any]) -> Watch:
         'turn': Turn,
         'button': Button,
         'stuck': Stuck,
+        'unreachable': Unreachable,
+        'waypoint': AtWaypoint,
+        'unlocalized': Unlocalized,
+        'localized': Localized,
     }
     return made[when](s)
 
@@ -424,6 +537,7 @@ class Active:
     trip: Trip = field(default_factory=Trip)
     around: Around = field(default_factory=Around)
     needs: frozenset[str] = frozenset()
+    number: int = 0  # of the states entered in all runs
 
 
 class ModuleRunner:
@@ -436,11 +550,15 @@ class ModuleRunner:
         self.switches: deque[Switch] = deque(maxlen=KEPT_SWITCHES)
         self.t = 0.0  # seconds the program has run
         self.command = (0.0, 0.0)
+        self._wanted = (0.0, 0.0)  # the command before the safety stop
         self._states: dict[str, dict[str, Any]] = {}
         self._ticked: float | None = None  # the owner's clock
         self._heard: dict[str, float] = {}  # each sensor's last message, the owner's clock
         self._odom: tuple[float, float, float] | None = None  # time, speed, yaw
         self._view = (640, 480)
+        self._location: tuple[bool, tuple[float, float, float] | None] = (False, None)
+        self._entered = 0
+        self._hands = (-math.inf, behaviors.Hands())  # when, on the owner's clock
 
     @property
     def running(self) -> bool:
@@ -463,6 +581,7 @@ class ModuleRunner:
         self.program = copy.deepcopy(program)
         self._states = {s['id']: s for s in self.program['states']}
         self.t, self.command, self.reason = 0.0, (0.0, 0.0), ''
+        self._wanted = (0.0, 0.0)
         self.switches.clear()
         self._enter(self.program['start'])
         self.state, self._ticked = WAITING, None
@@ -489,16 +608,21 @@ class ModuleRunner:
 
     def _make(self, state: dict[str, Any], program: dict[str, Any]) -> Active:
         speed = program['max_speed'] * state['speed'] / 100
-        behavior = BEHAVIORS[state['module']](FIXED | state['settings'] | {'speed': speed})
+        behavior = BEHAVIORS[state['module']](
+            FIXED | state['settings'] | {'speed': speed, 'top': program['max_speed']}
+        )
         watches = [make_watch(row, state) for row in state['transitions']]
         parts: list[Any] = [behavior, *watches]
         needs = {s for part in parts for s in part.needs}
         if program['stop_distance'] > 0 and state['module'] not in (STOP, END):
-            needs.add(LIDAR)
+            needs |= {LIDAR, ODOMETRY}  # the stop is earlier the faster the car drives
         return Active(state, behavior, watches, self.t, needs=frozenset(needs))
 
     def _enter(self, number: str) -> None:
         self.active = self._make(self._states[number], self.program)
+        self._entered += 1
+        self.active.number = self._entered
+        self.active.around.localized, self.active.around.pose = self._location
         self.blocked = False
 
     # -- sensors --
@@ -548,6 +672,36 @@ class ModuleRunner:
             self.active.trip.meters += abs(speed) * gap
             self.active.trip.turned -= math.degrees(math.remainder(yaw - last[2], math.tau))
 
+    def location(
+        self, localized: bool, pose: tuple[float, float, float] | None, clock: float
+    ) -> None:
+        """Take the pose on the loaded map; call it only while the car localizes in one."""
+        self._heard[LOCATION] = clock
+        self._location = localized, pose
+        if self.active is not None:
+            self.active.around.localized, self.active.around.pose = localized, pose
+
+    # -- the navigator --
+
+    def goal(self, speed_of: Callable[[float], float]) -> Goal | None:
+        """Return the running state's waypoints; speed_of turns a throttle into m/s."""
+        a = self.active
+        if a is None or not isinstance(a.behavior, WaypointFollow) or not self.running:
+            return None
+        p = a.behavior.p
+        go = self.state == RUNNING and not a.behavior.rests and p['speed'] > 0
+        return Goal(a.number, tuple(p['points']), speed_of(p['speed']), go)
+
+    def navigation(self, status: Status, moving: float | None) -> None:
+        """Take how the goal stands and the speed (m/s) sent for it, None for none."""
+        a = self.active
+        if a is not None and isinstance(a.behavior, WaypointFollow) and status.number == a.number:
+            a.behavior.status, a.behavior.moving = status, moving
+
+    def hands(self, hands: behaviors.Hands, clock: float) -> None:
+        """Take what the controller's sticks, triggers and buttons do now."""
+        self._hands = clock, hands
+
     def press(self, button: str) -> None:
         if self.state == RUNNING and self.active is not None:
             for w in self.active.watches:
@@ -556,7 +710,9 @@ class ModuleRunner:
     def silent(self, sensors: Iterable[str], clock: float) -> str:
         """Return the first of the sensors without a recent message, '' for none."""
         for sensor in SENSORS:
-            if sensor in sensors and clock - self._heard.get(sensor, -math.inf) > STALE_SEC:
+            if sensor in sensors and clock - self._heard.get(sensor, -math.inf) > SILENT_SEC.get(
+                sensor, STALE_SEC
+            ):
                 return sensor
         return ''
 
@@ -584,6 +740,9 @@ class ModuleRunner:
         self.t += dt
         self.active.trip.seconds += dt
         self._switch()
+        # A controller that went silent holds nothing.
+        fresh = clock - self._hands[0] <= STALE_SEC
+        self.active.behavior.hands(self._hands[1] if fresh else behaviors.Hands())
         self.command = self._drive(dt)
         return self.command
 
@@ -608,11 +767,39 @@ class ModuleRunner:
         assert a is not None
         if self.state == DONE:
             return 0.0, 0.0
+        if isinstance(a.behavior, WaypointFollow):
+            self._wanted = (0.0, 0.0)
+            return self._navigate(a, a.behavior, dt)
         speed, steer = a.behavior.drive(self.t, dt, self.blocked)
         if not a.behavior.ready:
-            speed, steer = self.command
+            speed, steer = self._wanted
+        self._wanted = speed, steer
         moving = self._odom is not None and abs(self._odom[1]) >= STILL_MPS
         a.trip.still = 0.0 if speed == 0 or moving else a.trip.still + dt
         a.around.reverse = speed < 0
-        self.blocked = speed != 0 and a.around.closer(self.program['stop_distance'])
+        self.blocked = speed != 0 and self._too_close(a, behaviors.stopping_room(speed, self._mps))
         return (0.0 if self.blocked else speed), steer
+
+    @property
+    def _mps(self) -> float:
+        return self._odom[1] if self._odom is not None else 0.0
+
+    def _too_close(self, a: Active, room: float) -> bool:
+        gap = self.program['stop_distance']
+        # Without a scan since Play the path counts as blocked.
+        return gap > 0 and (not a.around.scanned or a.around.closer(gap + room))
+
+    def _navigate(self, a: Active, behavior: WaypointFollow, dt: float) -> tuple[float, float]:
+        """
+        Apply the safety stop to the navigator, and return the command to stand.
+
+        Only the measured speed counts here: from a stand the navigator may
+        turn or back away from what is in front.
+        """
+        moving = behavior.moving or 0.0
+        a.trip.still = a.trip.still + dt if moving and abs(self._mps) < STILL_MPS else 0.0
+        a.around.reverse = moving < 0
+        room = behaviors.room_at(self._mps, moving < 0)
+        close = moving != 0 and self._too_close(a, room)
+        self.blocked = behavior.hold(close, self.t - a.start)
+        return 0.0, 0.0

@@ -18,6 +18,14 @@ All notable changes to this project will be documented in this file. The format 
   transition.
 - Code on the Modules page: the program in Python for the student library's
   `racecar_modules`. Download saves the `.py` file.
+- Waypoint Follow in Modules: the car drives waypoints on the loaded map with Nav2.
+  They are set on the page's map or loaded from a Planner mission. Its transitions
+  On Finish and On Waypoint Unreachable are required.
+- Transitions On Waypoint Reached, On Localization Loss and On Localization Found.
+- Manual Drive in Modules: a state in which the controller drives the car, with a
+  choice of stick, trigger or button for each direction.
+- Map on the Modules page: load a map, set the car's pose, and see the waypoints,
+  the path and the lidar scan on it, and whether the car is localized.
 - Wall Follow: Mode on the page switches between static and dynamic, and Save
   keeps it. It was set in the file only.
 - Marker Follow (Dashboards, port 8096): the car follows an AR marker, 5x5 or

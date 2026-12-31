@@ -52,7 +52,7 @@ class Holder:
     pid: int
     beat: float  # time.monotonic(), one clock for every process of a boot
     share: bool = False  # the car waits: a Drive panel may move it under this lease
-    nav: bool = False  # the navigator drives for this holder (a program's goal)
+    nav: bool = False  # the navigator drives for this holder (a program's or Modules' goal)
 
     def fresh(self, now: float) -> bool:
         return 0.0 <= now - self.beat <= STALE_SEC
@@ -203,6 +203,10 @@ class DriveLease:
         found = self._fresh()
         return found is not None and found.owner == self.owner and found.pid != os.getpid()
 
+    def rival(self) -> Holder | None:
+        """Return another process of this owner that holds the lease, or None."""
+        return self._fresh() if self.joined() else None
+
     def follows(self) -> bool:
         """
         Return True while the navigator may drive.
@@ -241,11 +245,17 @@ PROGRAM_NODE = 'drive_pub'
 PROGRAM_OWNER = 'program'  # the 8080 watch; a library that holds itself adds -<pid>
 PROGRAM_FRAME = 'base_link'
 PROGRAM_CHECK_SEC = 0.1
+MODULES_OWNER = 'modules'  # the id of the app in config/apps.yaml
 
 
 def is_program(owner: str) -> bool:
     """Return True for a student program's lease, one per program."""
     return owner == PROGRAM_OWNER or owner.startswith(PROGRAM_OWNER + '-')
+
+
+def may_navigate(owner: str) -> bool:
+    """Return True for a holder that can have the navigator drive under its own lease."""
+    return is_program(owner) or owner == MODULES_OWNER
 
 
 class ProgramWatch:

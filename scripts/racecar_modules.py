@@ -107,6 +107,7 @@ def run(program: dict[str, Any]) -> int:
     node = modulekit.ModuleNode()
     spinner = threading.Thread(target=webui.ros_spinner(node), daemon=True)
     spinner.start()
+    node.nav.start()
     try:
         problem = node.start(program)
         if problem:

@@ -18,7 +18,7 @@ speed_kp: 1.0         # slowing gain, 0 to 1. 0 = constant speed until the stop
 # 4. Stopping
 safety_area: 0.0326   # size of the marker, its longest side squared as a part
                       # of the picture, where the car stops (100 pixels)
-stop_distance: 0.5    # meters ahead of the lidar. Anything closer in the car's
+stop_distance: 0      # meters ahead of the lidar. Anything closer in the car's
                       # path stops the car. 0 = off
 target_hold: 0.7      # seconds the last command is kept after the target is lost
 

@@ -374,6 +374,14 @@ last GET /state ─▶ page open ───────────────�
   subscribed for 3 s after the last request.
 - `scripts/viewkit.py` draws on the pictures of linefollow, markerfollow, carfollow
   and modules.
+- `/map`, `/maps`, `/map/load` and `/pose` give the loaded map, the maps on the car,
+  a map load (`racecar map load`) and `/initialpose` (`scripts/mapkit.py`). `/missions`
+  lists the Planner's missions on that map.
+- A Waypoint Follow state hands its points to the navigator over `/nav/command`
+  (`nav_drive.py`) and stays off `/drive`. The page's lease lets `nav_bridge_node` drive
+  only as long.
+- Without a run the page shares its lease, so a Drive panel can move the car and a
+  map can be loaded elsewhere.
 - `/check` also returns the program as Python (`module_code.to_python`).
 - `at` of a state and `start_at` are places on the graph. A file without them is
   laid out by its distance from Start.

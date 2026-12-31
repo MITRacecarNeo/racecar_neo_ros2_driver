@@ -146,6 +146,30 @@ def thumbnail_png(stem: Path, max_px: int = THUMB_PX) -> bytes | None:
 # -- live data --
 
 
+def grid_info(info: Any) -> dict[str, Any]:
+    """Return an OccupancyGrid's size and place, for the page."""
+    return {
+        'width': info.width,
+        'height': info.height,
+        'resolution': info.resolution,
+        'origin': [info.origin.position.x, info.origin.position.y],
+    }
+
+
+def pose_message(node: Any, x: float, y: float, yaw: float) -> Any:
+    """Return the /initialpose message for a pose set by hand."""
+    from geometry_msgs.msg import PoseWithCovarianceStamped
+
+    msg = PoseWithCovarianceStamped()
+    msg.header.frame_id = 'map'
+    msg.header.stamp = node.get_clock().now().to_msg()
+    msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
+    msg.pose.pose.orientation.z = math.sin(yaw / 2)
+    msg.pose.pose.orientation.w = math.cos(yaw / 2)
+    msg.pose.covariance = au.seed_covariance(*SET_POSE_SD)
+    return msg
+
+
 def scan_to_map(
     ranges: Sequence[float],
     angle_min: float,
@@ -575,12 +599,7 @@ class Viewer:
         info = msg.info
         data = np.asarray(msg.data, dtype=np.int8).tobytes()
         with self._lock:
-            self.map_info = {
-                'width': info.width,
-                'height': info.height,
-                'resolution': info.resolution,
-                'origin': [info.origin.position.x, info.origin.position.y],
-            }
+            self.map_info = grid_info(info)
             self.map_gz = gzip.compress(data, compresslevel=5)
             self.map_version += 1
 
@@ -602,15 +621,7 @@ class Viewer:
             return {**self.map_info, 'version': self.map_version}, self.map_gz
 
     def set_pose(self, x: float, y: float, yaw: float) -> None:
-        from geometry_msgs.msg import PoseWithCovarianceStamped
-
-        msg = PoseWithCovarianceStamped()
-        msg.header.frame_id = 'map'
-        msg.header.stamp = self.node.get_clock().now().to_msg()
-        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
-        msg.pose.pose.orientation.z = math.sin(yaw / 2)
-        msg.pose.pose.orientation.w = math.cos(yaw / 2)
-        msg.pose.covariance = au.seed_covariance(*SET_POSE_SD)
+        msg = pose_message(self.node, x, y, yaw)
         with self._lock:
             publisher = self._publisher
         if publisher is None:

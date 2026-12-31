@@ -235,7 +235,7 @@ const active = () => ['waiting', 'running', 'paused'].includes(car.state);
 function changed() {
   clearTimeout(timer);
   timer = setTimeout(async () => {
-    store.set(DRAFT, JSON.stringify({ name: files.name, dirty, maxSpeed, blocks: editor.save() }));
+    store.set(DRAFT, JSON.stringify({ name: files.name, stored: files.stored, dirty, maxSpeed, blocks: editor.save() }));
     const number = ++asked, res = await postJson('preview', body());
     if (number !== asked) return;
     wrong = res.ok ? null : res.message;
@@ -438,7 +438,7 @@ const files = RcnProgramFiles.mount({
     const draft = JSON.parse(store.get(DRAFT, 'null'));
     if (draft) {
       editor.restore(draft.blocks);
-      setSpeed(draft.maxSpeed); files.name = draft.name;
+      setSpeed(draft.maxSpeed); files.name = draft.name; files.stored = !!draft.stored;
       setTimeout(() => { dirty = draft.dirty; changed(); }, 60);
       return;
     }
