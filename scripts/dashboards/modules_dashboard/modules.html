@@ -126,7 +126,7 @@
   #logs .rcn-btn, #logs select { min-height: 40px; }
   #logs select { height: 40px; padding-top: 0; padding-bottom: 0; }
   @media (max-width: 960px) {
-    .work { display: flex; flex-direction: column; height: auto; }
+    .work { display: flex; flex-direction: column; height: auto; min-width: 0; }
     #program { height: clamp(640px, 88vh, 780px); }
     #fields { overflow: visible; }
     #display { order: 3; }
@@ -137,11 +137,12 @@
     #program { height: 880px; }
     .bar { flex-wrap: wrap; }
     .bar .name { flex: 1; }
-    .bar .tools { flex: 1 0 100%; }
+    .bar .tools { flex: 1 0 100%; flex-wrap: wrap; min-width: 0; }
     .bar .tools .rcn-btn { flex: 1 1 auto; justify-content: center; padding: 6px 4px; }
     .bar.play { display: grid; grid-template-columns: repeat(4, 1fr); }
     .bar.play .rcn-btn { justify-content: center; gap: 4px; padding: 6px 2px; }
     .bar.play .speed { grid-column: 1 / -1; }
+    .speed input { height: 44px; }
     .stage { flex-direction: column; }
     #palette { width: auto; flex-flow: row wrap; gap: 14px 16px; }
     #palette div { flex: 1 0 100%; gap: 6px; }
@@ -167,7 +168,7 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Modules</span>
+    <h1 class="rcn-title">Modules</h1>
     <span class="rcn-meta">state <b id="stateNow">-</b> &middot; setpoint <b id="setpoint">-</b> m/s &middot; encoder <b id="encoder">-</b> m/s &middot; loop <b id="rate">-</b> Hz</span>
   </div>
   <span class="rcn-spacer"></span>

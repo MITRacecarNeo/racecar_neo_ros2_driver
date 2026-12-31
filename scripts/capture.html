@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-app="Data Capture" data-keep>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,7 @@
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
 <script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
@@ -24,6 +25,7 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
 textarea.rcn-input { resize: vertical; min-height: 72px; }
 .boxes { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2) var(--rcn-space-4); }
 .boxes label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+@media (max-width: 600px) { .boxes { row-gap: 0; } .boxes label { min-height: 44px; } }
 .boxes .del { border: 0; background: none; color: var(--rcn-text-muted); cursor: pointer; padding: 0 2px; display: inline-flex; }
 .boxes .del .rcn-icon { width: 16px; height: 16px; }
 details { margin-top: var(--rcn-space-4); border-top: 1px solid var(--rcn-border); padding-top: var(--rcn-space-3); }
@@ -46,7 +48,7 @@ details[open] > summary .rcn-icon { transform: rotate(180deg); }
 #estimate.fast { color: var(--rcn-orange); }
 .msg { margin-top: var(--rcn-space-2); }
 .msg:empty { display: none; }
-.err { color: var(--rcn-crimson); }
+.err { color: var(--rcn-error); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: var(--rcn-space-2); margin: var(--rcn-space-3) 0; }
 .tile { background: var(--rcn-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2) var(--rcn-space-3); }
 .tile small { display: block; color: var(--rcn-text-muted); }
@@ -63,7 +65,7 @@ table.counts tr.none td { opacity: 0.45; }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Data Capture</span>
+  <h1 class="rcn-title">Data Capture</h1>
   <span class="rcn-spacer"></span>
   <span id="free"></span>
 </header>
@@ -99,10 +101,10 @@ table.counts tr.none td { opacity: 0.45; }
         <div><label class="fl" for="compression">Compression</label>
           <select class="rcn-input" id="compression"><option value="none">None</option><option value="lz4">LZ4</option></select></div>
         <div><label class="fl" for="splitsize">Split every</label>
-          <div class="pair"><div class="unit"><input class="rcn-input" id="splitsize" type="number" min="1" inputmode="decimal"><span>MB</span></div>
+          <div class="pair"><div class="unit"><input class="rcn-input" id="splitsize" type="number" min="1" inputmode="decimal" aria-label="Split every, megabytes"><span>MB</span></div>
             <div class="unit"><input class="rcn-input" id="splittime" type="number" min="1" inputmode="decimal" aria-label="Split every, minutes"><span>min</span></div></div></div>
         <div><label class="fl" for="stoptime">Stop after</label>
-          <div class="pair"><div class="unit"><input class="rcn-input" id="stoptime" type="number" min="1" inputmode="decimal"><span>min</span></div>
+          <div class="pair"><div class="unit"><input class="rcn-input" id="stoptime" type="number" min="1" inputmode="decimal" aria-label="Stop after, minutes"><span>min</span></div>
             <div class="unit"><input class="rcn-input" id="stopsize" type="number" min="0.1" step="0.1" inputmode="decimal" aria-label="Stop after, gigabytes"><span>GB</span></div></div></div>
         <div><label class="fl" for="exclude">Exclude</label>
           <input class="rcn-input" id="exclude" placeholder="Pattern, such as /camera" autocomplete="off" spellcheck="false"></div>
@@ -175,7 +177,7 @@ function estimate() {
 
 function rate(mbps) {
   const perMin = mbps * 60;
-  return `~${perMin < 10 ? perMin.toFixed(1) : Math.round(perMin)}MB/min`;
+  return `~${perMin < 10 ? perMin.toFixed(1) : Math.round(perMin)} MB/min`;
 }
 
 function box(g) {

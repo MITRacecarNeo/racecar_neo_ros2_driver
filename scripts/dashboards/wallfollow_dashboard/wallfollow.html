@@ -21,7 +21,7 @@
 <script src="ui/lidar.js?v={{asset}}"></script>
 <style>
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--rcn-space-4); }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   #chart { height: 300px; }
   #wallMode { display: block; width: 100%; margin-top: var(--rcn-space-1); }
 </style>
@@ -30,7 +30,7 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Wall Follow</span>
+    <h1 class="rcn-title">Wall Follow</h1>
     <span class="rcn-meta">mode <b id="mode">-</b> &middot; error <b id="err">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s</span>
   </div>
   <span class="rcn-spacer"></span>
@@ -68,7 +68,7 @@
       <button class="rcn-btn primary small" onclick="saveTune()">Save</button>
       <button class="rcn-btn quiet small" onclick="loadTune()">Load</button>
     </div>
-    <div class="rcn-readout" id="detail"></div>
+    <div class="rcn-caption rcn-num" id="detail"></div>
   </div>
 </div>
 
@@ -119,8 +119,8 @@ RcnApi.poll('state', 120, (d) => {
   form.use(SLIDERS[mode]);
   form.sync(d.params);
   $('detail').textContent = mode === 'static'
-    ? `left ${ov.left ?? '-'} m  right ${ov.right ?? '-'} m`
-    : `target ${ov.target_deg ?? '-'} deg`;
+    ? `Left ${ov.left ?? '-'} m, right ${ov.right ?? '-'} m`
+    : `Target ${ov.target_deg ?? '-'} deg`;
   lidar.draw(d.scan, RcnLidar.wall(ov));
   $('lidar').title = mode === 'static' ? 'Orange: measured distances. Gray: averaging windows' : 'Orange: target heading. Gray: search arc';
   // Static error is meters, shown in cm; dynamic error is -1 to 1.

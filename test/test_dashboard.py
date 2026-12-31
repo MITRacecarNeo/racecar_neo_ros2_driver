@@ -1722,7 +1722,7 @@ def test_connections_page_text(dashboard):
     assert "'Sign-in needed'" in html
     # Sign in opens the Browser, only while the WiFi row says Sign-in needed.
     assert "state === 'portal'" in html and "RcnRoute.app('browser')" in html
-    assert html.count('class="switch"') == 1
+    assert html.count('class="switch rcn-touch"') == 1
     # Confirms ask only the question; graying shows a running change.
     gone_text = (
         '...',

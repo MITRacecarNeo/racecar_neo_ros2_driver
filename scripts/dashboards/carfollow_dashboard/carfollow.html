@@ -20,13 +20,13 @@
 <script src="ui/logs.js?v={{asset}}"></script>
 <style>
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rcn-space-4); }
-  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   #offsetChart, #sizeChart { height: 150px; margin-top: var(--rcn-space-3); }
   #detections[aria-pressed="true"] { border-color: var(--rcn-mist); background: var(--rcn-mist); color: var(--rcn-ink); }
   .active-model { margin-top: var(--rcn-space-3); font-weight: 600; color: var(--rcn-text-muted); }
   .tunecols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rcn-space-4) var(--rcn-space-6); }
-  @media (max-width: 1100px) { .tunecols { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 600px) { .tunecols { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .tunecols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .tunecols { grid-template-columns: minmax(0, 1fr); } }
   .tunecols select.rcn-input { display: block; width: 100%; margin-top: var(--rcn-space-1); }
   .tunecols .rcn-btn { margin-top: var(--rcn-space-3); }
   .scroll { overflow-x: auto; }
@@ -42,7 +42,7 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Car Follow</span>
+    <h1 class="rcn-title">Car Follow</h1>
     <span class="rcn-meta">offset <b id="err">-</b> &middot; size <b id="size">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; ahead <b id="ahead">-</b> &middot; detections <b id="fps">-</b> fps</span>
   </div>
   <span class="rcn-spacer"></span>

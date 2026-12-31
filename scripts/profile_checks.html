@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,7 @@
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
 <script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
@@ -34,7 +35,8 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 .OK .dot { background: #6fd08c; border-color: #6fd08c; color: var(--rcn-ink); }
 .WARN .dot { background: var(--rcn-gold); border-color: var(--rcn-gold); color: var(--rcn-ink); }
 .FAIL .dot { background: var(--rcn-led-red); border-color: var(--rcn-led-red); color: #fff; }
-.stale .dot, .stale .result { opacity: 0.45; }
+.stale .dot { opacity: 0.45; }
+.stale .result { opacity: 0.7; }
 .check .text { min-width: 0; flex: 1; }
 .check .name { font-weight: 700; line-height: 24px; }
 .check .moves { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--rcn-space-2); font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); }
@@ -47,7 +49,7 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 #last { color: var(--rcn-text-muted); font-size: 14px; }
 .r { display: grid; grid-template-columns: 56px 1fr; gap: 0 var(--rcn-space-2); font-size: 15px; line-height: 22px; margin-top: var(--rcn-space-2); }
 .mark { font: 700 13px/22px var(--rcn-font-mono); white-space: nowrap; }
-.mark.OK { color: #6fd08c; } .mark.WARN { color: var(--rcn-gold); } .mark.FAIL { color: var(--rcn-led-red); }
+.mark.OK { color: #6fd08c; } .mark.WARN { color: var(--rcn-gold); } .mark.FAIL { color: var(--rcn-error); }
 .r .repair { grid-column: 2; }
 #log { margin-top: var(--rcn-space-3); }
 #log pre { max-height: 32vh; overflow: auto; white-space: pre-wrap; margin-top: var(--rcn-space-2); }
@@ -72,7 +74,7 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Checks</span>
+  <h1 class="rcn-title">Checks</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>

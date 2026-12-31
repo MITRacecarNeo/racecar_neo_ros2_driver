@@ -160,6 +160,18 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Changed
 
+- All pages on a phone: buttons and fields are at least 44 px high (not the graph buttons
+  of Modules), nothing is wider than the screen, and Turn off of the safety override stays
+  in view. In the Mapper and the Planner the header takes two lines.
+- "No contact" shows on Connections, Files and Car Profile when the car does not answer.
+  Data Capture and Data Review show the closed screen, and keep what was typed or loaded.
+- "No picture" in place of a broken image while a camera view has no frame.
+- The safety override comes first of the banners, "<app> is driving." below it.
+- Line Follow: State reads Line Found, Line Lost or No Camera Data.
+- Clearer outlines of quiet buttons and fields, lighter faint text, and a larger footer.
+  Page titles are headings for screen readers.
+- Mapper and Planner: the button reads Safety Override, and the scale is beside the open
+  Drive panel instead of under it.
 - Clear Apps on the home page stops single apps: it marks the running ones in red, and a
   click stops one. Clear all stops them all. The button is at the top right.
 - Safety Override and Shut Down have a burgundy border on the home page, since they are not apps.
@@ -238,6 +250,9 @@ All notable changes to this project will be documented in this file. The format 
 
 ### Fixed
 
+- Home page: a status reading keeps the keyboard focus when its value changes.
+- Error text is a lighter red that is readable on the dark pages.
+- Wall Follow: the Error chart stayed empty until the first lidar scan.
 - `racecar health nvme` failed until the next restart after one late answer
   from the drive ("timeout, completion polled"). No data is lost, so it warns
   now; real drive errors still fail. Shake and Poke warn the same way in a row

@@ -78,6 +78,7 @@ _state: dict = {
     'res': [0, 0],
     'proc_res': [0, 0],
     'cam_fps': 0.0,
+    'camera': False,
     'proc_fps': 0.0,
     'enc_speed': 0.0,
     'hist': [],
@@ -197,10 +198,13 @@ class LineFollowNode(Node):
             )
 
     def _actuate(self) -> None:
+        last = self._proc_stamps[-1] if self._proc_stamps else None
+        camera = last is not None and time.monotonic() - last <= behaviors.STALE_SEC
         if self.drive_gate.allow(self.follower.speed != 0.0):
             self._pub.publish(labkit.drive_msg(self.follower.speed, self.follower.steer))
         with _lock:
             _state['enc_speed'] = round(self._enc, 3)
+            _state['camera'] = camera
 
 
 class Handler(webui.AppHandler):

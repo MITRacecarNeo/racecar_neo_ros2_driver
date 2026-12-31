@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-app="Data Review" data-keep>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,6 +9,7 @@
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
 <script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <script type="importmap">
@@ -30,7 +31,7 @@ textarea.rcn-input { resize: vertical; min-height: 60px; margin-top: var(--rcn-s
 .unit { position: relative; }
 .unit .rcn-input { padding-right: 32px; }
 .unit span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--rcn-text-muted); pointer-events: none; }
-.err { color: var(--rcn-crimson); margin-top: var(--rcn-space-2); }
+.err { color: var(--rcn-error); margin-top: var(--rcn-space-2); }
 .err:empty { display: none; }
 .busy { opacity: 0.5; pointer-events: none; }
 .line { display: flex; align-items: center; gap: var(--rcn-space-2); flex-wrap: wrap; }
@@ -128,7 +129,7 @@ body.locked { overflow: hidden; }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Data Review</span>
+  <h1 class="rcn-title">Data Review</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>

@@ -212,3 +212,7 @@ class TestModes:
         params['mode'] = 1
         wall.look(scan_of(msg), params, None)
         assert wall.steer == 0.0
+
+
+def test_state_has_every_list_the_page_draws_before_the_first_scan():
+    assert {'scan', 'hist', 'marks'} <= set(wf._state)

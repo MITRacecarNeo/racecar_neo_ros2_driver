@@ -109,6 +109,11 @@
   // A congested link lowers the frame rate instead of building a queue.
   // Pauses while the tab is hidden. img may be off the page (drawn by its onload).
   function frames(img, path, ms) {
+    const box = document.createElement('span');
+    box.className = 'rcn-pic none';
+    img.before(box); box.append(img);
+    img.addEventListener('load', () => box.classList.remove('none'));
+    img.addEventListener('error', () => box.classList.add('none'));
     (function tick() {
       if (document.hidden) { setTimeout(tick, 250); return; }
       const t = Date.now();
@@ -122,6 +127,17 @@
       img.src = `${path}?${t}`;
     })();
   }
+
+  // A data-tip near the edge of the screen moves in, so all of it shows.
+  function placeTip(ev) {
+    const el = ev.target.closest && ev.target.closest('[data-tip]');
+    if (!el) return;
+    const width = parseFloat(getComputedStyle(el, '::after').width) || 240;
+    const r = el.getBoundingClientRect(), left = r.left + r.width / 2 - width / 2;
+    const room = document.documentElement.clientWidth - width - 4;
+    el.style.setProperty('--tip-shift', `${Math.max(4, Math.min(left, room)) - left}px`);
+  }
+  for (const type of ['pointerover', 'focusin']) document.addEventListener(type, placeTip);
 
   window.RcnUi = { $, esc, icon, pill, STATUS_ICON, setHtml, store, token, font, toast, frames, keyLabel, keyValue, num, cap };
 })();

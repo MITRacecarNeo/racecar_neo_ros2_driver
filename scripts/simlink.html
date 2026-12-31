@@ -29,20 +29,20 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-3); }
 .facts div { display: flex; justify-content: space-between; gap: var(--rcn-space-4); padding: 6px 0; }
 .facts span { color: var(--rcn-text-muted); }
 .facts b { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
-.facts .off { opacity: 0.45; }
-.err { color: var(--rcn-crimson); margin-top: var(--rcn-space-2); }
+.facts .off { opacity: 0.7; }
+.err { color: var(--rcn-error); margin-top: var(--rcn-space-2); }
 .err:empty { display: none; }
 </style>
 </head>
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Sim Link</span>
+  <h1 class="rcn-title">Sim Link</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>
   <section class="rcn-section">
-    <div class="rcn-head"><h2>Simulator connection</h2><label class="switch"><input type="checkbox" role="switch" id="link" aria-label="Simulator connection" disabled><span></span></label></div>
+    <div class="rcn-head"><h2>Simulator connection</h2><label class="switch rcn-touch"><input type="checkbox" role="switch" id="link" aria-label="Simulator connection" disabled><span></span></label></div>
     <div id="loading" role="progressbar" aria-label="Simulator connection"></div>
     <div class="err" id="error" role="alert"></div>
     <div class="facts">

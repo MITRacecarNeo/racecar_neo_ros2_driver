@@ -89,12 +89,13 @@
   @media (max-width: 600px) {
     .bar { flex-wrap: wrap; }
     .bar .name { flex: 1; }
-    .bar .tools { flex: 1 0 100%; }
+    .bar .tools { flex: 1 0 100%; flex-wrap: wrap; min-width: 0; }
     .bar .tools .rcn-btn { flex: 1 1 auto; justify-content: center; padding: 6px 4px; }
     .bar .tools svg { display: none; }
     .bar.run { display: grid; grid-template-columns: repeat(4, 1fr); }
     .bar.run .rcn-btn { justify-content: center; gap: 4px; padding: 6px 2px; }
     .bar.run .speed { grid-column: 1 / -1; }
+    .speed input { height: 44px; }
     .stage { flex-direction: column; }
     /* Between the labels and the blocks, with its line kept free. */
     .stage:not(.coding) #status { position: static; order: 1; display: block; max-width: none; min-height: 36px; background: var(--rcn-bg); }
@@ -104,7 +105,7 @@
   }
   @media (max-width: 360px) { .bar.run { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 960px) {
-    .work { display: flex; flex-direction: column; height: auto; }
+    .work { display: flex; flex-direction: column; height: auto; min-width: 0; }
     #program { height: 78vh; min-height: 520px; }
     #path { height: 60vh; min-height: 360px; }
     #memory { max-height: 60vh; }
@@ -115,7 +116,7 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Instructions</span>
+    <h1 class="rcn-title">Instructions</h1>
     <span class="rcn-meta">step <b id="stepNow">-</b> &middot; setpoint <b id="setpoint">-</b> m/s &middot; encoder <b id="encoder">-</b> m/s &middot; ahead <b id="ahead">-</b></span>
   </div>
   <span class="rcn-spacer"></span>

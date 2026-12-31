@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,6 +15,7 @@
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
 <script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <script type="importmap">
@@ -89,7 +90,7 @@ body.panel-hidden #panel, body.panel-hidden #grip { display: none; }
 #live .ptext { display: flex; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); }
 #live .ptext .rcn-input { flex: 1; min-width: 0; }
 #live input[type=color] { width: 44px; height: 36px; border: 1px solid var(--rcn-border); border-radius: var(--rcn-radius-sm); background: var(--rcn-bg); padding: 2px; }
-.ok { color: #6fd08c; } .bad { color: var(--rcn-led-red); }
+.ok { color: #6fd08c; } .bad { color: var(--rcn-error); }
 @media (max-width: 760px) {
   #work { flex-direction: column-reverse; }
   #stage { flex: none; height: 38vh; }
@@ -101,7 +102,7 @@ body.panel-hidden #panel, body.panel-hidden #grip { display: none; }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title" id="title">Car Profile</span>
+  <h1 class="rcn-title" id="title">Car Profile</h1>
   <span class="rcn-spacer"></span>
   <button class="rcn-btn quiet small" id="paneltoggle" aria-label="Show or hide the details" title="Details"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#info"/></svg></button>
 </header>

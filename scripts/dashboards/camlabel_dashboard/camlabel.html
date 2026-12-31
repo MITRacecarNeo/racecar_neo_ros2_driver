@@ -37,6 +37,7 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rcn-space-2) var(--rcn-space-3); margin-bottom: var(--rcn-space-3); }
   .bar .rcn-spacer { flex: 1; }
   .check { display: inline-flex; align-items: center; gap: var(--rcn-space-2); min-height: 40px; font: 600 14px/20px var(--rcn-font-sans); cursor: pointer; }
+  @media (max-width: 600px) { .filters button, .check { min-height: 44px; } }
   .check input, .tile input { width: 20px; height: 20px; margin: 0; }
   #pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--rcn-space-3); }
   #pictures .none { grid-column: 1 / -1; padding: var(--rcn-space-8) 0; text-align: center; color: var(--rcn-text-muted); font-weight: 600; }
@@ -87,7 +88,7 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Camera Label</span>
+    <h1 class="rcn-title">Camera Label</h1>
     <span class="rcn-meta">unlabeled <b id="unlabeledCount">0</b> &middot; labeled <b id="labeledCount">0</b> &middot; camera <b id="res">-</b></span>
   </div>
 </header>

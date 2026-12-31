@@ -72,6 +72,8 @@ main.maps-open #hint { left: calc(min(340px, 80%) + var(--rcn-space-3)); }
 .dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 6px; justify-content: center; margin-top: var(--rcn-space-2); touch-action: none; user-select: none; }
 .dpad button { font: 700 22px/1 var(--rcn-font-sans); border-radius: var(--rcn-radius-md); border: 2px solid var(--rcn-border); background: var(--rcn-bg); color: var(--rcn-text); }
 .dpad button.down { background: var(--rcn-orange); border-color: var(--rcn-orange); color: var(--rcn-ink); }
+#djoytoggle { display: inline-flex; align-items: center; gap: var(--rcn-space-1); cursor: pointer; }
+#djoytoggle input { width: 18px; height: 18px; margin: 0; }
 .dpad[hidden], #djoy[hidden], #djoytoggle[hidden] { display: none; }
 #djoy { margin-top: var(--rcn-space-2); }
 /* Wider while it shows a recording summary, which is 63 columns. */
@@ -102,13 +104,21 @@ main.wps-open #hint { left: calc(var(--wps-w) + var(--rcn-space-3)); }
 .mrow .info { flex: 1; min-width: 0; }
 #override[aria-pressed="true"] { border-color: var(--rcn-crimson); background: var(--rcn-crimson-deep); color: var(--rcn-paper); }
 #override.waiting { opacity: 0.5; pointer-events: none; }
+/* Phone: name and state first, then the map's name and the buttons. */
+@media (max-width: 700px) {
+  .rcn-header { gap: var(--rcn-space-2); }
+  .rcn-header .rcn-spacer { order: 1; flex: 1 0 100%; margin-top: calc(-1 * var(--rcn-space-2)); }
+  #mapname { order: 2; flex: 1 1 0; }
+  #override, #more { order: 3; }
+  #details { order: 4; }
+}
 @media (max-width: 700px) { .dpad { grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); } }
 </style>
 </head>
 <body>
 <header class="rcn-header" id="head">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Planner</span>
+  <h1 class="rcn-title">Planner</h1>
   <span id="mapname"></span>
   <span id="loc"></span>
   <span id="nav"></span>
@@ -116,7 +126,7 @@ main.wps-open #hint { left: calc(var(--wps-w) + var(--rcn-space-3)); }
   <span id="left" class="rcn-num"></span>
   <span class="rcn-spacer"></span>
   <button class="rcn-btn quiet small" id="override" aria-pressed="false"
-    title="Drive without a controller. Press any controller button except LB to stop"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#alert"/></svg>Safety override</button>
+    title="Drive without a controller. Press any controller button except LB to stop"><svg class="rcn-icon"><use href="ui/icons.svg?v={{asset}}#alert"/></svg>Safety Override</button>
   <button class="rcn-btn quiet small rcn-toggle" id="more" aria-pressed="false">Details</button>
   <div id="details"><span id="detail" class="rcn-small rcn-muted rcn-num"></span><span id="sys" class="rcn-small rcn-muted rcn-num"></span></div>
 </header>
@@ -127,7 +137,7 @@ main.wps-open #hint { left: calc(var(--wps-w) + var(--rcn-space-3)); }
   <div id="hint" class="rcn-panel rcn-small"></div>
   <div id="drivebox" class="off">
     <div class="dhead"><b>Drive</b>
-      <label class="rcn-small" id="djoytoggle"><input type="checkbox" id="djoymode"> Joystick</label>
+      <label class="rcn-small rcn-check" id="djoytoggle"><input type="checkbox" id="djoymode"> Joystick</label>
       <button class="rcn-btn quiet small" id="dfold" aria-label="Show or hide the drive controls">Hide</button></div>
     <div id="drivebody">
       <div id="djoy" hidden></div>
@@ -243,7 +253,8 @@ const jobRunning = () => !!(state.job && state.job.running);
 const deg = (rad) => rad * 180 / Math.PI;
 const rad = (d) => d * Math.PI / 180;
 
-mv.scaleLeft = () => (mapsOpen ? $('maps').offsetWidth : wpsOpen ? $('wps').offsetWidth : 0);
+mv.scaleLeft = () => (mapsOpen ? $('maps').offsetWidth : wpsOpen ? $('wps').offsetWidth
+  : $('drivebox').offsetLeft + $('drivebox').offsetWidth);
 
 // Red: not reached. Yellow: next. Green: reached.
 function wpState(i) {
@@ -870,7 +881,7 @@ function setFolded(folded) {
   store.set(DFOLD_KEY, folded ? '1' : '0');
   if (folded) driveRelease();
 }
-$('dfold').onclick = () => setFolded(!$('drivebox').classList.contains('folded'));
+$('dfold').onclick = () => { setFolded(!$('drivebox').classList.contains('folded')); mv.redraw(); };
 setFolded(store.get(DFOLD_KEY) === '1');
 function showDrive() {
   const on = canDrive() && !(window.RcnDriving && RcnDriving.blocked());

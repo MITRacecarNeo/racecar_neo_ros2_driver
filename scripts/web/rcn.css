@@ -66,6 +66,8 @@
   --rcn-link: var(--rcn-orange);
   --rcn-border: var(--rcn-steel);
   --rcn-focus: var(--rcn-gold);
+  --rcn-error: #ff9a9f;    /* error text: 4.5 to 1 on both backgrounds */
+  --rcn-control: #9091a6;  /* outline of a control: 3 to 1 on both backgrounds */
   --rcn-code-bg: #232228;
   --rcn-code-text: var(--rcn-mist);
 }
@@ -87,7 +89,7 @@ h1, h2 { font-family: var(--rcn-font-display); font-weight: 700; margin: 0; }
 .rcn-footer {
   display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--rcn-space-4);
   flex-shrink: 0; padding: 2px var(--rcn-space-4) 3px;
-  font: 500 11px/15px var(--rcn-font-sans); color: var(--rcn-text-muted); opacity: 0.55;
+  font: 500 12px/16px var(--rcn-font-sans); color: var(--rcn-text-muted); opacity: 0.8;
 }
 .rcn-footer b { font-weight: 500; }
 body.rcn-footed { position: relative; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; }
@@ -130,7 +132,7 @@ code, pre, .rcn-mono { font-family: var(--rcn-font-mono); }
 }
 .rcn-btn.primary { background: var(--rcn-accent); color: var(--rcn-on-accent); }
 .rcn-btn.danger { background: var(--rcn-crimson); border-color: var(--rcn-crimson); color: var(--rcn-paper); }
-.rcn-btn.quiet { border-color: var(--rcn-border); color: var(--rcn-text); }
+.rcn-btn.quiet { border-color: var(--rcn-control); color: var(--rcn-text); }
 .rcn-btn.small { font-size: 14px; line-height: 20px; padding: 6px 12px; }
 /* Hover only where a pointer hovers: a touch screen would keep it after a tap. */
 @media (hover: hover) {
@@ -142,6 +144,17 @@ code, pre, .rcn-mono { font-family: var(--rcn-font-mono); }
 .rcn-btn[aria-pressed="true"], .rcn-btn.on { background: var(--rcn-surface); border-color: var(--rcn-accent); color: var(--rcn-text); }
 .rcn-btn:disabled { opacity: 0.45; cursor: default; pointer-events: none; }
 .rcn-btn svg { width: 20px; height: 20px; flex: none; }
+/* A finger needs 44 px: buttons and fields grow, small round controls only catch more around them. */
+.rcn-touch { position: relative; }
+@media (max-width: 600px) {
+  html .rcn-btn, html .rcn-btn.small { min-height: 44px; min-width: 44px; justify-content: center; }
+  html .rcn-input.rcn-input { min-height: 44px; }
+  .rcn-header .rcn-home { padding: 8px 0; margin: -8px 0; }
+  .rcn-header .rcn-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  html input[type="color"] { min-height: 44px; }
+  .rcn-check { min-height: 44px; }
+  .rcn-touch::before { content: ''; position: absolute; inset: -10px 0; }
+}
 
 /* Cards and panels */
 .rcn-card {
@@ -172,6 +185,11 @@ code, pre, .rcn-mono { font-family: var(--rcn-font-mono); }
 
 /* Above a map the banner spans the page, under the header. */
 #override-slot .rcn-override { border-radius: 0; margin-bottom: 0; }
+/* On an app page the banners come first, the override above the others, one gap apart. */
+.rcn-main > .rcn-override { order: -1; margin-bottom: 0; }
+.rcn-main > #override-banner { order: -2; }
+/* No answer from the car (lost.js), on a page that always runs. */
+.rcn-contact { padding: 6px var(--rcn-space-4); font-weight: 700; text-align: center; background: var(--rcn-crimson); color: var(--rcn-paper); }
 
 /* Camera panel beside a map (web/camera_panel.js), left of the map tools, and no taller than the
    map: main is the size container (cqh). On a phone it is at the top, clear of the Drive panel. */
@@ -196,7 +214,7 @@ code, pre, .rcn-mono { font-family: var(--rcn-font-mono); }
 /* Forms */
 .rcn-input, input[type="text"].rcn-input, select.rcn-input {
   font: 500 16px/24px var(--rcn-font-sans); color: var(--rcn-text);
-  background: var(--rcn-surface); border: 1px solid var(--rcn-border);
+  background: var(--rcn-surface); border: 1px solid var(--rcn-control);
   border-radius: var(--rcn-radius-md); padding: 8px 12px;
 }
 input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--rcn-accent); }
@@ -224,6 +242,7 @@ pre.rcn-code, .rcn-code {
 .rcn-chart .tipbox { position: absolute; top: 0; pointer-events: none; padding: 4px 8px; border-radius: var(--rcn-radius-sm); background: var(--rcn-ink); border: 1px solid var(--rcn-steel); font: 600 13px/18px var(--rcn-font-sans); white-space: pre; z-index: 5; }
 .rcn-chart .empty { position: absolute; inset: 0; display: grid; place-items: center; }
 .rcn-legend { display: flex; gap: var(--rcn-space-4); flex-wrap: nowrap; overflow: hidden; white-space: nowrap; font: 600 13px/18px var(--rcn-font-sans); color: var(--rcn-text-muted); }
+@media (max-width: 600px) { .rcn-legend { flex-wrap: wrap; gap: 0 var(--rcn-space-4); } }
 .rcn-legend svg { width: 22px; height: 8px; vertical-align: middle; margin-right: 4px; }
 
 /* Closed-app screen from /ui/lost.js. */
@@ -260,6 +279,10 @@ pre.rcn-code, .rcn-code {
 .rcn-readout { font: 400 13px/20px var(--rcn-font-mono); color: var(--rcn-code-text); white-space: pre-wrap; margin-top: var(--rcn-space-3); }
 /* Live camera frames and dark drawing areas. */
 .rcn-view { background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); width: 100%; display: block; aspect-ratio: 4 / 3; object-fit: contain; }
+/* Around a live frame (RcnUi.frames): says so while there is none. */
+.rcn-pic { display: block; position: relative; }
+.rcn-pic.none img { visibility: hidden; }
+.rcn-pic.none::after { content: 'No picture'; position: absolute; inset: 0; display: grid; place-items: center; background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); color: var(--rcn-text-muted); font: 600 14px/20px var(--rcn-font-sans); }
 canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-radius-sm); width: 100%; display: block; }
 /* A drawing with + and - zoom buttons over its top right corner. */
 .rcn-zoombox { position: relative; }
@@ -281,13 +304,13 @@ canvas.rcn-canvas { background: var(--rcn-code-bg); border-radius: var(--rcn-rad
 /* Hover and keyboard-focus explanations: data-tip="..." on any element. */
 [data-tip] { position: relative; }
 [data-tip]::after {
-  content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%);
-  width: max-content; max-width: 240px; padding: 6px 10px; border-radius: var(--rcn-radius-sm);
+  content: attr(data-tip); position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(calc(-50% + var(--tip-shift, 0px)));
+  display: none; width: max-content; max-width: 240px; padding: 6px 10px; border-radius: var(--rcn-radius-sm);
   background: var(--rcn-ink); color: var(--rcn-paper); border: 1px solid var(--rcn-steel);
   font: 600 13px/18px var(--rcn-font-sans); text-align: left; white-space: normal;
-  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; z-index: 20;
+  pointer-events: none; z-index: 20;
 }
-[data-tip]:hover::after, [data-tip]:focus-visible::after, [data-tip].tip-open::after { opacity: 1; visibility: visible; }
+[data-tip]:hover::after, [data-tip]:focus-visible::after, [data-tip].tip-open::after { display: block; }
 
 /* Recordings list of Data Review (web/bags.js). */
 .rcn-bags .bar { display: flex; align-items: center; gap: var(--rcn-space-2); flex-wrap: wrap; }

@@ -137,7 +137,9 @@ registry; a hard-coded port or unit list is a bug.
    `tune.js`, `logs.js`, `details.js`, `lidar.js`, `lost.js`, `battery.js`, `stall.js`,
    `step_queue.js`, `code_view.js`
    and `override.js` (a driving app) as `/ui/<file>?v={{asset}}`; set
-   `data-app` on `<html>`; lay out with `rcn-main` and `rcn-section`; poll
+   `data-app` on `<html>` (and `data-keep` when the page must not reload after
+   a lost connection, or `data-always` alone on a page that always runs); put the
+   title in `<h1 class="rcn-title">`; lay out with `rcn-main` and `rcn-section`; poll
    with `RcnApi.poll`; draw canvas colors from `RcnUi.token`. Keep in the
    page only its grid and what only it draws.
 7. Tests: a `test/test_dashboard_<id>.py` for the app's own logic; the

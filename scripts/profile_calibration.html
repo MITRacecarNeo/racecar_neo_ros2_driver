@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-always>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,7 @@
 <script src="ui/battery.js?v={{asset}}" defer></script>
 <script src="ui/stall.js?v={{asset}}" defer></script>
 <script src="ui/recording.js?v={{asset}}" defer></script>
+<script src="ui/lost.js?v={{asset}}" defer></script>
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
@@ -31,11 +32,11 @@ main > .rcn-override { margin: 0 0 var(--rcn-space-4); }
 .answers { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin-top: var(--rcn-space-3); align-items: center; }
 .answers .rcn-input { flex: 1; min-width: 160px; }
 #outcome { margin-top: var(--rcn-space-3); font-weight: 700; font-size: 18px; }
-#outcome.pass { color: #6fd08c; } #outcome.fail { color: var(--rcn-led-red); }
+#outcome.pass { color: #6fd08c; } #outcome.fail { color: var(--rcn-error); }
 table.vals { border-collapse: collapse; width: 100%; margin-top: var(--rcn-space-3); font-size: 14px; }
 table.vals th, table.vals td { text-align: left; line-height: 20px; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--rcn-border); vertical-align: top; }
 table.vals th:last-child, table.vals td:last-child { text-align: right; padding-right: 0; }
-td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL { color: var(--rcn-led-red); }
+td.OK, td.PASS { color: #6fd08c; } td.WARN { color: var(--rcn-gold); } td.FAIL { color: var(--rcn-error); }
 .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: var(--rcn-space-3); margin-top: var(--rcn-space-3); }
 .plot { background: var(--rcn-code-bg); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2); }
 .plot h3 { font: 600 14px/20px var(--rcn-font-sans); margin: 0 0 4px; }
@@ -55,7 +56,7 @@ details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 .app.valid .glyph, .app.stock-valid .glyph { border-color: #6fd08c; } .app.failed .glyph, .app.open .glyph { border-color: var(--rcn-led-red); } .app.unchecked .glyph { border-color: var(--rcn-gold); }
 .app .name { font: 600 15px/20px var(--rcn-font-sans); margin-top: var(--rcn-space-1); }
 .state { font: 600 13px/18px var(--rcn-font-sans); }
-.state.valid, .state.stock-valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-led-red); } .state.unchecked { color: var(--rcn-gold); } .state.stock { color: var(--rcn-text-muted); }
+.state.valid, .state.stock-valid { color: #6fd08c; } .state.failed, .state.open { color: var(--rcn-error); } .state.unchecked { color: var(--rcn-gold); } .state.stock { color: var(--rcn-text-muted); }
 #back { display: inline-flex; align-items: center; gap: var(--rcn-space-1); font-weight: 600; margin-bottom: var(--rcn-space-3); }
 #values h3 { font-size: 17px; line-height: 24px; margin: var(--rcn-space-5, 20px) 0 0; }
 #values table.vals td { overflow-wrap: anywhere; }
@@ -76,7 +77,7 @@ details pre { max-height: 40vh; overflow: auto; white-space: pre-wrap; }
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="rcn-title">Calibration</span>
+  <h1 class="rcn-title">Calibration</h1>
   <span class="rcn-spacer"></span>
 </header>
 <main>

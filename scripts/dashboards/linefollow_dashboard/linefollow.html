@@ -20,11 +20,11 @@
 <script src="ui/logs.js?v={{asset}}"></script>
 <style>
   .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--rcn-space-4); }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: minmax(0, 1fr); } }
   #chart { height: 170px; margin-top: var(--rcn-space-3); }
   .tunecols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rcn-space-4) var(--rcn-space-6); }
-  @media (max-width: 1100px) { .tunecols { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 600px) { .tunecols { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .tunecols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .tunecols { grid-template-columns: minmax(0, 1fr); } }
   /* A two-thumb range: two sliders on one track. Their tracks ignore the
      pointer, so only the thumbs catch it; the fill between them sits under. */
   .dual { position: relative; height: 28px; margin-top: var(--rcn-space-1); }
@@ -37,13 +37,22 @@
   .dual input[type=range]::-moz-range-track { background: transparent; height: 28px; }
   .dual input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; pointer-events: auto; width: 16px; height: 16px; margin-top: 6px; border-radius: 50%; background: var(--rcn-paper); border: 2px solid var(--rcn-orange); cursor: pointer; }
   .dual input[type=range]::-moz-range-thumb { pointer-events: auto; width: 12px; height: 12px; border-radius: 50%; background: var(--rcn-paper); border: 2px solid var(--rcn-orange); cursor: pointer; }
+  @media (max-width: 600px) {
+    .dual, .dual input[type=range] { height: 44px; }
+    .dual .track, .dual .fill { top: 19px; }
+    .dual .track.hue + .fill { top: 18px; }
+    .dual input[type=range]::-webkit-slider-runnable-track { height: 44px; }
+    .dual input[type=range]::-moz-range-track { height: 44px; }
+    .dual input[type=range]::-webkit-slider-thumb { width: 28px; height: 28px; margin-top: 8px; }
+    .dual input[type=range]::-moz-range-thumb { width: 24px; height: 24px; }
+  }
 </style>
 </head>
 <body>
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <div class="rcn-heading">
-    <span class="rcn-title">Line Follow</span>
+    <h1 class="rcn-title">Line Follow</h1>
     <span class="rcn-meta">line <b id="mode">-</b> &middot; offset <b id="err">-</b> &middot; steer <b id="steer">-</b> &middot; throttle <b id="thr">-</b> &middot; encoder <b id="enc">-</b> m/s &middot; camera <b id="fps">-</b> fps &middot; processed <b id="pfps">-</b> fps &middot; frame <b id="res">-</b></span>
   </div>
   <span class="rcn-spacer"></span>
@@ -193,9 +202,9 @@ RcnApi.poll('state', 120, (d) => {
   $('res').textContent = d.res[0] ? `${d.res[0]}x${d.res[1]} -> ${d.proc_res[0]}x${d.proc_res[1]}` : '-';
 
   const box = $('state');
-  box.textContent = d.found ? 'Line found' : 'Line lost';
-  box.className = 'rcn-state' + (d.found ? '' : ' err');
-  box.title = d.found
+  box.textContent = !d.camera ? 'No Camera Data' : d.found ? 'Line Found' : 'Line Lost';
+  box.className = 'rcn-state' + (d.camera && d.found ? '' : ' err');
+  box.title = !d.camera ? '' : d.found
     ? `Contour center: column ${d.cx}, row ${d.cy}. Area: ${d.area} px`
     : `No contour for ${d.lost_for === null ? 'the whole run' : d.lost_for + ' s'}`;
 

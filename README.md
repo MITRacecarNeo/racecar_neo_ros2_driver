@@ -542,7 +542,7 @@ stops first and starts again after. Every boot starts with the camera on
 and detections off. Needs the permission rule that
 `scripts/setup_user_env.sh` installs.
 
-**Safety override.** The Safety override tile lets programs and lab
+**Safety override.** The Safety Override tile lets programs and lab
 dashboards drive with no controller in hand. It asks first. While it is on,
 the tile turns red and:
 
@@ -1348,7 +1348,7 @@ mapping speed cap), so RB on the gamepad or the 8080 safety override must
 allow it. A command older than 0.5 s drives zero, and releasing, a lost
 focus or a hidden page stops the car. Requests from another site's page
 are refused. Start, stop, and load restart the autonomy service and ask
-first. The Camera panel and the Safety override button (top right) work as
+first. The Camera panel and the Safety Override button (top right) work as
 in the [Planner](#planner). With no browser open it holds no ROS subscriptions
 and uses about 0.1% of a core; with one open, about 6%.
 

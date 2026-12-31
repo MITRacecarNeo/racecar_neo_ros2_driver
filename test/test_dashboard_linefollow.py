@@ -269,3 +269,15 @@ def test_actuate_negates_steering_and_caps_speed(node):
     msg = node._pub.msgs[-1]
     assert msg.drive.steering_angle == pytest.approx(-0.4)  # wire positive = left
     assert msg.drive.speed == lf.labkit.MAX_SPEED
+
+
+def test_state_tells_a_missing_camera_from_a_lost_line(node, monkeypatch):
+    node._actuate()
+    assert lf._state['camera'] is False
+    feed(node, frame())
+    node._actuate()
+    assert lf._state['camera'] is True
+    later = lf.time.monotonic() + behaviors.STALE_SEC + 0.1
+    monkeypatch.setattr(lf.time, 'monotonic', lambda: later)
+    node._actuate()
+    assert lf._state['camera'] is False

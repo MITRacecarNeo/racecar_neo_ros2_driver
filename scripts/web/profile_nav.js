@@ -49,7 +49,8 @@
                    color: var(--rcn-text); text-decoration: none; font-weight: 600; }
       .pnav a:hover { background: var(--rcn-steel); }
       .pnav a.on { background: var(--rcn-accent); color: var(--rcn-on-accent); }
-      .pnav span.off { opacity: 0.45; }
+      .pnav span.off { opacity: 0.7; }
+      @media (max-width: 600px) { .pnav a, .pnav span.off { min-height: 44px; } }
       .pnav .children a { font-weight: 500; padding-left: 44px; }
       @media (min-width: 900px) {
         body.pnav-open { padding-right: 240px; }

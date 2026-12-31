@@ -35,6 +35,8 @@
     #overall { order: 1; }
     .rcn-header .rcn-spacer { order: 2; flex: 1 0 100%; margin-top: -6px; }
     .net, #batt-time { order: 3; }
+    #net-pill, #batt-time { position: relative; }
+    #net-pill::before, #batt-time::before { content: ''; position: absolute; inset: -10px 0; }
     #net-menu { left: 0; right: auto; box-sizing: border-box; min-width: 0; max-width: calc(100vw - 2 * var(--rcn-space-4)); overflow-x: auto; }
     #driver { order: 4; }
   }
@@ -107,13 +109,14 @@
   .group { margin-top: var(--rcn-space-3); }
   .chips { display: flex; flex-wrap: wrap; gap: var(--rcn-space-2); margin: var(--rcn-space-2) 0; }
   .chip { display: inline-flex; align-items: center; gap: var(--rcn-space-2); padding: 6px 10px; border-radius: var(--rcn-radius-md); background: var(--rcn-surface); border: 2px solid var(--rcn-steel); color: var(--rcn-text); font: 700 15px/20px var(--rcn-font-sans); cursor: default; }
+  @media (max-width: 600px) { .chip { min-height: 44px; } }
   .chip > .rcn-icon { width: 20px; height: 20px; color: var(--rcn-orange); }
   .chip .word { font-weight: 600; color: var(--rcn-text-muted); }
   .chip .unit { font-weight: 600; font-size: 12px; color: var(--rcn-text-muted); margin-left: -4px; }
   .chip .st { width: 16px; height: 16px; }
   .chip.ok { border-color: var(--rcn-success); } .chip.ok .st { color: #4fb3b8; }
   .chip.warn { border-color: var(--rcn-gold); } .chip.warn .st { color: var(--rcn-gold); }
-  .chip.err { border-color: var(--rcn-crimson); } .chip.err .st { color: var(--rcn-led-red); }
+  .chip.err { border-color: var(--rcn-crimson); } .chip.err .st { color: var(--rcn-error); }
   .chip.off .st { color: var(--rcn-mist); }
   .sys-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--rcn-space-3); margin: var(--rcn-space-3) 0 var(--rcn-space-6); }
   .sys-card { background: var(--rcn-surface); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-3) var(--rcn-space-4); }
@@ -131,7 +134,7 @@
 
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
-  <span class="host" id="host"></span>
+  <h1 class="host" id="host"></h1>
   <span class="rcn-status ok" id="driver" hidden></span>
   <span id="clock" aria-label="Car time"></span>
   <span class="rcn-spacer"></span>
@@ -603,11 +606,17 @@ function chip(key, glyph, word, kind, num, unit, text) {
     + `${num !== null ? `<span class="rcn-num">${esc(num)}</span><span class="unit">${esc(unit)}</span>` : ''}`
     + `${icon(STATUS_ICON[kind], 'rcn-icon st')}</button>`;
 }
+// Rebuilt chips keep the keyboard focus.
+function setChips(id, html) {
+  const at = $(id).contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  setHtml(id, html);
+  if (at && !$(id).contains(document.activeElement)) $(id).querySelector(`[data-key="${CSS.escape(at)}"]`)?.focus({ preventScroll: true });
+}
 function renderBasic(data) {
   const b = data.battery;
   const bk = !b ? 'off' : (b.stale ? 'warn' : 'ok');
   const stale = b && b.stale ? ' No recent reading.' : '';
-  setHtml('chips-battery', [
+  setChips('chips-battery', [
     chip('volts', 'battery', 'Voltage', bk, b ? b.volts.toFixed(2) : null, 'V', b ? `Battery voltage: ${b.volts.toFixed(2)} V.${stale}` : 'Battery voltage: no reading.'),
     chip('amps', 'battery', 'Current', bk, b ? b.amps.toFixed(2) : null, 'A', b ? `Battery current: ${b.amps.toFixed(2)} A.${stale}` : 'Battery current: no reading.'),
   ].join(''));
@@ -642,7 +651,7 @@ function renderBasic(data) {
       if (a.status) groups[group].push(chip(key, glyph, word, STATUS[a.status] || 'off', null, '', [a.headline, ...(a.lines || [])].join('. ')));
     }
   }
-  for (const [group, chips] of Object.entries(groups)) setHtml(`chips-${group}`, chips.join(''));
+  for (const [group, chips] of Object.entries(groups)) setChips(`chips-${group}`, chips.join(''));
 }
 // Touch screens have no hover: a tap on a chip shows its explanation.
 document.querySelector('#basic').addEventListener('click', (e) => {

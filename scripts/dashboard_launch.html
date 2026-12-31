@@ -19,6 +19,7 @@
   .bar > div { height: 100%; width: 0; background: var(--rcn-accent); transition: width 0.4s ease-out; }
   #note { min-height: 26px; }
   .acts { display: flex; gap: var(--rcn-space-2); justify-content: center; margin-top: var(--rcn-space-4); }
+  #title { font-size: 24px; }
 </style>
 </head>
 <body>
@@ -27,7 +28,7 @@
 </header>
 <main>
   <div class="glyph" id="glyph"></div>
-  <h2 id="title"></h2>
+  <h1 id="title"></h1>
   <div class="bar" role="progressbar" aria-label="Loading"><div id="fill"></div></div>
   <div class="rcn-small rcn-muted" id="note"></div>
   <div class="acts">

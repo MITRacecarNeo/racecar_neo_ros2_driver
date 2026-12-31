@@ -52,7 +52,7 @@ LASER_YAW = frames.laser_mount()[2]
 
 _lock = threading.Lock()
 _marks = labkit.Marks()
-_state: dict = {'scan': [], 'hist': [], 'overlay': {}, 'enc_speed': 0.0}
+_state: dict = {'scan': [], 'hist': [], 'overlay': {}, 'enc_speed': 0.0, 'marks': []}
 
 
 TUNE_KEYS = (

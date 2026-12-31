@@ -136,6 +136,39 @@ def test_lab_pages_show_a_closed_screen():
         assert 'ui/lost.js?v=' in text and 'data-app="' in text, page
 
 
+def test_tool_pages_show_a_closed_screen():
+    # With data-keep the page is not reloaded, so typed settings and a loaded recording stay.
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page, name in (('capture.html', 'Data Capture'), ('review.html', 'Data Review')):
+        text = (scripts / page).read_text()
+        assert f'data-app="{name}" data-keep>' in text and 'ui/lost.js?v=' in text, page
+    assert 'data-app="Sim Link">' in (scripts / 'simlink.html').read_text()
+
+
+def test_pages_that_always_run_show_no_contact():
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page in (
+        'connections.html',
+        'files.html',
+        'profile.html',
+        'profile_setup.html',
+        'profile_calibration.html',
+        'profile_checks.html',
+        'profile_handbook.html',
+    ):
+        text = (scripts / page).read_text()
+        assert '<html lang="en" data-always>' in text and 'ui/lost.js?v=' in text, page
+
+
+def test_every_page_has_one_main_heading():
+    scripts = Path(__file__).resolve().parent.parent / 'scripts'
+    for page in [*scripts.glob('*.html'), *scripts.glob('dashboards/*/*.html')]:
+        text = page.read_text()
+        # The handbook's heading comes from its Markdown page.
+        if '<header class="rcn-header' in text and page.name != 'profile_handbook.html':
+            assert text.count('<h1') == 1, page.name
+
+
 def test_driving_lab_pages_keep_the_override_alive():
     dashboards = Path(__file__).resolve().parent.parent / 'scripts' / 'dashboards'
     for page in (
@@ -904,7 +937,7 @@ def test_file_keys_and_numbers_as_shown():
         'num(null)': '-',
     }
     script = (
-        'globalThis.window = {}; globalThis.document = {};\n'
+        'globalThis.window = {}; globalThis.document = { addEventListener() {} };\n'
         + source
         + '\nconst { keyLabel, keyValue, num } = window.RcnUi;\n'
         + 'console.log(JSON.stringify(['
