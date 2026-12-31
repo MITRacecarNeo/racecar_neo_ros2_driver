@@ -35,6 +35,9 @@ The lidar is about 5 cm behind the front bumper. The car needs about 12 cm to
 stop from speed 0.25 and 32 cm from full speed. Set a distance larger than
 both together. Modules adds the stopping distance by itself.
 
+The safety stop looks straight ahead and ignores steering. If it holds the car
+in front of a wall, use a state that backs up.
+
 The other driving apps have no safety stop. Keep a hand on the controller:
 release RB to stop the car.
 

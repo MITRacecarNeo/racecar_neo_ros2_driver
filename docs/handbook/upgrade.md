@@ -28,6 +28,8 @@ Then:
 2. Reboot the car: `sudo reboot`. Wait until the car is on the network again.
 3. Run `racecar setup car status`. You should see `[DONE]` on every step.
 4. Run `racecar status`. You should see no `[FAIL]` row.
+5. If the Car page of Car Profile shows "No car model on this car.", run
+   `racecar setup model`.
 
 If a step shows `[OPEN]`, run `racecar setup car` to finish it.
 
