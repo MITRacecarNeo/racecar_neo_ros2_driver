@@ -50,7 +50,7 @@ class TestIdentity:
         )
 
     def test_run_writes_name_number_and_sets_the_hostname(self, cs, car_profile_dir, monkeypatch):
-        answers = iter(['racecar-neo-10', 'Diana', '99', '10'])
+        answers = iter(['racecar-neo-10', 'Comet', '99', '10'])
         monkeypatch.setattr('builtins.input', lambda prompt='': next(answers))
         calls = []
 
@@ -62,7 +62,7 @@ class TestIdentity:
         monkeypatch.setattr(cs, 'read_text', lambda path: '127.0.0.1\tlocalhost\n')
         assert cs.run_identity(cs.Car()) == 0
         info = yaml.safe_load((car_profile_dir / 'car.yaml').read_text())
-        assert info['name'] == 'racecar-neo-10' and info['nickname'] == 'Diana'
+        assert info['name'] == 'racecar-neo-10' and info['nickname'] == 'Comet'
         assert info['id'] == 10
         assert ['sudo', 'hostnamectl', 'set-hostname', 'racecar-neo-10'] in calls
         assert ['sudo', 'tee', '/etc/hosts'] in calls

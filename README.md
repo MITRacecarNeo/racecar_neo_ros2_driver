@@ -185,13 +185,14 @@ lists all options.
 
 ## Changelog
 
+- **0.9.4** (not released): Modules, Instructions, Marker Follow and Car Follow,
+  detection models on the Coral Edge TPU, Data Capture and Data Review, Sim Link
+  for the simulator, live part views in Car Profile, and stock calibration
+  values.
 - **0.9.3** (2026-11-27): navigation with Nav2 and the Planner, one driver at a
   time, the Car Profile app with guided setup and calibration, and the
   Connections, Files, Terminal and Browser apps. The apps answer only to the
   car's own addresses, so upgrade every car on 0.9.2.
-- **0.9.2** (2026-11-07): one design and one server base for every app, stall
-  protection and firmware state on the home page, and a calibration page in the
-  handbook.
 
 [Full changelog](docs/changelog.md)
 

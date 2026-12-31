@@ -1629,7 +1629,7 @@ _racecar_complete() {
                 local action="${COMP_WORDS[2]}"
                 case "$action" in
                     start|stop|restart|logs|enable|disable)
-                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview autonomy webteleop linefollow wallfollow markerfollow carfollow instructionfollow modules camlabel" -- "$cur") )
+                        COMPREPLY=( $(compgen -W "teleop watchdog dashboard jupyter mapview profile files battery-guard autonomy terminal browser camlabel capture review simlink webteleop instructionfollow linefollow wallfollow markerfollow carfollow planner modules" -- "$cur") )
                         ;;
                 esac
             fi

@@ -3,7 +3,7 @@
   changes (a mission's next waypoint), and follow the path. On a
   failure, clear both costmaps and wait, then try again (up to 3 times). No
   spin and no back-up: a car cannot turn in place, and a stuck car pauses
-  for the operator to drive it free (plan decision 54).
+  for the operator to drive it free.
 -->
 <root BTCPP_format="4" main_tree_to_execute="NavigateToPoseCar">
   <BehaviorTree ID="NavigateToPoseCar">

@@ -733,6 +733,14 @@ class TestCompletionInstalled:
     def test_service_units_include_mapview(self):
         assert 'mapview' in self._complete('racecar', 'service', 'start', '')
 
+    def test_service_units_match_the_registry(self):
+        from racecar_neo_ros2_driver import apps, units
+
+        known = {a['unit'] for a in apps.registry()['apps'] if a.get('unit')}
+        known |= {*units.CORE, 'racecar-autonomy'}
+        words = self._complete('racecar', 'service', 'start', '')
+        assert set(words) == {u.removeprefix('racecar-') for u in known}
+
     def test_service_units_exclude_retired_dashboards(self):
         words = self._complete('racecar', 'service', 'start', '')
         for gone in ('pursuit', 'eps', 'smartfollow'):

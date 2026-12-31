@@ -3,7 +3,7 @@
 This page installs a new driver release on a car that is already set up. The
 car keeps its settings and calibration.
 
-The release's changelog names the steps it needs. Skip the others.
+If the release's changelog names other steps, do those too.
 
 ## Before the Upgrade {#upgrade-before}
 
@@ -23,16 +23,11 @@ git checkout vX.Y.Z
 
 Then:
 
-1. Build the driver: `racecar build`.
-2. If the changelog says the permissions changed, run
-   `bash scripts/setup_user_env.sh`.
-3. If the changelog says the services changed, run
-   `sudo racecar setup dashboards`. Enter the password.
-4. Reboot the car: `sudo reboot`. Wait until the car is on the network again.
-5. If the changelog names a new student library, run
-   `racecar library install`.
-6. Run `racecar setup car status`. You should see `[DONE]` on every step.
-7. Run `racecar status`. You should see no `[FAIL]` row.
+1. Run `bash scripts/setup_all.sh`. Enter the password. It installs what the
+   release needs and builds the driver. Settings and calibration stay.
+2. Reboot the car: `sudo reboot`. Wait until the car is on the network again.
+3. Run `racecar setup car status`. You should see `[DONE]` on every step.
+4. Run `racecar status`. You should see no `[FAIL]` row.
 
 If a step shows `[OPEN]`, run `racecar setup car` to finish it.
 

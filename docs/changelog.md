@@ -4,6 +4,24 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.9.4] - Not Released
+
+Modules, Instructions, Marker Follow and Car Follow, Data Capture and Data Review,
+and Sim Link for the simulator.
+
+### Upgrade
+
+From v0.9.3, as the Handbook's Upgrade page shows:
+
+1. Get the release: `git fetch --tags` and `git checkout v0.9.4` in the
+   driver folder.
+2. Run `bash scripts/setup_all.sh` from the driver folder. It installs the new
+   packages (rosbridge), services, permissions and app addresses, corrects the USB
+   current setting, and rebuilds the driver.
+3. Reboot the car: `sudo reboot`.
+4. Run `racecar setup model`. It downloads the 3D car model for Car Profile.
+5. Run `racecar setup car status`.
+
 ### Added
 
 - Modules programs (`.modules.json`): states that follow a line, walls, a marker, a
@@ -165,7 +183,8 @@ All notable changes to this project will be documented in this file. The format 
 - README: pictures of the car, the setup and the apps, with short tables. The reference
   text moved to `docs/apps.md`, `docs/navigation.md`, `docs/networking.md` and
   `docs/advanced-settings.md`.
-- Handbook: a restart after the Ubuntu upgrade, and the measured setup time.
+- Handbook: a restart after the Ubuntu upgrade, and the measured setup time. The Upgrade
+  page runs `setup_all.sh` in place of single steps.
 - All pages on a phone: buttons and fields are at least 44 px high (not the graph buttons
   of Modules), nothing is wider than the screen, and Turn off of the safety override stays
   in view. In the Mapper and the Planner the header takes two lines.
@@ -305,6 +324,8 @@ All notable changes to this project will be documented in this file. The format 
 - The steering check rates the straight run in reverse too. A drift in reverse only warns.
 - Car Profile stops without an abort, and a closed browser connection leaves no traceback in
   the log.
+- `racecar service` suggests every service with the Tab key, and its help names all eight
+  core units.
 
 ## [0.9.3] - 2026-11-27
 

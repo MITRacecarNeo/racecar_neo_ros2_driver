@@ -1661,16 +1661,6 @@ def test_footer_names_the_car(dashboard):
     assert 'class="rcn-car"' in footer and 'about.car' in footer
 
 
-def test_planned_apps_show_as_placeholders(dashboard):
-    html = (Path(dashboard.__file__).parent / 'dashboard.html').read_text()
-    assert "name: 'Files'" in html
-    # No placeholder ships for an app that is not built.
-    for name in ('Modules', 'Scripter', 'Planner'):
-        assert f"name: '{name}'" not in html, name
-    assert '.app.planned .glyph { border-style: dashed;' in html
-    assert '!apps.some((a) => a.name === p.name)' in html
-
-
 def test_connections_tile_and_configure_link(dashboard):
     html = (Path(dashboard.__file__).parent / 'dashboard.html').read_text()
     assert "name: 'Connections', icon: 'wifi', href: 'connections'" in html

@@ -243,7 +243,7 @@ class TestStock:
     def cal(self, car_profile_dir, monkeypatch):
         cal = load_script('calibrate')
         (car_profile_dir / 'params').mkdir(parents=True)
-        (car_profile_dir / 'car.yaml').write_text('name: diana\n')
+        (car_profile_dir / 'car.yaml').write_text('name: cartwo\n')
         monkeypatch.setattr(cal, 'teleop_active', lambda: False)
         return cal
 

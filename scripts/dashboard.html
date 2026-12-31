@@ -51,8 +51,6 @@
   a.app { text-decoration: none; }
   .app.locked { opacity: 0.4; cursor: not-allowed; }
   .app.waiting, #features.busy .app { opacity: 0.5; pointer-events: none; }
-  .app.planned { opacity: 0.45; cursor: default; pointer-events: none; }
-  .app.planned .glyph { border-style: dashed; background: none; }
   .setup-note { color: var(--rcn-gold); margin: 0 0 var(--rcn-space-4); }
   .app .name { font: 600 15px/20px var(--rcn-font-sans); text-align: center; }
   .app.on .glyph { border-color: var(--rcn-paper); }
@@ -308,24 +306,17 @@ const APP_STATE = {
   failed: ['err', 'cross', 'Failed'],
   unavailable: ['unavailable', '', 'Not available'],
 };
-// Apps not built yet: dashed, grayed tiles in their place, after the app named.
-const PLANNED = [
-  { group: 'core', after: 'jupyter', name: 'Files', icon: 'folder' },
-];
 // Pages of this server shown as Core tiles, after the app named.
 const PAGE_TILES = [
   { group: 'core', after: 'profile', name: 'Connections', icon: 'wifi', href: 'connections', tip: 'Change WiFi and network settings' },
 ];
 const pageTile = (p) => `<a class="app on" href="${p.href}" target="_blank" data-tip="${esc(p.tip)}">
   <span class="glyph">${icon(p.icon)}</span><span class="name">${esc(p.name)}</span></a>`;
-const plannedTile = (p) => `<div class="app planned" aria-hidden="true">
-  <span class="glyph">${icon(p.icon)}</span><span class="name">${esc(p.name)}</span></div>`;
-function withPlanned(group, tiles) {
+function withPages(group, tiles) {
   const out = [];
   for (const [id, html] of tiles) {
     out.push(html);
     out.push(...PAGE_TILES.filter((p) => p.group === group && p.after === id).map(pageTile));
-    out.push(...PLANNED.filter((p) => p.group === group && p.after === id && !apps.some((a) => a.name === p.name)).map(plannedTile));
   }
   return out.join('');
 }
@@ -344,7 +335,7 @@ function renderApps() {
   const some = apps.some(canClear);
   if (clearing && !some && !stopping.size) { setClearing(false); return; }
   $('clear-apps').disabled = !some && !clearing;
-  for (const group of ['core', 'tools', 'dashboards', 'autonomy']) setHtml(`apps-${group}`, withPlanned(group, apps.filter((a) => a.group === group).map((a) => [a.id, (() => {
+  for (const group of ['core', 'tools', 'dashboards', 'autonomy']) setHtml(`apps-${group}`, withPages(group, apps.filter((a) => a.group === group).map((a) => [a.id, (() => {
     if (clearing) {
       const mark = canClear(a), name = esc(mark ? `Clear ${a.name}` : a.name);
       return `<button class="app ${stopping.has(a.id) ? 'on waiting' : mark ? 'mark' : `${live(a) ? 'on ' : ''}aside`}" data-id="${a.id}"${mark && !stopping.has(a.id) ? ` data-tip="${name}"` : ' disabled'} aria-label="${name}">

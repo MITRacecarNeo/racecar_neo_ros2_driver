@@ -21,12 +21,12 @@ IMU = {
 def cal(car_profile_dir, tmp_path, monkeypatch):
     cal = load_script('calibrate')
     (car_profile_dir / 'params').mkdir(parents=True, exist_ok=True)
-    (car_profile_dir / 'car.yaml').write_text('name: diana\n')
+    (car_profile_dir / 'car.yaml').write_text('name: cartwo\n')
     monkeypatch.setattr(cal, 'teleop_active', lambda: False)
     folder = tmp_path / 'saved'
     folder.mkdir()
     monkeypatch.setattr(cal.values_file, 'folder', lambda: folder)
-    monkeypatch.setattr(cal.values_file, 'car_name', lambda: 'diana')
+    monkeypatch.setattr(cal.values_file, 'car_name', lambda: 'cartwo')
     return cal
 
 
@@ -46,7 +46,7 @@ def full(cal, vf):
 class TestRead:
     def test_round_trip(self, cal, vf, full):
         loaded = vf.read(full)
-        assert loaded.car == 'diana' and not loaded.problems and not loaded.unknown
+        assert loaded.car == 'cartwo' and not loaded.problems and not loaded.unknown
         assert set(loaded.steps) == {'imu', 'lidar', 'camera', 'odom', 'steering', 'dynamics'}
         assert vf.changed(loaded) == []
         before = vf.current()
@@ -187,7 +187,7 @@ class TestServer:
     def test_save_list_and_download(self, server, vf):
         code, text, _ = server('/api/calibration/save', {})
         name = json.loads(text)['name']
-        assert code == 200 and name.startswith('diana_calibration_')
+        assert code == 200 and name.startswith('cartwo_calibration_')
         view = json.loads(server('/api/calibration/values')[1])
         assert [f['name'] for f in view['files']] == [name]
         code, text, headers = server(f'/api/calibration/file?name={name}')
@@ -199,7 +199,7 @@ class TestServer:
         assert server('/api/calibration/read', {'name': '../car.yaml'})[0] == 400
 
     def test_another_cars_sensor_offsets_start_unselected(self, server, full):
-        text = full.replace('car: diana', 'car: bill').replace('179.619', '180.5')
+        text = full.replace('car: cartwo', 'car: bill').replace('179.619', '180.5')
         text = text.replace('- 0.2', '- 0.3').replace('-0.05, 0.2]', '-0.05, 0.3]')
         steps = json.loads(server('/api/calibration/read', {'text': text})[1])['steps']
         got = {s['key']: (s['changed'], s['chosen']) for s in steps}
