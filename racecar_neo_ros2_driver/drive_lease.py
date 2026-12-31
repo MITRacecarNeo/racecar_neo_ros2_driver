@@ -40,6 +40,7 @@ PANEL_RECORD = 'drive_panel.json'  # which panel drives under a shared lease
 LOCK = 'drive_lease.lock'
 STALE_SEC = 1.0
 REFRESH_SEC = 0.2
+IDLE_SEC = 2.0  # an app at zero speed this long holds the car without driving it
 # The lock is held for one read and one write. Not getting it in this time
 # (a process stopped in between) counts as not holding the lease.
 LOCK_WAIT_SEC = 0.1
@@ -53,6 +54,7 @@ class Holder:
     beat: float  # time.monotonic(), one clock for every process of a boot
     share: bool = False  # the car waits: a Drive panel may move it under this lease
     nav: bool = False  # the navigator drives for this holder (a program's or Modules' goal)
+    idle: bool = False  # the car stands still: the holder is open but does not drive
 
     def fresh(self, now: float) -> bool:
         return 0.0 <= now - self.beat <= STALE_SEC
@@ -67,16 +69,27 @@ def _read(where: Path, record: str = RECORD) -> Holder | None:
         raw = json.loads((where / record).read_text())
         share, nav = bool(raw.get('share', False)), bool(raw.get('nav', False))
         beat = float(raw['beat'])
-        return Holder(str(raw['owner']), str(raw['name']), int(raw['pid']), beat, share, nav)
+        idle = bool(raw.get('idle', False))
+        return Holder(str(raw['owner']), str(raw['name']), int(raw['pid']), beat, share, nav, idle)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
-def holder(where: Path | None = None, now: float | None = None) -> Holder | None:
-    """Return who drives now, or None."""
-    found = _read(where or folder())
+def holder(
+    where: Path | None = None, now: float | None = None, record: str = RECORD
+) -> Holder | None:
+    """Return who may drive now, or None."""
+    found = _read(where or folder(), record)
     now = time.monotonic() if now is None else now
     return found if found is not None and found.fresh(now) else None
+
+
+def mover(where: Path | None = None, now: float | None = None) -> Holder | None:
+    """Return who moves the car now, or None while its holder waits or stands still."""
+    found = holder(where, now)
+    if found is not None and found.share:
+        return holder(where, now, PANEL_RECORD)
+    return None if found is None or found.idle else found
 
 
 def refused(found: Holder | None) -> str:
@@ -120,11 +133,16 @@ class DriveLease:
         self.name = name
         self.share = False
         self.nav = False
+        self.idle = False
         self._where = where or folder()
         self._clock = clock
         self._record = record
         self._beat: float | None = None  # this object's last heartbeat while holding
-        self._shared = (False, False)  # share and nav, as the record says
+        self._written = self._state()  # as the record says
+
+    def _state(self) -> tuple[bool, bool, bool]:
+        """Return share, nav and idle; a holder the navigator drives for is not idle."""
+        return self.share, self.nav, self.idle and not self.nav
 
     @property
     def enforced(self) -> bool:
@@ -145,8 +163,9 @@ class DriveLease:
             if not got or (found and found.fresh(now) and not self._yields(found)):
                 self._beat = None
                 return False
-            self._write(Holder(self.owner, self.name, os.getpid(), now, self.share, self.nav))
-            self._beat, self._shared = now, (self.share, self.nav)
+            state = self._state()
+            self._write(Holder(self.owner, self.name, os.getpid(), now, *state))
+            self._beat, self._written = now, state
             return True
 
     def _yields(self, found: Holder) -> bool:
@@ -170,7 +189,7 @@ class DriveLease:
         if now - self._beat > STALE_SEC:
             self._beat = None
             return False
-        if now - self._beat >= REFRESH_SEC or (self.share, self.nav) != self._shared:
+        if now - self._beat >= REFRESH_SEC or self._state() != self._written:
             return self.take()
         found = _read(self._where, self._record)
         if found is None or found.owner != self.owner:
@@ -181,6 +200,9 @@ class DriveLease:
     def hold(self) -> bool:
         """Refresh the lease, or take it when it is free: the check before a publish."""
         return self.refresh() or self.take()
+
+    def now(self) -> float:
+        return self._clock()
 
     def release(self) -> None:
         """Give the lease back; nothing when it is not this owner's."""
@@ -325,10 +347,15 @@ class DriveGate:
         self.keep = keep
         self._panel = lease.panel() if shared else None
         self._moving = False
+        self._moved_at: float | None = None
 
     def allow(self, moving: bool) -> bool:
         """Return True when this source may publish now."""
         started, self._moving = moving and not self._moving, moving
+        now = self.lease.now()
+        if moving:
+            self._moved_at = now
+        self.lease.idle = self._moved_at is None or now - self._moved_at >= IDLE_SEC
         found = self.lease.holder()
         shared = self._panel is not None and found is not None and found.share
         lease = self._panel if shared and self._panel is not None else self.lease

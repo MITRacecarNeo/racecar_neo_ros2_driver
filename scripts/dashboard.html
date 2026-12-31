@@ -11,20 +11,33 @@
 <link rel="icon" href="ui/brand/app-icon-32.png">
 <link rel="apple-touch-icon" href="ui/brand/app-icon-180.png">
 <style>
-  .rcn-header .host { font: 600 16px/24px var(--rcn-font-sans); color: var(--rcn-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .rcn-header { position: relative; }
+  .rcn-header .host { min-width: 0; font: 600 16px/24px var(--rcn-font-sans); color: var(--rcn-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rcn-header .rcn-status { flex: none; }
   .rcn-header .batt { white-space: nowrap; }
-  #clock { position: absolute; left: 50%; transform: translateX(-50%); font: 600 16px/24px var(--rcn-font-sans); white-space: nowrap; }
-  @media (max-width: 900px) { #clock { display: none; } }
+  /* The clock is centered in the space between the two sides; without it the spacer parts them. */
+  #clock { margin: 0 auto; font: 600 16px/24px var(--rcn-font-sans); white-space: nowrap; }
+  .rcn-header .rcn-spacer { display: none; }
   .net { position: relative; }
   #net-pill { cursor: pointer; }
+  #net-pill .nm { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
   #net-menu { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; min-width: 300px; background: var(--rcn-surface); border: 1px solid var(--rcn-steel); border-radius: var(--rcn-radius-md); padding: var(--rcn-space-2) var(--rcn-space-3); }
   #net-menu table { border-collapse: collapse; width: 100%; font: 400 14px/20px var(--rcn-font-sans); }
   #net-menu td { padding: 4px 8px 4px 0; white-space: nowrap; }
   #net-menu td.dim { color: var(--rcn-text-muted); }
   #net-configure { margin: var(--rcn-space-2) 0 var(--rcn-space-1); }
   #batt-time { cursor: pointer; }
-  @media (max-width: 480px) { #batt-power { display: none; } }
+  @media (max-width: 1100px) { #batt-power { display: none; } }
+  @media (max-width: 1000px) { #clock { display: none; } .rcn-header .rcn-spacer { display: block; } }
+  /* Phone: name and state, then network and battery, then who drives. */
+  @media (max-width: 700px) {
+    .rcn-header { flex-wrap: wrap; row-gap: 6px; }
+    .rcn-header .host { flex: 1 1 0; }
+    #overall { order: 1; }
+    .rcn-header .rcn-spacer { order: 2; flex: 1 0 100%; margin-top: -6px; }
+    .net, #batt-time { order: 3; }
+    #net-menu { left: 0; right: auto; box-sizing: border-box; min-width: 0; max-width: calc(100vw - 2 * var(--rcn-space-4)); overflow-x: auto; }
+    #driver { order: 4; }
+  }
   main { max-width: 1100px; margin: 0 auto; padding: var(--rcn-space-6) var(--rcn-space-4) var(--rcn-space-8); }
 
 
@@ -119,9 +132,9 @@
 <header class="rcn-header">
   <img class="rcn-mark" src="ui/brand/mark.png" alt="RACECAR Neo">
   <span class="host" id="host"></span>
+  <span class="rcn-status ok" id="driver" hidden></span>
   <span id="clock" aria-label="Car time"></span>
   <span class="rcn-spacer"></span>
-  <span class="rcn-status ok" id="driver" hidden></span>
   <span class="net">
     <span class="rcn-status off" id="net-pill" role="button" tabindex="0" aria-haspopup="true" aria-expanded="false" hidden></span>
     <div id="net-menu" hidden><table id="net-table"></table><a class="rcn-btn small" id="net-configure" href="connections" target="_blank">Configure</a></div>
@@ -798,7 +811,7 @@ function renderNetwork(rows) {
   if (pill.hidden) return;
   const online = rows.some((r) => r.kind !== 'Access point' && r.state === 'connected');
   pill.className = `rcn-status ${online ? 'ok' : 'off'}`;
-  pill.innerHTML = icon('wifi') + esc(networkLabel(rows));
+  pill.innerHTML = `${icon('wifi')}<span class="nm">${esc(networkLabel(rows))}</span>`;
   const state = (r) => (r.state === 'connected' ? r.network : (r.state === 'unavailable' && r.kind === 'Ethernet' ? 'No cable' : 'Not connected'));
   setHtml('net-table', rows.map((r) => `<tr><td>${esc(r.device)}</td><td class="dim">${esc(r.kind)}</td>`
     + `<td>${esc(state(r))}</td><td class="dim">${esc(r.address.split('/')[0])}</td></tr>`).join(''));
@@ -852,7 +865,7 @@ async function stopApps(list, path, body) {
 async function isDriving(app) {
   try {
     const { driver } = await (await fetch('api/driver')).json();
-    return !!driver && driver.name === app.name && !driver.share;
+    return !!driver && driver.moves === app.name;
   } catch (err) { return false; }
 }
 async function clearApp(app) {

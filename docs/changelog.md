@@ -163,6 +163,9 @@ All notable changes to this project will be documented in this file. The format 
 - Clear Apps on the home page stops single apps: it marks the running ones in red, and a
   click stops one. Clear all stops them all. The button is at the top right.
 - Safety Override and Shut Down have a burgundy border on the home page, since they are not apps.
+- Home page header: "Driving: <app>" is beside the car's name and shows only while the app
+  drives, not while its page is open. Date and time no longer overlap it, and on a phone
+  every item fits, on two lines or three.
 - The flash of the safety override covers what a program shows on the LED strip.
   It was the other way around.
 - Camera Label page: datasets, pictures and camera side by side, and a separate

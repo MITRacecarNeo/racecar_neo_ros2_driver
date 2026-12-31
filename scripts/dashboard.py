@@ -1174,9 +1174,11 @@ def setup_view() -> dict[str, Any]:
 
 
 def driver_view() -> dict[str, Any] | None:
-    """Return who holds the drive lease (name, share), or None."""
-    found = drive_lease.holder()
-    return None if found is None else {'name': found.name, 'share': found.share}
+    """Return who holds the drive lease and who moves the car under it ('': nobody), or None."""
+    found, mover = drive_lease.holder(), drive_lease.mover()
+    if found is None:
+        return None
+    return {'name': found.name, 'share': found.share, 'moves': mover.name if mover else ''}
 
 
 def program_driving() -> str:

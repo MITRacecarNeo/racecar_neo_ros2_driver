@@ -5,7 +5,7 @@
    another source holds it. The page's own name is its <html data-app>.
    RcnDriving.blocked() is true meanwhile, so a Drive panel can gray out; a
    car held for the operator (a paused mission) leaves it free. On a page
-   with a #driver pill (8080) the pill shows the holder instead. */
+   with a #driver pill (8080) the pill names whoever moves the car instead. */
 (function () {
   'use strict';
   const PERIOD_MS = 1000;
@@ -40,8 +40,9 @@
     }
     const pill = document.getElementById('driver');
     if (pill) {
-      pill.textContent = driver ? `Driving: ${driver.name}` : '';
-      pill.hidden = !driver;
+      const moves = driver ? driver.moves : '';
+      pill.textContent = moves ? `Driving: ${moves}` : '';
+      pill.hidden = !moves;
       return;
     }
     const shown = other() && !driver.share;

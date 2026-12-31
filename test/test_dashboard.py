@@ -425,7 +425,13 @@ class TestHome:
     def test_between_apps_the_page_asks_instead(self, dashboard, lease):
         lease('nav', 'Planner').take()
         assert dashboard.open_app('linefollow', FakeRun({}))[0]
-        assert dashboard.driver_view() == {'name': 'Planner', 'share': False}
+        assert dashboard.driver_view() == {'name': 'Planner', 'share': False, 'moves': 'Planner'}
+
+    def test_an_app_that_stands_still_moves_nothing(self, dashboard, lease):
+        app = lease('webteleop', 'Web Teleop')
+        app.idle = True
+        app.take()
+        assert dashboard.driver_view() == {'name': 'Web Teleop', 'share': False, 'moves': ''}
 
     def test_open_running_exclusive_does_nothing(self, dashboard):
         run = FakeRun({'racecar-wallfollow': 'active'})
@@ -1356,9 +1362,14 @@ class TestBatteryEndpoints:
 class TestDriver:
     def test_pill_in_the_header(self, dashboard):
         html = dashboard.webui.read_page(dashboard._HTML_PATH)
-        where = [html.index(f'id="{name}"') for name in ('driver', 'net-pill', 'batt-time')]
+        where = [html.index(f'id="{name}"') for name in ('host', 'driver', 'clock', 'net-pill')]
         assert where == sorted(where)
         assert 'ui/driving.js?v=' in html
+
+    def test_pill_names_only_who_moves_the_car(self, dashboard):
+        text = (dashboard.webui.WEB_DIR / 'driving.js').read_text()
+        assert "const moves = driver ? driver.moves : '';" in text
+        assert 'pill.hidden = !moves;' in text
 
 
 class TestBatteryPage:
