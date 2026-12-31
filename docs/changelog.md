@@ -322,6 +322,7 @@ From v0.9.3, as the Handbook's Upgrade page shows:
   check the ESC.
 - The Calibration page lists what the last check warned about or failed on.
 - The steering check rates the straight run in reverse too. A drift in reverse only warns.
+- `racecar status` no longer ends in WARN because the camera or the detections are turned off.
 - Car Profile stops without an abort, and a closed browser connection leaves no traceback in
   the log.
 - `racecar service` suggests every service with the Tab key, and its help names all eight

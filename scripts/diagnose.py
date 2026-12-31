@@ -1144,6 +1144,9 @@ FEATURE_ROWS = {
 }
 
 
+TURNED_OFF = 'turned off (Features on 8080)'
+
+
 def note_turned_off(checks: list[Check], running: dict[str, bool] | None = None) -> list[Check]:
     """Mark the rows of a subsystem teleop was started without as turned off, not failed."""
     running = features.running() if running is None else running
@@ -1153,10 +1156,7 @@ def note_turned_off(checks: list[Check], running: dict[str, bool] | None = None)
         if not running.get(feature, True)
         for name in names
     }
-    return [
-        Check(c.group, c.name, SKIP, 'turned off (Features on 8080)') if c.name in off else c
-        for c in checks
-    ]
+    return [Check(c.group, c.name, SKIP, TURNED_OFF) if c.name in off else c for c in checks]
 
 
 def note_mapping_pause(checks: list[Check], ros: RosResult) -> list[Check]:
@@ -1230,10 +1230,14 @@ MARK = {OK: '[ OK ]', WARN: '[WARN]', FAIL: '[FAIL]', SKIP: '[SKIP]'}
 
 
 def overall(checks: list[Check]) -> str:
-    """Summary verdict: FAIL on any failure, WARN on any warning or skip, else OK."""
+    """
+    Summary verdict: FAIL on any failure, WARN on any warning or skip, else OK.
+
+    A feature the user turned off does not count.
+    """
     if any(c.status == FAIL for c in checks):
         return FAIL
-    if any(c.status in (WARN, SKIP) for c in checks):
+    if any(c.status in (WARN, SKIP) and c.detail != TURNED_OFF for c in checks):
         return WARN
     return OK
 
